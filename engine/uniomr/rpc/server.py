@@ -90,9 +90,25 @@ def serve_stdio(dispatcher: Dispatcher) -> None:
             out.flush()
 
 
-def serve_http(dispatcher: Dispatcher, host: str, port: int) -> None:
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+        ".png": "image/png", ".woff2": "font/woff2", ".woff": "font/woff", ".ico": "image/x-icon", ".json": "application/json"}
+
+
+def default_web_dir() -> Path | None:
+    """Built UI (app/dist) next to the engine checkout, or $UNIOMR_WEB_DIR."""
+    import os
+
+    env = os.environ.get("UNIOMR_WEB_DIR")
+    cands = [Path(env)] if env else []
+    cands.append(Path(__file__).resolve().parents[3] / "app" / "dist")
+    if getattr(sys, "_MEIPASS", None):
+        cands.append(Path(sys._MEIPASS) / "web")
+    return next((c for c in cands if (c / "index.html").exists()), None)
+
+
+def serve_http(dispatcher: Dispatcher, host: str, port: int, web_dir: Path | None = None) -> None:
     if host not in ("127.0.0.1", "localhost", "::1"):
-        raise SystemExit("The development HTTP bridge only binds to localhost")
+        raise SystemExit("The HTTP server only binds to localhost (this computer)")
     allowed = ("http://localhost", "http://127.0.0.1")
 
     class Handler(BaseHTTPRequestHandler):
@@ -111,6 +127,23 @@ def serve_http(dispatcher: Dispatcher, host: str, port: int) -> None:
             self.send_response(204 if self._origin_ok() else 403)
             self._cors()
             self.end_headers()
+
+        def do_GET(self) -> None:  # noqa: N802
+            if not web_dir:
+                self.send_response(404)
+                self.end_headers()
+                return
+            rel = self.path.split("?", 1)[0].split("#", 1)[0].lstrip("/") or "index.html"
+            target = (web_dir / rel).resolve()
+            if not str(target).startswith(str(web_dir.resolve())) or not target.is_file():
+                target = web_dir / "index.html"
+            body = target.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", MIME.get(target.suffix, "application/octet-stream"))
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache" if target.suffix == ".html" else "max-age=31536000, immutable")
+            self.end_headers()
+            self.wfile.write(body)
 
         def do_POST(self) -> None:  # noqa: N802
             if self.path != "/rpc" or not self._origin_ok():
@@ -134,7 +167,8 @@ def serve_http(dispatcher: Dispatcher, host: str, port: int) -> None:
             pass
 
     server = ThreadingHTTPServer((host, port), Handler)
-    print(f"UniOMR engine (dev HTTP bridge) on http://{host}:{port}/rpc — data: {dispatcher.services.dirs.root}", file=sys.stderr)
+    where = f"http://{host}:{port}/" if web_dir else f"http://{host}:{port}/rpc"
+    print(f"UniOMR on {where} — data: {dispatcher.services.dirs.root}", file=sys.stderr)
     server.serve_forever()
 
 
@@ -144,10 +178,25 @@ def main(argv: list[str] | None = None) -> None:
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--stdio", action="store_true", help="Serve JSON-RPC over stdin/stdout (default)")
     mode.add_argument("--http", metavar="HOST:PORT", help="Development HTTP bridge, e.g. 127.0.0.1:8765")
+    mode.add_argument("--web", nargs="?", const="127.0.0.1:8765", metavar="HOST:PORT",
+                      help="Run the whole app as a local website in the browser (default 127.0.0.1:8765)")
+    ap.add_argument("--no-browser", action="store_true", help="With --web: do not open the browser")
     args = ap.parse_args(argv)
     services = Services(DataDirs(Path(args.data_dir)) if args.data_dir else None)
     dispatcher = Dispatcher(services)
-    if args.http:
+    if args.web:
+        web_dir = default_web_dir()
+        if not web_dir:
+            raise SystemExit("Built UI not found. Run `npm run build` in app/ or set UNIOMR_WEB_DIR.")
+        host, _, port = args.web.rpartition(":")
+        host = host or "127.0.0.1"
+        if not args.no_browser:
+            import threading as _t
+            import webbrowser
+
+            _t.Timer(1.0, lambda: webbrowser.open(f"http://{host}:{port}/")).start()
+        serve_http(dispatcher, host, int(port), web_dir)
+    elif args.http:
         host, _, port = args.http.rpartition(":")
         serve_http(dispatcher, host or "127.0.0.1", int(port))
     else:

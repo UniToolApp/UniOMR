@@ -46,6 +46,23 @@ docs/              research, architecture, roadmap & risks, validation
 scripts/           engine sidecar build (PyInstaller)
 ```
 
+## Run as a local website (simplest)
+
+The whole app can run in a normal browser on this computer, with no Tauri build:
+
+```bash
+pip install -e engine
+```
+
+```bash
+./scripts/start-web.sh
+```
+
+On Windows, double-click `scripts\start-web.bat`. Both build the UI on first run (needs Node), start the
+engine on `http://127.0.0.1:8765` and open the browser. The server binds to localhost only, so it isn't
+reachable from other computers and no internet connection is needed. Data is stored in the same app-data
+folder as the desktop app (override with `--data-dir`).
+
 ## Development
 
 Requirements: Python ≥ 3.10, Node ≥ 20, Rust (for the desktop shell).
