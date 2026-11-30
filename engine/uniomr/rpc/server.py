@@ -70,24 +70,34 @@ class Dispatcher:
 
 
 def serve_stdio(dispatcher: Dispatcher) -> None:
-    out = sys.stdout
-    # Keep stdout exclusively for protocol messages.
+    """Newline-delimited JSON over stdin/stdout, always UTF-8.
+
+    Byte streams are used directly: on Windows the text streams of a piped
+    process default to the ANSI code page (e.g. cp1252/cp1256), which would
+    corrupt or fail on Arabic text.
+    """
+    out = sys.stdout.buffer
+    inp = sys.stdin.buffer
+    # Keep stdout exclusively for protocol messages; stray prints go to stderr.
     sys.stdout = sys.stderr
     lock = threading.Lock()
-    print(json.dumps({"event": "ready"}), file=out, flush=True)
-    for line in sys.stdin:
-        line = line.strip()
+
+    def send(obj: dict) -> None:
+        with lock:
+            out.write(json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n")
+            out.flush()
+
+    send({"event": "ready"})
+    for raw in iter(inp.readline, b""):
+        line = raw.decode("utf-8", errors="replace").strip()
         if not line:
             continue
         try:
             req = json.loads(line)
         except json.JSONDecodeError:
-            resp = {"id": None, "error": {"code": "parse_error", "message": "Invalid JSON", "data": None}}
-        else:
-            resp = dispatcher.handle(req)
-        with lock:
-            out.write(json.dumps(resp, ensure_ascii=False) + "\n")
-            out.flush()
+            send({"id": None, "error": {"code": "parse_error", "message": "Invalid JSON", "data": None}})
+            continue
+        send(dispatcher.handle(req))
 
 
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
@@ -172,6 +182,37 @@ def serve_http(dispatcher: Dispatcher, host: str, port: int, web_dir: Path | Non
     server.serve_forever()
 
 
+def _setup_stderr_log(data_dir: Path) -> None:
+    """Mirror stderr (tracebacks, warnings) into logs/engine.log for support."""
+    try:
+        log_dir = data_dir / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        f = open(log_dir / "engine.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+
+        class Tee:
+            def __init__(self, *streams):
+                self.streams = [s for s in streams if s]
+
+            def write(self, data):
+                for s in self.streams:
+                    try:
+                        s.write(data)
+                    except Exception:  # noqa: BLE001
+                        pass
+                return len(data)
+
+            def flush(self):
+                for s in self.streams:
+                    try:
+                        s.flush()
+                    except Exception:  # noqa: BLE001
+                        pass
+
+        sys.stderr = Tee(sys.stderr, f)
+    except OSError:
+        pass
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="uniomr-engine", description="UniOMR offline engine")
     ap.add_argument("--data-dir", help="Data directory (default: platform app-data/UniOMR or $UNIOMR_DATA_DIR)")
@@ -182,7 +223,13 @@ def main(argv: list[str] | None = None) -> None:
                       help="Run the whole app as a local website in the browser (default 127.0.0.1:8765)")
     ap.add_argument("--no-browser", action="store_true", help="With --web: do not open the browser")
     args = ap.parse_args(argv)
-    services = Services(DataDirs(Path(args.data_dir)) if args.data_dir else None)
+    dirs = DataDirs(Path(args.data_dir)) if args.data_dir else DataDirs()
+    _setup_stderr_log(dirs.ensure().root)
+    try:
+        services = Services(dirs)
+    except Exception:
+        traceback.print_exc()
+        raise
     dispatcher = Dispatcher(services)
     if args.web:
         web_dir = default_web_dir()

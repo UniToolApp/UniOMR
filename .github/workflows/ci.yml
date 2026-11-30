@@ -58,10 +58,35 @@ jobs:
       - name: Smoke-test the frozen engine
         shell: pwsh
         run: |
-          $exe = Get-ChildItem app/src-tauri/binaries/uniomr-engine-*.exe | Select-Object -First 1
-          $out = '{"id":1,"method":"system.info"}' | & $exe.FullName --stdio --data-dir "$env:RUNNER_TEMP/uniomr-smoke"
-          $out
-          if (-not ($out -match '"offline": true')) { throw "engine smoke test failed" }
+          $exe = (Get-ChildItem app/src-tauri/binaries/uniomr-engine-*.exe | Select-Object -First 1).FullName
+          # Data folder with an Arabic name (as under an Arabic Windows user name).
+          $dir = Join-Path $env:RUNNER_TEMP "بيانات UniOMR"
+          $req = @(
+            '{"id":1,"method":"system.info"}',
+            '{"id":2,"method":"profile.save","params":{"profile":{"university_name":"جامعة بغداد — الاختبار"}}}',
+            '{"id":3,"method":"designer.default_design","params":{"question_count":20}}'
+          ) -join "`n"
+          $psi = New-Object System.Diagnostics.ProcessStartInfo $exe
+          $psi.ArgumentList.Add("--stdio"); $psi.ArgumentList.Add("--data-dir"); $psi.ArgumentList.Add($dir)
+          $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+          $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+          $psi.UseShellExecute = $false
+          $p = [System.Diagnostics.Process]::Start($psi)
+          $bytes = [System.Text.Encoding]::UTF8.GetBytes($req + "`n")
+          $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length); $p.StandardInput.Close()
+          $out = $p.StandardOutput.ReadToEnd(); $err = $p.StandardError.ReadToEnd(); $p.WaitForExit()
+          Write-Host $out; Write-Host $err
+          if (-not ($out -match '"offline": true')) { throw "system.info failed" }
+          if (-not ($out -match 'جامعة بغداد — الاختبار')) { throw "Arabic round-trip failed" }
+          if (-not ($out -match '"id": 3, "result"')) { throw "default_design failed" }
+          if (-not (Test-Path (Join-Path $dir "uniomr.sqlite3"))) { throw "database not created" }
+      - name: Check bundled C++ runtime
+        shell: pwsh
+        run: |
+          pip install pyinstaller
+          $exe = (Get-ChildItem app/src-tauri/binaries/uniomr-engine-*.exe | Select-Object -First 1).FullName
+          $list = pyi-archive_viewer --list --brief $exe
+          foreach ($d in "vcruntime140.dll", "msvcp140.dll") { if (-not ($list -match $d)) { throw "$d missing from engine" } }
       - name: Build installer
         working-directory: app
         run: |

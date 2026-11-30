@@ -41,10 +41,16 @@ export async function call<T>(method: string, params: Record<string, unknown> = 
       resp = await r.json();
     }
   } catch (e) {
-    throw new EngineError("engine_unreachable", `Engine not reachable: ${e instanceof Error ? e.message : String(e)}`);
+    throw new EngineError("engine_unreachable", e instanceof Error ? e.message : String(e));
   }
   if (resp.error) throw new EngineError(resp.error.code, resp.error.message, resp.error.data);
   return resp.result as T;
+}
+
+/** Desktop only: stop and relaunch the engine sidecar. */
+export async function restartEngine(): Promise<void> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("engine_restart");
 }
 
 export const api = {

@@ -41,6 +41,8 @@ const enBase = {
   "common.engineDown": "The UniOMR engine is not running.",
   "common.engineDownHint": "Start it with “npm run engine:dev” (development) or restart the application.",
   "common.unsaved": "Unsaved changes",
+  "common.engineDownDesktop": "Click “Restart engine”. If it keeps failing, send the details below and the file logs\\shell.log from the data folder (%APPDATA%\\edu.uniomr.desktop).",
+  "common.restartEngine": "Restart engine",
 
   "dash.title": "Dashboard",
   "dash.subtitle": "Overview of sheets, examinations and grading on this computer.",
@@ -321,6 +323,8 @@ const arBase: typeof enBase = {
   "common.engineDown": "محرك UniOMR لا يعمل.",
   "common.engineDownHint": "شغّله بالأمر “npm run engine:dev” (بيئة التطوير) أو أعد تشغيل البرنامج.",
   "common.unsaved": "تغييرات غير محفوظة",
+  "common.engineDownDesktop": "اضغط “إعادة تشغيل المحرك”. إذا تكررت المشكلة أرسل التفاصيل أدناه والملف logs\\shell.log من مجلد البيانات (%APPDATA%\\edu.uniomr.desktop).",
+  "common.restartEngine": "إعادة تشغيل المحرك",
 
   "dash.title": "لوحة المعلومات",
   "dash.subtitle": "نظرة عامة على الأوراق والامتحانات والتصحيح على هذا الحاسوب.",
