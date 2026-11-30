@@ -21,6 +21,7 @@ class MarkSpec:
     answers: dict[int, str] = field(default_factory=dict)  # question -> canonical letters, e.g. "B" or "AC"
     erased: dict[int, str] = field(default_factory=dict)  # question -> labels with erasure residue
     partial: dict[int, str] = field(default_factory=dict)  # question -> labels filled ~55%
+    faint: dict[int, str] = field(default_factory=dict)  # question -> very light pencil (ambiguous darkness)
     ids: dict[str, str] = field(default_factory=dict)  # kind -> digits
     style: str = "pencil"  # pencil | pen
 
@@ -78,6 +79,10 @@ def apply_marks(img: np.ndarray, layout: dict, spec: MarkSpec, dpi: int, seed: i
         for lab in labels:
             o = opt(q, lab)
             _partial(out, o["cx"] * s, o["cy"] * s, o["r"] * s, level, rng)
+    for q, labels in spec.faint.items():
+        for lab in labels:
+            o = opt(q, lab)
+            _blob(out, o["cx"] * s, o["cy"] * s, o["r"] * s, 156, 0.95, rng)
     for f in layout["id_fields"]:
         digits = spec.ids.get(f["kind"], "")
         for col, ch in zip(f["columns"], digits):

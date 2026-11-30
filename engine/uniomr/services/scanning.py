@@ -1,0 +1,369 @@
+"""Scanning: import scanned files, recognise papers, match students, detect
+duplicates, manual review and threshold calibration."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+
+from ..db.database import utcnow
+from ..omr.reader import PX_PER_MM, ReadParams, SheetReadError, align, read_sheet
+from .base import ServiceError, b64, unb64
+
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".pdf"}
+PARAMS_KEY = "omr.params"
+
+
+def _page_count(data: bytes, ext: str) -> int:
+    if data[:5] == b"%PDF-":
+        from ..pdf.raster import page_count
+
+        return page_count(data)
+    if ext in (".tif", ".tiff"):
+        ok, pages = cv2.imdecodemulti(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
+        if ok and pages:
+            return len(pages)
+    img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        raise ServiceError("bad_image", "File is not a readable image or PDF")
+    return 1
+
+
+class ScanningMixin:
+    db: Any
+    dirs: Any
+
+    # ---------------------------------------------------------------- params
+    def omr_params_get(self) -> dict:
+        row = self.db.one("SELECT value FROM settings WHERE key = ?", (PARAMS_KEY,))
+        p = ReadParams.from_dict(json.loads(row["value"]) if row else None)
+        from dataclasses import asdict
+
+        return {"params": asdict(p), "defaults": asdict(ReadParams())}
+
+    def omr_params_set(self, params: dict) -> dict:
+        p = ReadParams.from_dict(params)
+        if not 0 < p.empty_threshold < p.filled_threshold < 1:
+            raise ServiceError("validation", "Thresholds must satisfy 0 < empty < filled < 1")
+        if not 40 <= p.pixel_dark_level <= 230:
+            raise ServiceError("validation", "Dark level must be between 40 and 230")
+        from dataclasses import asdict
+
+        self.db.execute("INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        (PARAMS_KEY, json.dumps(asdict(p))))
+        return self.omr_params_get()
+
+    def _params(self) -> ReadParams:
+        return ReadParams.from_dict(self.omr_params_get()["params"])
+
+    # ---------------------------------------------------------------- import
+    def scan_import(self, exam_id: int, files: list[dict]) -> dict:
+        """Import files. Each item is ``{"path": ...}`` (desktop) or
+        ``{"name": ..., "data_base64": ...}``. Multi-page PDF/TIFF files
+        produce one paper per page. Identical images already imported for the
+        exam are skipped and reported as duplicates."""
+        exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
+        folder = self.dirs.scans / f"exam_{exam['id']}"
+        folder.mkdir(parents=True, exist_ok=True)
+        added, duplicates, errors = [], [], []
+        for f in files:
+            try:
+                if f.get("path"):
+                    src = Path(f["path"]).expanduser()
+                    name, data = src.name, src.read_bytes()
+                else:
+                    name, data = str(f.get("name") or "scan"), unb64(f.get("data_base64", ""))
+                ext = Path(name).suffix.lower()
+                if ext not in IMAGE_EXT:
+                    raise ServiceError("bad_type", "Supported: PDF, PNG, JPG, TIFF, BMP")
+                pages = _page_count(data, ext)
+                sha = hashlib.sha256(data).hexdigest()
+                stored = folder / f"{sha[:16]}{ext}"
+                if not stored.exists():
+                    stored.write_bytes(data)
+                for page in range(pages):
+                    page_sha = sha if pages == 1 else hashlib.sha256(f"{sha}:{page}".encode()).hexdigest()
+                    dup = self.db.one("SELECT id FROM scanned_papers WHERE exam_id = ? AND image_sha256 = ?", (exam["id"], page_sha))
+                    if dup:
+                        duplicates.append({"file": name, "page": page + 1, "paper_id": dup["id"]})
+                        continue
+                    pid = self.db.execute(
+                        "INSERT INTO scanned_papers(exam_id, source_file, page_index, image_sha256, status, created_at) VALUES (?,?,?,?,?,?)",
+                        (exam["id"], str(stored), page, page_sha, "pending", utcnow()),
+                    ).lastrowid
+                    added.append(pid)
+            except ServiceError as exc:
+                errors.append({"file": f.get("path") or f.get("name"), "error": str(exc)})
+            except OSError as exc:
+                errors.append({"file": f.get("path") or f.get("name"), "error": f"Cannot read file: {exc}"})
+        self.db.log("info", "scan", "Scans imported", {"exam": exam["id"], "added": len(added), "duplicates": len(duplicates), "errors": len(errors)})
+        return {"added": added, "duplicates": duplicates, "errors": errors}
+
+    # ---------------------------------------------------------------- process
+    def scan_process(self, paper_id: int) -> dict:
+        """Recognise one paper (idempotent; used for first run and retries)."""
+        paper = self.db.one("SELECT * FROM scanned_papers WHERE id = ?", (int(paper_id),))
+        if not paper:
+            raise ServiceError("not_found", "Paper not found")
+        exam = self._exam_row(paper["exam_id"])  # type: ignore[attr-defined]
+        layout = self._exam_layout(exam)  # type: ignore[attr-defined]
+        try:
+            result = read_sheet(Path(paper["source_file"]), layout, self._params(), page_index=paper["page_index"])
+        except SheetReadError as exc:
+            self._fail(paper, exc.code, str(exc), exc.diagnostics)
+            return self.scan_paper(paper["id"], include_image=False)
+        except Exception as exc:  # noqa: BLE001 - recorded, never crashes the batch
+            self.db.log("error", "scan", f"Recognition crashed: {exc}", {"paper": paper["id"]})
+            self._fail(paper, "internal", f"{type(exc).__name__}: {exc}", {})
+            return self.scan_paper(paper["id"], include_image=False)
+
+        flags = [w["code"] for w in result["warnings"]]
+        if "layout_mismatch" in flags:
+            self._fail(paper, "layout_mismatch", "This sheet belongs to a different sheet layout / examination", {"qr": result["qr"]})
+            return self.scan_paper(paper["id"], include_image=False)
+        serial = (result["qr"] or {}).get("serial") or None
+        sid_read = result["ids"].get("student_id", {})
+        number = sid_read.get("value") if sid_read.get("complete") else None
+        student = self._match_student(number, exam["id"]) if number else None
+        if sid_read:  # the layout has a student-ID grid
+            if not number:
+                flags.append("student_id_unreadable")
+            elif student is None:
+                flags.append("student_unknown")
+            elif student.get("_not_enrolled"):
+                flags.append("student_not_enrolled")
+        with self.db.transaction() as c:
+            c.execute("DELETE FROM recognized_answers WHERE paper_id = ?", (paper["id"],))
+            for a in result["answers"]:
+                c.execute(
+                    "INSERT INTO recognized_answers(paper_id, question_no, detected, fill_ratios_json, confidence, flag, final_answer, corrected) VALUES (?,?,?,?,?,?,?,0)",
+                    (paper["id"], a["question"], a["detected"], json.dumps(a["ratios"]), a["confidence"], a["flag"],
+                     None),
+                )
+            c.execute(
+                """UPDATE scanned_papers SET status = 'pending', layout_ref = ?, sheet_serial = ?, student_number_read = ?,
+                       student_id = ?, alignment_error_mm = ?, error_message = NULL, diagnostics_json = ?, processed_at = ?, reviewed_at = NULL
+                   WHERE id = ?""",
+                (exam["layout_ref"], serial, sid_read.get("value"), student["id"] if student else None, result["alignment_error_mm"],
+                 json.dumps({k: result[k] for k in ("rotation", "alignment_error_mm", "block_offsets_mm", "skew_residual_mm", "markers", "qr", "warnings")}
+                            | {"ids": {k: {kk: v[kk] for kk in ("value", "complete", "flags", "confidence")} for k, v in result["ids"].items()}}),
+                 utcnow(), paper["id"]),
+            )
+        flags += self._duplicate_flags(paper["id"], exam["id"], serial, student["id"] if student else None)
+        needs_review = any(a["needs_review"] for a in result["answers"]) or bool(flags)
+        self.db.execute("UPDATE scanned_papers SET status = ?, flags_json = ? WHERE id = ?",
+                        ("needs_review" if needs_review else "processed", json.dumps(sorted(set(flags))), paper["id"]))
+        self.grade_paper(paper["id"])  # type: ignore[attr-defined]
+        return self.scan_paper(paper["id"], include_image=False)
+
+    def _fail(self, paper: dict, code: str, message: str, diagnostics: dict) -> None:
+        self.db.execute("DELETE FROM recognized_answers WHERE paper_id = ?", (paper["id"],))
+        self.db.execute("DELETE FROM results WHERE paper_id = ?", (paper["id"],))
+        self.db.execute(
+            "UPDATE scanned_papers SET status = 'failed', error_message = ?, diagnostics_json = ?, flags_json = ?, processed_at = ? WHERE id = ?",
+            (message, json.dumps(diagnostics, default=str), json.dumps([code]), utcnow(), paper["id"]),
+        )
+        self.db.log("warning", "scan", message, {"paper": paper["id"], "code": code})
+
+    def _match_student(self, number: str, exam_id: int) -> dict | None:
+        cands = {number, number.lstrip("0") or "0"}
+        rows = self.db.all(f"SELECT * FROM students WHERE student_number IN ({','.join('?' * len(cands))})", tuple(cands))
+        if not rows:
+            # Students registered with leading zeros stripped vs bubbled with padding.
+            rows = [r for r in self.db.all("SELECT * FROM students WHERE ltrim(student_number, '0') = ?", (number.lstrip("0"),))]
+        if not rows:
+            return None
+        s = dict(rows[0])
+        enrolled_any = self.db.scalar("SELECT 1 FROM exam_students WHERE exam_id = ? LIMIT 1", (exam_id,))
+        if enrolled_any and not self.db.scalar("SELECT 1 FROM exam_students WHERE exam_id = ? AND student_id = ?", (exam_id, s["id"])):
+            s["_not_enrolled"] = True
+        return s
+
+    def _duplicate_flags(self, paper_id: int, exam_id: int, serial: int | None, student_id: int | None) -> list[str]:
+        flags = []
+        if serial:
+            if self.db.scalar("SELECT 1 FROM scanned_papers WHERE exam_id = ? AND sheet_serial = ? AND id != ? AND status != 'failed'",
+                              (exam_id, serial, paper_id)):
+                flags.append("duplicate_sheet")
+        if student_id:
+            if self.db.scalar("SELECT 1 FROM scanned_papers WHERE exam_id = ? AND student_id = ? AND id != ? AND status != 'failed'",
+                              (exam_id, student_id, paper_id)):
+                flags.append("duplicate_student")
+        return flags
+
+    # ---------------------------------------------------------------- queries
+    def scan_list(self, exam_id: int, status: str = "") -> list[dict]:
+        sql = """SELECT p.id, p.source_file, p.page_index, p.status, p.sheet_serial, p.student_number_read, p.student_id,
+                        p.alignment_error_mm, p.error_message, p.flags_json, p.processed_at, p.created_at,
+                        s.full_name, s.student_number, r.score, r.percentage, r.grade,
+                        (SELECT COUNT(*) FROM recognized_answers a WHERE a.paper_id = p.id AND a.final_answer IS NULL
+                           AND a.flag = 'ambiguous') AS unresolved
+                 FROM scanned_papers p LEFT JOIN students s ON s.id = p.student_id LEFT JOIN results r ON r.paper_id = p.id
+                 WHERE p.exam_id = ?"""
+        args: list[Any] = [int(exam_id)]
+        if status:
+            sql += " AND p.status = ?"
+            args.append(status)
+        rows = self.db.all(sql + " ORDER BY p.id", tuple(args))
+        for r in rows:
+            r["flags"] = json.loads(r.pop("flags_json") or "[]")
+            r["file_name"] = Path(r["source_file"]).name
+        return rows
+
+    def scan_paper(self, paper_id: int, include_image: bool = True) -> dict:
+        paper = self.db.one("""SELECT p.*, s.full_name, s.student_number FROM scanned_papers p
+                               LEFT JOIN students s ON s.id = p.student_id WHERE p.id = ?""", (int(paper_id),))
+        if not paper:
+            raise ServiceError("not_found", "Paper not found")
+        paper["flags"] = json.loads(paper.pop("flags_json") or "[]")
+        paper["diagnostics"] = json.loads(paper.pop("diagnostics_json") or "null")
+        answers = self.db.all("SELECT * FROM recognized_answers WHERE paper_id = ? ORDER BY question_no", (paper["id"],))
+        keys = self._key_map(paper["exam_id"])  # type: ignore[attr-defined]
+        for a in answers:
+            a["ratios"] = json.loads(a.pop("fill_ratios_json"))
+            a["key"] = keys.get(a["question_no"], ("", None))[0]
+        out = {"paper": paper, "answers": answers,
+               "result": self.db.one("SELECT * FROM results WHERE paper_id = ?", (paper["id"],))}
+        if include_image:
+            out.update(self._paper_image(paper))
+        return out
+
+    def _paper_image(self, paper: dict, ppm_out: float = 4.0) -> dict:
+        from ..omr.reader import load_gray
+
+        exam = self._exam_row(paper["exam_id"])  # type: ignore[attr-defined]
+        layout = self._exam_layout(exam)  # type: ignore[attr-defined]
+        try:
+            gray = load_gray(Path(paper["source_file"]), paper["page_index"])
+        except Exception as exc:  # noqa: BLE001
+            return {"image": None, "image_error": str(exc)}
+        try:
+            warped = align(gray, layout).warped
+            aligned = True
+        except SheetReadError:
+            warped, aligned = gray, False
+        scale = ppm_out / PX_PER_MM if aligned else min(1.0, 1400 / max(gray.shape))
+        small = cv2.resize(warped, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        bubbles = {q["question"]: [[o["cx"], o["cy"], o["r"]] for o in q["options"]] for q in layout["answers"]}
+        ids = [{"kind": f["kind"], "columns": [[[o["cx"], o["cy"], o["r"]] for o in col["options"]] for col in f["columns"]]}
+               for f in layout["id_fields"]]
+        return {"image": b64(buf.tobytes()), "aligned": aligned, "page_mm": [layout["page"]["width"], layout["page"]["height"]],
+                "bubbles": bubbles, "id_bubbles": ids}
+
+    # ---------------------------------------------------------------- review
+    def scan_review(self, paper_id: int, answers: dict[str, str] | None = None, student_number: str | None = None,
+                    approve: bool = True) -> dict:
+        """Save operator corrections. ``answers``: {question: canonical letters}.
+        Approving marks every unresolved row as reviewed with its candidate
+        answer only when the operator supplied one; otherwise approval fails."""
+        paper = self.db.one("SELECT * FROM scanned_papers WHERE id = ?", (int(paper_id),))
+        if not paper:
+            raise ServiceError("not_found", "Paper not found")
+        if paper["status"] in ("failed", "pending"):
+            raise ServiceError("invalid_state", "Process the paper successfully before reviewing it")
+        exam = self._exam_row(paper["exam_id"])  # type: ignore[attr-defined]
+        layout = self._exam_layout(exam)  # type: ignore[attr-defined]
+        n_opts = {q["question"]: len(q["options"]) for q in layout["answers"]}
+        with self.db.transaction() as c:
+            for qs, val in (answers or {}).items():
+                q = int(qs)
+                letters = "".join(sorted(set(str(val or "").upper())))
+                if q not in n_opts or any(ch not in "ABCDE"[: n_opts[q]] for ch in letters):
+                    raise ServiceError("validation", f"Invalid answer for question {q}")
+                row = c.execute("SELECT detected, flag FROM recognized_answers WHERE paper_id = ? AND question_no = ?", (paper["id"], q)).fetchone()
+                corrected = 1 if row is None or row["flag"] == "ambiguous" or row["detected"] != letters else 0
+                c.execute("UPDATE recognized_answers SET final_answer = ?, corrected = ? WHERE paper_id = ? AND question_no = ?",
+                          (letters, corrected, paper["id"], q))
+            if student_number is not None:
+                number = str(student_number).strip()
+                st = self._match_student(number, exam["id"]) if number else None
+                if number and not st:
+                    raise ServiceError("validation", f"No registered student has number {number}")
+                c.execute("UPDATE scanned_papers SET student_id = ?, student_number_read = COALESCE(student_number_read, ?) WHERE id = ?",
+                          (st["id"] if st else None, number, paper["id"]))
+            if approve:
+                unresolved = c.execute("SELECT COUNT(*) FROM recognized_answers WHERE paper_id = ? AND flag = 'ambiguous' AND final_answer IS NULL",
+                                       (paper["id"],)).fetchone()[0]
+                if unresolved:
+                    raise ServiceError("unresolved", f"{unresolved} ambiguous answers still need a decision")
+                c.execute("UPDATE recognized_answers SET final_answer = COALESCE(final_answer, detected) WHERE paper_id = ?", (paper["id"],))
+                c.execute("UPDATE scanned_papers SET status = 'approved', reviewed_at = ? WHERE id = ?", (utcnow(), paper["id"]))
+        # Re-evaluate duplicate-student flags with the confirmed student.
+        p2 = self.db.one("SELECT * FROM scanned_papers WHERE id = ?", (paper["id"],))
+        flags = [f for f in json.loads(p2["flags_json"] or "[]") if f not in ("duplicate_student", "student_unknown", "student_id_unreadable", "student_not_enrolled")]
+        flags += [f for f in self._duplicate_flags(p2["id"], exam["id"], None, p2["student_id"])]
+        if not p2["student_id"]:
+            flags.append("student_unknown")
+        self.db.execute("UPDATE scanned_papers SET flags_json = ? WHERE id = ?", (json.dumps(sorted(set(flags))), p2["id"]))
+        self.grade_paper(paper["id"])  # type: ignore[attr-defined]
+        return self.scan_paper(paper["id"], include_image=False)
+
+    def scan_delete(self, paper_ids: list[int]) -> dict:
+        with self.db.transaction() as c:
+            for p in paper_ids:
+                c.execute("DELETE FROM scanned_papers WHERE id = ?", (int(p),))
+        return {"deleted": len(paper_ids)}
+
+    def scan_debug_overlay(self, paper_id: int) -> dict:
+        """Recognition debugging: aligned page with every bubble's fill ratio drawn."""
+        paper = self.db.one("SELECT * FROM scanned_papers WHERE id = ?", (int(paper_id),))
+        if not paper:
+            raise ServiceError("not_found", "Paper not found")
+        exam = self._exam_row(paper["exam_id"])  # type: ignore[attr-defined]
+        layout = self._exam_layout(exam)  # type: ignore[attr-defined]
+        p = self._params()
+        try:
+            r = read_sheet(Path(paper["source_file"]), layout, p, page_index=paper["page_index"], debug=True)
+        except SheetReadError as exc:
+            raise ServiceError(exc.code, str(exc), exc.diagnostics) from exc
+        img = cv2.cvtColor(r["_warped"], cv2.COLOR_GRAY2BGR)
+        by_q = {a["question"]: a for a in r["answers"]}
+        for q in layout["answers"]:
+            a = by_q[q["question"]]
+            for o, ratio in zip(q["options"], a["ratios"]):
+                col = (40, 160, 40) if ratio >= p.filled_threshold else (0, 140, 255) if ratio > p.empty_threshold else (170, 170, 170)
+                c = (int(o["cx"] * PX_PER_MM), int(o["cy"] * PX_PER_MM))
+                cv2.circle(img, c, int(o["r"] * PX_PER_MM), col, 1)
+                cv2.putText(img, f"{int(ratio * 100)}", (c[0] - 7, c[1] + int(o["r"] * PX_PER_MM) + 9), cv2.FONT_HERSHEY_PLAIN, 0.7, col, 1)
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        return {"image": b64(buf.tobytes()), "markers": r["markers"], "rotation": r["rotation"],
+                "alignment_error_mm": r["alignment_error_mm"], "block_offsets_mm": r["block_offsets_mm"], "params": r["params"]}
+
+    # ---------------------------------------------------------------- calibration
+    def omr_calibrate(self, exam_id: int) -> dict:
+        """Suggest thresholds from reviewed papers (operator-confirmed answers
+        are ground truth): fill ratios of marked vs unmarked bubbles."""
+        rows = self.db.all("""SELECT a.fill_ratios_json, COALESCE(a.final_answer, a.detected) AS ans
+                              FROM recognized_answers a JOIN scanned_papers p ON p.id = a.paper_id
+                              WHERE p.exam_id = ? AND p.status IN ('approved', 'processed')""", (int(exam_id),))
+        marked, empty = [], []
+        for r in rows:
+            for i, v in enumerate(json.loads(r["fill_ratios_json"])):
+                (marked if "ABCDE"[i] in (r["ans"] or "") else empty).append(v)
+        if len(marked) < 20 or len(empty) < 20:
+            raise ServiceError("insufficient", "Calibration needs at least 20 marked and 20 empty bubbles from processed or reviewed papers")
+        m, e = np.array(marked), np.array(empty)
+        lo_marked, hi_empty = float(np.percentile(m, 1)), float(np.percentile(e, 99))
+        gap = lo_marked - hi_empty
+        current = self._params()
+        suggestion = None
+        if gap > 0.08:
+            suggestion = {"empty_threshold": round(hi_empty + gap * 0.25, 3), "filled_threshold": round(lo_marked - gap * 0.25, 3)}
+        return {
+            "marked": {"count": len(m), "p1": round(lo_marked, 3), "median": round(float(np.median(m)), 3)},
+            "empty": {"count": len(e), "p99": round(hi_empty, 3), "median": round(float(np.median(e)), 3)},
+            "separation": round(gap, 3),
+            "current": {"empty_threshold": current.empty_threshold, "filled_threshold": current.filled_threshold},
+            "suggestion": suggestion,
+            "histogram": {
+                "bins": [round(x, 2) for x in np.linspace(0, 1, 21)],
+                "marked": np.histogram(m, bins=20, range=(0, 1))[0].tolist(),
+                "empty": np.histogram(e, bins=20, range=(0, 1))[0].tolist(),
+            },
+        }

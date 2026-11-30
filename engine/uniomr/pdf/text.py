@@ -22,6 +22,10 @@ FONT_BOLD = "UniSans-Bold"
 
 _ARABIC_RE = re.compile(r"[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]")
 _registered = False
+# Runs of Latin letters/digits with in-word separators (dates, e-mails, codes,
+# English phrases). Inside Arabic text they are wrapped in an explicit LTR
+# embedding so the bidi algorithm cannot reorder "2026-12-01" to "01-12-2026".
+_LTR_RUN = re.compile(r"[0-9A-Za-z][0-9A-Za-z\-/:.@_+#%]*(?:[ ]+[0-9A-Za-z][0-9A-Za-z\-/:.@_+#%]*)*")
 
 
 def register_fonts() -> None:
@@ -50,6 +54,7 @@ def visual(text: str) -> str:
     import arabic_reshaper
     from bidi.algorithm import get_display
 
+    text = _LTR_RUN.sub(lambda m: "\u202a" + m.group(0) + "\u202c", text)
     return get_display(arabic_reshaper.reshape(text), base_dir="R")
 
 

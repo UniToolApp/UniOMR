@@ -23,6 +23,12 @@ from ..design.compiler import compile_layout, has_errors
 from ..design.model import QUESTION_COUNT_PRESETS, normalize_design
 from ..paths import DataDirs
 from ..pdf.renderer import SheetRenderError, render_pdf, render_preview_png
+from .base import ServiceError, b64, safe_filename
+from .exams import ExamsMixin
+from .grading import GradingMixin
+from .reports import ReportsMixin
+from .scanning import ScanningMixin
+from .students import StudentsMixin
 
 PROFILE_FIELDS = {
     "university_name": 160,
@@ -37,23 +43,15 @@ LOGO_MAX_PX = 1600
 LOGO_MAX_BYTES = 8 * 1024 * 1024
 
 
-class ServiceError(Exception):
-    def __init__(self, code: str, message: str, data: Any = None) -> None:
-        super().__init__(message)
-        self.code = code
-        self.data = data
-
-
 def _b64(data: bytes) -> str:
-    return base64.b64encode(data).decode("ascii")
+    return b64(data)
 
 
 def _safe_filename(name: str) -> str:
-    name = re.sub(r"[\\/:*?\"<>|\x00-\x1f]+", "_", name).strip(" .")
-    return name[:80] or "sheet"
+    return safe_filename(name)
 
 
-class Services:
+class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, ReportsMixin):
     def __init__(self, dirs: DataDirs | None = None) -> None:
         self.dirs = (dirs or DataDirs()).ensure()
         self.db = Database(self.dirs.db_file)
@@ -474,4 +472,41 @@ METHODS = {
     "settings.get": "settings_get",
     "settings.set": "settings_set",
     "logs.recent": "logs_recent",
+    # phase 4: students & examinations
+    "students.list": "students_list",
+    "students.facets": "students_facets",
+    "students.save": "students_save",
+    "students.delete": "students_delete",
+    "students.import": "students_import",
+    "exams.list": "exams_list",
+    "exams.get": "exams_get",
+    "exams.create": "exams_create",
+    "exams.update": "exams_update",
+    "exams.delete": "exams_delete",
+    "exams.duplicate": "exams_duplicate",
+    "exams.get_key": "exams_get_key",
+    "exams.set_key": "exams_set_key",
+    "exams.key_from_paper": "exams_key_from_paper",
+    "exams.enrol": "exams_enrol",
+    "exams.unenrol": "exams_unenrol",
+    "exams.export_sheets": "exams_export_sheets",
+    # phases 5-7: scanning, review, calibration
+    "scan.import": "scan_import",
+    "scan.process": "scan_process",
+    "scan.list": "scan_list",
+    "scan.paper": "scan_paper",
+    "scan.review": "scan_review",
+    "scan.delete": "scan_delete",
+    "scan.debug_overlay": "scan_debug_overlay",
+    "omr.params_get": "omr_params_get",
+    "omr.params_set": "omr_params_set",
+    "omr.calibrate": "omr_calibrate",
+    # phase 8: results & reports
+    "results.list": "results_list",
+    "results.summary": "results_summary",
+    "results.questions": "results_question_stats",
+    "results.student": "results_student",
+    "results.recompute": "results_recompute",
+    "reports.excel": "reports_excel",
+    "reports.pdf": "reports_pdf",
 }
