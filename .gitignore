@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+engine/build/
+engine/dist/
+.venv/
+
+# Node / frontend
+node_modules/
+app/dist/
+*.tsbuildinfo
+
+# Tauri / Rust
+app/src-tauri/target/
+app/src-tauri/binaries/
+app/src-tauri/gen/
+
+# Local data
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.uniomr-dev-data/

@@ -1,0 +1,430 @@
+"""Print-ready PDF rendering of answer sheets.
+
+Every OMR-relevant mark (registration markers, bubbles, QR code) is drawn from
+the compiled *layout*, never recomputed here, so the printed geometry is
+exactly what the recognition engine expects. Decorative content (header text,
+labels, instructions) comes from the design and the university profile.
+
+Ink rules that protect recognition accuracy:
+
+* bubble outlines are thin and sit exactly on the bubble radius; the reader
+  only samples inside ``inner_radius_ratio * r``;
+* option letters/digits inside bubbles are printed in light grey so that an
+  unfilled bubble stays far below the "filled" darkness threshold;
+* nothing else is printed within a bubble's footprint.
+"""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from typing import Any
+
+from reportlab.graphics import renderPDF
+from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.graphics.shapes import Drawing
+from reportlab.lib.colors import Color, black, white
+from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas as rl_canvas
+
+from ..design.compiler import FOOTER_H, QR_SERIAL_H, compile_layout, has_errors, zones
+from ..design.model import id_grid_title, info_label, normalize_design
+from .text import FONT_BOLD, FONT_REGULAR, FONT_SEMIBOLD, draw, has_arabic, register_fonts, width, wrap
+
+INK = Color(0.10, 0.10, 0.12)
+OUTLINE = Color(0.20, 0.20, 0.22)
+LABEL_GREY = Color(0.66, 0.66, 0.68)
+FRAME = Color(0.55, 0.57, 0.60)
+MUTED = Color(0.35, 0.36, 0.40)
+
+QR_PREFIX = "UOMR"
+
+
+class SheetRenderError(ValueError):
+    pass
+
+
+def qr_payload(layout_id: str, serial: int) -> str:
+    """QR content: ``UOMR|1|<layout_id>|<serial>``; serial 0 = master copy."""
+    return f"{QR_PREFIX}|1|{layout_id}|{serial}"
+
+
+def parse_qr_payload(text: str) -> dict | None:
+    parts = (text or "").strip().split("|")
+    if len(parts) != 4 or parts[0] != QR_PREFIX or parts[1] != "1":
+        return None
+    try:
+        return {"layout_id": parts[2], "serial": int(parts[3])}
+    except ValueError:
+        return None
+
+
+class _Page:
+    """Millimetre, top-left-origin drawing helpers over a ReportLab canvas."""
+
+    def __init__(self, c: rl_canvas.Canvas, page_h_mm: float) -> None:
+        self.c = c
+        self.H = page_h_mm
+
+    def X(self, x: float) -> float:
+        return x * mm
+
+    def Y(self, y: float) -> float:
+        return (self.H - y) * mm
+
+    def rect(self, x, y, w, h, stroke=1, fill=0, radius=0.0):
+        if radius:
+            self.c.roundRect(self.X(x), self.Y(y + h), w * mm, h * mm, radius * mm, stroke=stroke, fill=fill)
+        else:
+            self.c.rect(self.X(x), self.Y(y + h), w * mm, h * mm, stroke=stroke, fill=fill)
+
+    def text(self, s, x, y_baseline, font, size, align="left"):
+        draw(self.c, s, self.X(x), self.Y(y_baseline), font, size, align)
+
+    def text_mid(self, s, x, y_center, font, size, align="left"):
+        """Draw text vertically centred on ``y_center`` (approximate cap-height centring)."""
+        self.text(s, x, y_center + size * 0.352778 * 0.34, font, size, align)
+
+
+# --------------------------------------------------------------------- parts
+def _fiducials(p: _Page, layout: dict) -> None:
+    s = layout["fiducials"]["size"]
+    c = p.c
+    for m in layout["fiducials"]["markers"]:
+        x, y = m["cx"] - s / 2, m["cy"] - s / 2
+        c.setFillColor(black)
+        p.rect(x, y, s, s, stroke=0, fill=1)
+        if m["kind"] == "bullseye":
+            c.setFillColor(white)
+            p.rect(m["cx"] - s * 0.3, m["cy"] - s * 0.3, s * 0.6, s * 0.6, stroke=0, fill=1)
+            c.setFillColor(black)
+            p.rect(m["cx"] - s * 0.15, m["cy"] - s * 0.15, s * 0.3, s * 0.3, stroke=0, fill=1)
+
+
+def _header(p: _Page, design: dict, profile: dict, logo_path: Path | None) -> None:
+    hd = design["header"]
+    if not hd["enabled"]:
+        return
+    x, y, w, h = zones(design)["header"]
+    rtl = hd["direction"] == "rtl"
+    c = p.c
+    logo_w = 0.0
+    if hd["show_logo"] and logo_path and Path(logo_path).exists():
+        size = h - 2
+        try:
+            img = ImageReader(str(logo_path))
+            iw, ih = img.getSize()
+            lw = min(size * iw / ih, size * 1.6)
+            lh = lw * ih / iw
+            sides = {"start": ["start"], "end": ["end"], "both": ["start", "end"]}[hd["logo_side"]]
+            for side in sides:
+                at_right = (side == "start") == rtl
+                lx = x + w - lw if at_right else x
+                c.drawImage(img, p.X(lx), p.Y(y + 1 + (size + lh) / 2), lw * mm, lh * mm, mask="auto", preserveAspectRatio=True)
+            logo_w = lw + 3
+        except Exception as exc:  # unreadable image should not block printing
+            raise SheetRenderError(f"Logo image could not be read: {exc}") from exc
+
+    lang = design["language"]
+    lines: list[tuple[str, str, float]] = []
+    if hd["show_university"] and profile.get("university_name"):
+        lines.append((profile["university_name"], FONT_BOLD, 13))
+    if hd["show_university_alt"] and profile.get("university_name_alt"):
+        lines.append((profile["university_name_alt"], FONT_SEMIBOLD, 10))
+    org = " — ".join(
+        v for v in (
+            profile.get("college_name") if hd["show_college"] else "",
+            profile.get("department_name") if hd["show_department"] else "",
+        ) if v
+    )
+    if org:
+        lines.append((org, FONT_REGULAR, 9.5))
+    if hd["show_faculty"] and profile.get("faculty_info"):
+        lines.append((profile["faculty_info"], FONT_REGULAR, 8.5))
+    if hd["show_exam_header"] and profile.get("exam_header"):
+        lines.append((profile["exam_header"], FONT_SEMIBOLD, 9))
+    if hd["exam_title"]:
+        lines.append((hd["exam_title"], FONT_BOLD, 11.5))
+    meta = []
+    if hd["academic_year"]:
+        meta.append(_bi(lang, "Academic Year", "العام الدراسي") + ": " + hd["academic_year"])
+    if hd["exam_date"]:
+        meta.append(_bi(lang, "Date", "التاريخ") + ": " + hd["exam_date"])
+    if meta:
+        lines.append(("     ".join(meta), FONT_REGULAR, 8.5))
+
+    if lines:
+        avail_w = (w - 2 * logo_w if hd["logo_side"] == "both" else w - logo_w) * mm
+        # Scale fonts down uniformly if the block is too tall or a line too wide.
+        total = sum(sz * 1.25 for _, _, sz in lines) * 0.352778
+        scale = min(1.0, (h - 2) / total) if total else 1.0
+        for s, f, sz in lines:
+            wpt = width(s, f, sz * scale)
+            if wpt > avail_w:
+                scale = min(scale, scale * avail_w / wpt)
+        if hd["logo_side"] == "both" or not logo_w:
+            cx = x + w / 2
+        else:
+            cx = x + (w - logo_w) / 2 if rtl else x + logo_w + (w - logo_w) / 2
+        total = sum(sz * scale * 1.25 for _, _, sz in lines) * 0.352778
+        cy = y + (h - total) / 2
+        c.setFillColor(INK)
+        for s, f, sz in lines:
+            sz *= scale
+            cy += sz * 1.25 * 0.352778
+            p.text(s, cx, cy - sz * 0.3 * 0.352778, f, sz, "center")
+    c.setStrokeColor(FRAME)
+    c.setLineWidth(0.6)
+    c.line(p.X(x), p.Y(y + h + 1), p.X(x + w), p.Y(y + h + 1))
+
+
+def _bi(lang: str, en: str, ar: str) -> str:
+    return en if lang == "en" else ar if lang == "ar" else f"{ar} / {en}"
+
+
+def _info_field(p: _Page, block: dict, design: dict) -> None:
+    rtl = design["header"]["direction"] == "rtl"
+    c = p.c
+    c.setStrokeColor(FRAME)
+    c.setLineWidth(0.5)
+    p.rect(block["x"], block["y"], block["w"], block["h"], radius=1.2)
+    label = info_label(block, design["language"])
+    size = min(6.8, block["h"] * 0.75)
+    c.setFillColor(MUTED)
+    if rtl or (has_arabic(label) and design["language"] == "ar"):
+        p.text(label, block["x"] + block["w"] - 1.5, block["y"] + 1.2 + size * 0.352778, FONT_SEMIBOLD, size, "right")
+    else:
+        p.text(label, block["x"] + 1.5, block["y"] + 1.2 + size * 0.352778, FONT_SEMIBOLD, size, "left")
+
+
+def _bubble(p: _Page, cx: float, cy: float, r: float, label: str) -> None:
+    c = p.c
+    c.setStrokeColor(OUTLINE)
+    c.setLineWidth(max(0.35, min(0.6, r * 0.25)))
+    c.circle(p.X(cx), p.Y(cy), r * mm, stroke=1, fill=0)
+    if label:
+        c.setFillColor(LABEL_GREY)
+        size = r * 2 * 1.45
+        p.text_mid(label, cx, cy, FONT_REGULAR, size, "center")
+
+
+def _answers(p: _Page, layout: dict, block: dict, design: dict) -> None:
+    c = p.c
+    c.setStrokeColor(FRAME)
+    c.setLineWidth(0.5)
+    rect = next(r for r in layout["blocks"] if r["id"] == block["id"])
+    p.rect(rect["x"], rect["y"], rect["w"], rect["h"], radius=1.5)
+    meta = next(a for a in layout["answer_blocks"] if a["id"] == block["id"])
+    inside = meta["label_style"] == "inside"
+    for q in layout["answers"]:
+        if q["block"] != block["id"]:
+            continue
+        r = q["options"][0]["r"]
+        num_size = max(5.5, min(8.5, r * 2 * 1.75))
+        c.setFillColor(INK)
+        ax, ay = q["number_anchor"]
+        p.text_mid(str(q["question"]), ax, ay, FONT_BOLD, num_size, q["number_align"])
+        for o in q["options"]:
+            _bubble(p, o["cx"], o["cy"], o["r"], o["label"] if inside else "")
+    if not inside:
+        c.setFillColor(INK)
+        for hl in meta["header_labels"]:
+            p.text_mid(hl["label"], hl["x"], hl["y"], FONT_BOLD, 7.5, "center")
+
+
+def _id_grid(p: _Page, layout: dict, block: dict, design: dict) -> None:
+    c = p.c
+    field = next(f for f in layout["id_fields"] if f["block"] == block["id"])
+    rect = next(r for r in layout["blocks"] if r["id"] == block["id"])
+    c.setStrokeColor(FRAME)
+    c.setLineWidth(0.5)
+    p.rect(rect["x"], rect["y"], rect["w"], rect["h"], radius=1.5)
+    title = id_grid_title(block, design["language"])
+    tsize = 7.0
+    while tsize > 4.5 and width(title, FONT_SEMIBOLD, tsize) > (rect["w"] - 2) * mm:
+        tsize -= 0.25
+    c.setFillColor(INK)
+    tx, ty = field["title_anchor"]
+    p.text_mid(title, tx, ty, FONT_SEMIBOLD, tsize, "center")
+    for col in field["columns"]:
+        if "write_box" in col:
+            bx, by, bw, bh = col["write_box"]
+            c.setStrokeColor(FRAME)
+            c.setLineWidth(0.5)
+            p.rect(bx, by, bw, bh, radius=0.8)
+        for o in col["options"]:
+            _bubble(p, o["cx"], o["cy"], o["r"], o["value"])
+
+
+def _qr(p: _Page, layout: dict, block: dict, payload: str, serial: int) -> None:
+    q = layout["qr"]
+    size = q["size"]
+    widget = QrCodeWidget(payload, barLevel="M", barBorder=1)
+    bx0, by0, bx1, by1 = widget.getBounds()
+    bw, bh = bx1 - bx0, by1 - by0
+    d = Drawing(size * mm, size * mm, transform=[size * mm / bw, 0, 0, size * mm / bh, 0, 0])
+    d.add(widget)
+    renderPDF.draw(d, p.c, p.X(q["x"]), p.Y(q["y"] + size))
+    if block["show_serial"]:
+        p.c.setFillColor(MUTED)
+        label = f"#{serial:06d}" if serial else "MASTER"
+        p.text_mid(f"{label} · {layout['layout_id']}", q["x"] + size / 2, q["y"] + size + QR_SERIAL_H / 2, FONT_REGULAR, 6, "center")
+
+
+def _text_block(p: _Page, block: dict, design: dict) -> None:
+    c = p.c
+    x, y, w, h = block["x"], block["y"], block["w"], block["h"]
+    c.setStrokeColor(FRAME)
+    c.setLineWidth(0.4)
+    p.rect(x, y, w, h, radius=1.2)
+    example_h = 6.0 if block["show_marking_example"] and h >= 14 else 0.0
+    avail_h = h - 2 - example_h
+    size = block["font_size"]
+    while True:
+        lines = wrap(block["text"], FONT_REGULAR, size, (w - 3) * mm)
+        if len(lines) * size * 1.3 * 0.352778 <= avail_h or size <= 4.5:
+            break
+        size -= 0.25
+    c.setFillColor(INK)
+    ly = y + 1 + size * 0.352778
+    for line in lines:
+        if ly > y + 1 + avail_h + 0.1:
+            break
+        if has_arabic(line):
+            p.text(line, x + w - 1.5, ly, FONT_REGULAR, size, "right")
+        else:
+            p.text(line, x + 1.5, ly, FONT_REGULAR, size, "left")
+        ly += size * 1.3 * 0.352778
+    if example_h:
+        _marking_example(p, x + 1.5, y + h - example_h / 2 - 0.5, w - 3, design["language"])
+
+
+def _marking_example(p: _Page, x: float, cy: float, w: float, lang: str) -> None:
+    """Correct vs. incorrect marking illustration."""
+    c = p.c
+    r = 1.7
+    ok, bad = _bi(lang, "Correct", "صحيح"), _bi(lang, "Wrong", "خطأ")
+    c.setFillColor(INK)
+    c.setStrokeColor(OUTLINE)
+    c.setLineWidth(0.4)
+    cur = x
+    p.text_mid(ok, cur, cy, FONT_SEMIBOLD, 6.5, "left")
+    cur += width(ok, FONT_SEMIBOLD, 6.5) / mm + 2 + r
+    c.circle(p.X(cur), p.Y(cy), r * mm, stroke=1, fill=1)
+    cur += r + 5
+    p.text_mid(bad, cur, cy, FONT_SEMIBOLD, 6.5, "left")
+    cur += width(bad, FONT_SEMIBOLD, 6.5) / mm + 2 + r
+    for kind in ("tick", "cross", "half", "dot"):
+        c.circle(p.X(cur), p.Y(cy), r * mm, stroke=1, fill=0)
+        if kind == "tick":
+            c.line(p.X(cur - 1.0), p.Y(cy), p.X(cur - 0.3), p.Y(cy + 0.8))
+            c.line(p.X(cur - 0.3), p.Y(cy + 0.8), p.X(cur + 1.1), p.Y(cy - 1.0))
+        elif kind == "cross":
+            c.line(p.X(cur - 1), p.Y(cy - 1), p.X(cur + 1), p.Y(cy + 1))
+            c.line(p.X(cur - 1), p.Y(cy + 1), p.X(cur + 1), p.Y(cy - 1))
+        elif kind == "half":
+            path = c.beginPath()
+            path.moveTo(p.X(cur), p.Y(cy - r))
+            path.arcTo(p.X(cur - r), p.Y(cy + r), p.X(cur + r), p.Y(cy - r), startAng=90, extent=180)
+            path.close()
+            c.drawPath(path, stroke=0, fill=1)
+        else:
+            c.circle(p.X(cur), p.Y(cy), 0.5 * mm, stroke=0, fill=1)
+        cur += 2 * r + 2
+        if cur > x + w:
+            break
+
+
+def _footer(p: _Page, design: dict, layout: dict, profile: dict) -> None:
+    ft = design["footer"]
+    if not ft["enabled"]:
+        return
+    x, y, w, h = zones(design)["footer"]
+    c = p.c
+    c.setStrokeColor(FRAME)
+    c.setLineWidth(0.4)
+    c.line(p.X(x), p.Y(y + 0.5), p.X(x + w), p.Y(y + 0.5))
+    c.setFillColor(MUTED)
+    parts = [v for v in (ft["text"], profile.get("contact_info") if ft["show_contact"] else "") if v]
+    if parts:
+        p.text_mid("  ·  ".join(parts), x + w / 2, y + h / 2 + 0.5, FONT_REGULAR, 6.5, "center")
+    if ft["show_layout_id"]:
+        p.text_mid(f"UniOMR · {layout['layout_id']}", x + w, y + h / 2 + 0.5, FONT_REGULAR, 5.5, "right")
+
+
+# --------------------------------------------------------------------- entry
+def draw_sheet(c: rl_canvas.Canvas, design: dict, layout: dict, profile: dict, logo_path: Path | None, serial: int = 0) -> None:
+    W, H = layout["page"]["width"], layout["page"]["height"]
+    c.setPageSize((W * mm, H * mm))
+    p = _Page(c, H)
+    _fiducials(p, layout)
+    _header(p, design, profile, logo_path)
+    for b in design["blocks"]:
+        t = b["type"]
+        if t == "info_field":
+            _info_field(p, b, design)
+        elif t == "answers":
+            _answers(p, layout, b, design)
+        elif t == "id_grid":
+            _id_grid(p, layout, b, design)
+        elif t == "qr":
+            _qr(p, layout, b, qr_payload(layout["layout_id"], serial), serial)
+        elif t == "text":
+            _text_block(p, b, design)
+    _footer(p, design, layout, profile)
+
+
+def render_pdf(
+    design: dict,
+    profile: dict | None = None,
+    logo_path: Path | None = None,
+    copies: int = 1,
+    serial_start: int = 0,
+    template: dict | None = None,
+    allow_errors: bool = False,
+) -> tuple[bytes, dict]:
+    """Render ``copies`` pages and return ``(pdf_bytes, layout)``.
+
+    ``serial_start`` 0 renders master copies (serial 0 on every page, suitable
+    for photocopying); otherwise pages are numbered serial_start, +1, ...
+    """
+    register_fonts()
+    design = normalize_design(design)
+    layout, issues = compile_layout(design, template)
+    if has_errors(issues) and not allow_errors:
+        msgs = "; ".join(i["message"] for i in issues if i["level"] == "error")
+        raise SheetRenderError(f"Sheet design has errors: {msgs}")
+    if copies < 1 or copies > 5000:
+        raise SheetRenderError("Copies must be between 1 and 5000")
+    buf = io.BytesIO()
+    c = rl_canvas.Canvas(buf, pageCompression=1)
+    title = design["header"]["exam_title"] or "UniOMR answer sheet"
+    c.setTitle(title)
+    c.setAuthor((profile or {}).get("university_name") or "UniOMR")
+    c.setCreator("UniOMR")
+    c.setSubject(f"layout {layout['layout_id']}")
+    for i in range(copies):
+        serial = serial_start + i if serial_start else 0
+        draw_sheet(c, design, layout, profile or {}, logo_path, serial)
+        c.showPage()
+    c.save()
+    return buf.getvalue(), layout
+
+
+def render_preview_png(design: dict, profile: dict | None, logo_path: Path | None, dpi: int = 110) -> tuple[bytes, dict, list[dict[str, Any]]]:
+    """Render one page to PNG for the live designer preview (errors allowed)."""
+    import pypdfium2 as pdfium
+
+    design = normalize_design(design)
+    _, issues = compile_layout(design)
+    pdf, layout = render_pdf(design, profile, logo_path, allow_errors=True)
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        page = doc[0]
+        img = page.render(scale=dpi / 72.0, grayscale=False).to_pil()
+    finally:
+        doc.close()
+    out = io.BytesIO()
+    img.save(out, format="PNG", optimize=False)
+    return out.getvalue(), layout, issues

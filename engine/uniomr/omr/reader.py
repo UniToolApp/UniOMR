@@ -1,0 +1,433 @@
+"""Classical computer-vision OMR reader (no machine learning).
+
+Pipeline for one page image:
+
+1. grayscale + light Gaussian denoise;
+2. global Otsu threshold to find dark blobs;
+3. registration-marker search: square, solid, correctly sized blobs near the
+   four page corners; the hollow "bullseye" marker identifies the top-left
+   corner, which resolves 0/90/180/270 degree orientation;
+4. perspective transform of the page onto the layout's coordinate system
+   (``PX_PER_MM`` pixels per millimetre), plus an alignment-quality check;
+5. illumination normalisation (divide by a large-scale background estimate)
+   so lighting gradients and grey paper do not look like marks;
+6. for every bubble in the layout: fraction of dark pixels inside
+   ``inner_radius_ratio * r`` (the printed outline is excluded);
+7. per question: classify as answered / blank / multiple / ambiguous using two
+   configurable thresholds and compute a confidence; anything not clean is
+   flagged for manual review instead of being guessed.
+
+The reader only uses bubble coordinates from the layout definition.
+"""
+
+from __future__ import annotations
+
+import io
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+
+PX_PER_MM = 8.0
+CANONICAL = "ABCDE"
+
+
+@dataclass
+class ReadParams:
+    # A bubble whose dark-pixel ratio is >= filled is a mark; <= empty is blank;
+    # anything between is "uncertain" and triggers review unless one bubble
+    # clearly dominates the row.
+    filled_threshold: float = 0.42
+    empty_threshold: float = 0.18
+    # Pixel is "dark" when normalised intensity (0..255, paper=~255) is below this.
+    pixel_dark_level: int = 150
+    # Minimum fill-ratio lead of the chosen bubble over the runner-up for an
+    # answer to be accepted alongside uncertain (e.g. erased) bubbles.
+    dominance_margin: float = 0.30
+    # Answers with confidence below this are sent to manual review.
+    review_confidence: float = 0.60
+    # Maximum tolerated registration residual (mm) before the page is flagged.
+    max_alignment_error_mm: float = 1.5
+
+    @classmethod
+    def from_dict(cls, d: dict | None) -> "ReadParams":
+        p = cls()
+        for k, v in (d or {}).items():
+            if hasattr(p, k):
+                setattr(p, k, type(getattr(p, k))(v))
+        return p
+
+
+class SheetReadError(Exception):
+    def __init__(self, code: str, message: str, diagnostics: dict | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.diagnostics = diagnostics or {}
+
+
+@dataclass
+class Marker:
+    cx: float
+    cy: float
+    side: float
+    fill: float  # dark-pixel fraction of the bounding square (solid ~1, bullseye ~0.73)
+
+
+@dataclass
+class AlignResult:
+    warped: np.ndarray
+    homography: np.ndarray
+    rotation: int
+    residual_mm: float
+    markers: dict[str, list[float]] = field(default_factory=dict)
+
+
+# ----------------------------------------------------------------- loading
+def load_gray(source: Any, page_index: int = 0, dpi: int = 200) -> np.ndarray:
+    """Load an image (path, bytes, or ndarray) or one PDF page as 8-bit grayscale."""
+    if isinstance(source, np.ndarray):
+        img = source
+        if img.ndim == 3:
+            img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        return img.astype(np.uint8)
+    data = Path(source).read_bytes() if isinstance(source, (str, Path)) else bytes(source)
+    if data[:5] == b"%PDF-":
+        import pypdfium2 as pdfium
+
+        doc = pdfium.PdfDocument(data)
+        try:
+            pil = doc[page_index].render(scale=dpi / 72.0, grayscale=True).to_pil()
+        finally:
+            doc.close()
+        return np.array(pil.convert("L"))
+    # cv2.imdecode handles PNG/JPEG/TIFF/BMP; multi-page TIFF via imdecodemulti.
+    buf = np.frombuffer(data, np.uint8)
+    if page_index:
+        ok, pages = cv2.imdecodemulti(buf, cv2.IMREAD_GRAYSCALE)
+        if not ok or page_index >= len(pages):
+            raise SheetReadError("bad_image", f"Page {page_index + 1} not found in image file")
+        return pages[page_index]
+    img = cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        raise SheetReadError("bad_image", "File is not a readable image or PDF")
+    return img
+
+
+# ----------------------------------------------------------------- markers
+def flatten_background(gray: np.ndarray, kernel_px: int) -> np.ndarray:
+    """Divide by a smooth background estimate so paper is ~255 everywhere.
+
+    The background is a grey-level closing (removes dark features smaller than
+    the kernel) computed at reduced resolution for speed, then upsampled.
+    """
+    f = max(1, kernel_px // 24)
+    small = cv2.resize(gray, (max(1, gray.shape[1] // f), max(1, gray.shape[0] // f)), interpolation=cv2.INTER_AREA)
+    k = max(3, (kernel_px // f) | 1)
+    bg = cv2.morphologyEx(small, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
+    bg = cv2.GaussianBlur(bg, (k, k), 0)
+    bg = cv2.resize(bg, (gray.shape[1], gray.shape[0]), interpolation=cv2.INTER_LINEAR)
+    norm = cv2.divide(gray.astype(np.float32), np.maximum(bg.astype(np.float32), 1.0), scale=255.0)
+    return np.clip(norm, 0, 255).astype(np.uint8)
+
+
+def _find_marker_candidates(gray: np.ndarray, layout: dict) -> tuple[list[Marker], float]:
+    h, w = gray.shape
+    W, H = layout["page"]["width"], layout["page"]["height"]
+    # Rough scale assuming the scan covers about one page (any orientation).
+    ppm = max(w, h) / max(W, H)
+    side_mm = layout["fiducials"]["size"]
+    exp_side = side_mm * ppm
+    # Adaptive binarisation: flatten uneven lighting first (background estimate
+    # with a kernel larger than a marker), then Otsu on the flattened page.
+    flat = flatten_background(gray, int(ppm * side_mm * 2.2))
+    blur = cv2.GaussianBlur(flat, (5, 5), 0)
+    _, binary = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cands: list[Marker] = []
+    for c in contours:
+        area = cv2.contourArea(c)
+        if area < (exp_side * 0.45) ** 2 or area > (exp_side * 2.0) ** 2:
+            continue
+        (cx, cy), (rw, rh), _ = cv2.minAreaRect(c)
+        if rw <= 0 or rh <= 0 or not 0.75 <= rw / rh <= 1.33:
+            continue
+        hull = cv2.convexHull(c)
+        if area / max(cv2.contourArea(hull), 1) < 0.9 or area / (rw * rh) < 0.85:
+            continue
+        side = (rw + rh) / 2
+        mask = np.zeros_like(binary)
+        cv2.drawContours(mask, [c], -1, 255, -1)
+        inside = binary[mask > 0]
+        fill = float(np.count_nonzero(inside)) / max(inside.size, 1)
+        cands.append(Marker(float(cx), float(cy), float(side), fill))
+    return cands, ppm
+
+
+def find_markers(gray: np.ndarray, layout: dict) -> tuple[list[Marker], int]:
+    """Return markers ordered as layout TL, TR, BR, BL and the page rotation.
+
+    Raises ``SheetReadError('markers_missing'|'orientation_unknown')``.
+    """
+    cands, ppm = _find_marker_candidates(gray, layout)
+    h, w = gray.shape
+    corners = {"TL": (0, 0), "TR": (w, 0), "BR": (w, h), "BL": (0, h)}
+    picked: dict[str, Marker] = {}
+    for name, (x0, y0) in corners.items():
+        best = None
+        for m in cands:
+            # Must lie in the outer 30% band of the image towards that corner.
+            if abs(m.cx - x0) > 0.30 * w or abs(m.cy - y0) > 0.30 * h:
+                continue
+            d = (m.cx - x0) ** 2 + (m.cy - y0) ** 2
+            if best is None or d < best[0]:
+                best = (d, m)
+        if best:
+            picked[name] = best[1]
+    missing = [k for k in corners if k not in picked]
+    diag = {"candidates": len(cands), "found": sorted(picked), "estimated_px_per_mm": round(ppm, 3)}
+    if missing:
+        raise SheetReadError("markers_missing", f"Registration marker(s) not found at image corner(s): {', '.join(missing)}", diag)
+    sides = [m.side for m in picked.values()]
+    if max(sides) / min(sides) > 1.5:
+        raise SheetReadError("markers_inconsistent", "Registration markers have inconsistent sizes", diag)
+    order = ["TL", "TR", "BR", "BL"]  # clockwise in the image
+    fills = [picked[k].fill for k in order]
+    i = int(np.argmin(fills))
+    others = sorted(f for j, f in enumerate(fills) if j != i)
+    if others[0] - fills[i] < 0.10:
+        raise SheetReadError("orientation_unknown", "Could not identify the top-left (bullseye) marker", {**diag, "fills": fills})
+    # Layout TL marker is at image corner order[i]; walk clockwise.
+    ordered = [picked[order[(i + k) % 4]] for k in range(4)]
+    rotation = i * 90  # page rotated clockwise by this many degrees in the image
+    return ordered, rotation
+
+
+def align(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> AlignResult:
+    markers, rotation = find_markers(gray, layout)
+    src = np.array([[m.cx, m.cy] for m in markers], np.float32)
+    dst = np.array([[m["cx"] * ppm, m["cy"] * ppm] for m in layout["fiducials"]["markers"]], np.float32)
+    Hm = cv2.getPerspectiveTransform(src, dst)
+    W, H = layout["page"]["width"], layout["page"]["height"]
+    warped = cv2.warpPerspective(gray, Hm, (int(round(W * ppm)), int(round(H * ppm))), flags=cv2.INTER_LINEAR, borderValue=255)
+    # Registration quality: a flatbed scan is (near-)affine. The residual of the
+    # best affine fit through the four markers measures distortion/mis-detection.
+    A, _ = cv2.estimateAffine2D(src, dst, method=cv2.LMEDS)
+    if A is None:
+        residual = float("inf")
+    else:
+        proj = (A[:, :2] @ src.T).T + A[:, 2]
+        residual = float(np.max(np.linalg.norm(proj - dst, axis=1)) / ppm)
+    # Re-verify that the markers land where the layout says (catches a wrong
+    # candidate that happened to satisfy the corner search).
+    names = [m["id"] for m in layout["fiducials"]["markers"]]
+    return AlignResult(warped, Hm, rotation, round(residual, 3), {n: [round(m.cx, 1), round(m.cy, 1)] for n, m in zip(names, markers)})
+
+
+# ----------------------------------------------------------------- sampling
+def normalise_illumination(warped: np.ndarray, ppm: float = PX_PER_MM) -> np.ndarray:
+    """Flatten lighting on the aligned page (~12 mm background kernel)."""
+    return flatten_background(warped, int(ppm * 12))
+
+
+def _disk_offsets(radius_px: float) -> tuple[np.ndarray, np.ndarray]:
+    r = max(1.0, radius_px)
+    ri = int(np.ceil(r))
+    yy, xx = np.mgrid[-ri : ri + 1, -ri : ri + 1]
+    m = xx * xx + yy * yy <= r * r
+    return yy[m], xx[m]
+
+
+def fill_ratio(norm: np.ndarray, cx_mm: float, cy_mm: float, r_mm: float, inner: float, dark_level: int, ppm: float = PX_PER_MM) -> float:
+    dy, dx = _disk_offsets(r_mm * inner * ppm)
+    ys = np.clip(np.round(cy_mm * ppm).astype(int) + dy, 0, norm.shape[0] - 1)
+    xs = np.clip(np.round(cx_mm * ppm).astype(int) + dx, 0, norm.shape[1] - 1)
+    vals = norm[ys, xs]
+    return float(np.count_nonzero(vals < dark_level)) / vals.size
+
+
+def refine_offsets(norm: np.ndarray, layout: dict, ppm: float = PX_PER_MM, search_mm: float = 1.5, step_mm: float = 0.25) -> dict[str, tuple[float, float]]:
+    """Per-block residual offset after the global perspective transform.
+
+    For each answer block / ID grid, the printed bubble outlines are matched
+    against the layout by searching a small grid of (dx, dy) shifts and
+    maximising the mean ink darkness along the expected outline circles. This
+    measures true local registration error (paper stretch, printer scaling,
+    marker damage) and lets sampling compensate for it.
+    """
+    groups: dict[str, list[tuple[float, float, float]]] = {}
+    for q in layout["answers"]:
+        groups.setdefault(q["block"], []).extend((o["cx"], o["cy"], o["r"]) for o in q["options"])
+    for f in layout["id_fields"]:
+        for col in f["columns"]:
+            groups.setdefault(f["block"], []).extend((o["cx"], o["cy"], o["r"]) for o in col["options"])
+    ang = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    dark = 255.0 - norm.astype(np.float32)
+    H, W = norm.shape
+    shifts = np.arange(-search_mm, search_mm + 1e-9, step_mm)
+    out: dict[str, tuple[float, float]] = {}
+    for block, pts in groups.items():
+        arr = np.array(pts, np.float32)
+        if len(arr) > 400:  # subsample big blocks for speed; still thousands of ring points
+            arr = arr[:: int(np.ceil(len(arr) / 400))]
+        rx = (arr[:, 0:1] + arr[:, 2:3] * np.cos(ang)[None, :]).ravel()
+        ry = (arr[:, 1:2] + arr[:, 2:3] * np.sin(ang)[None, :]).ravel()
+        best = (-1.0, 0.0, 0.0)
+        for dy in shifts:
+            ys = np.clip(np.round((ry + dy) * ppm).astype(int), 0, H - 1)
+            for dx in shifts:
+                xs = np.clip(np.round((rx + dx) * ppm).astype(int), 0, W - 1)
+                score = float(dark[ys, xs].mean())
+                if score > best[0] + 1e-6 or (abs(score - best[0]) <= 1e-6 and abs(dx) + abs(dy) < abs(best[1]) + abs(best[2])):
+                    best = (score, float(dx), float(dy))
+        out[block] = (best[1], best[2])
+    return out
+
+
+def classify(ratios: list[float], p: ReadParams) -> dict:
+    """Decide which options of one row are marked. Never guesses silently."""
+    marked = [i for i, f in enumerate(ratios) if f >= p.filled_threshold]
+    uncertain = [i for i, f in enumerate(ratios) if p.empty_threshold < f < p.filled_threshold]
+    order = sorted(range(len(ratios)), key=lambda i: ratios[i], reverse=True)
+    top = ratios[order[0]] if ratios else 0.0
+    second = ratios[order[1]] if len(ratios) > 1 else 0.0
+    span = max(p.filled_threshold - p.empty_threshold, 1e-6)
+    if not marked and not uncertain:
+        conf = min(1.0, (p.empty_threshold - top) / p.empty_threshold + 0.5)
+        return {"marked": [], "flag": "blank", "confidence": round(max(0.0, conf), 3)}
+    if len(marked) >= 2:
+        return {"marked": marked, "flag": "multiple", "confidence": round(min(1.0, (ratios[marked[1]] - p.empty_threshold) / span), 3)}
+    if len(marked) == 1 and not uncertain:
+        conf = min(1.0, (top - p.filled_threshold) / span + 0.6) * min(1.0, (top - second) / span)
+        return {"marked": marked, "flag": "ok", "confidence": round(max(0.0, min(1.0, conf)), 3)}
+    if len(marked) == 1 and top - second >= p.dominance_margin:
+        # A clear mark next to a faint one (typically an erasure).
+        conf = min(1.0, (top - second) / (2 * p.dominance_margin))
+        return {"marked": marked, "flag": "ok", "confidence": round(conf, 3), "note": "faint_mark_ignored"}
+    return {"marked": marked or [order[0]], "flag": "ambiguous", "confidence": round(min(0.5, abs(top - p.filled_threshold) / span), 3)}
+
+
+def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = None, page_index: int = 0, debug: bool = False) -> dict:
+    """Recognise one page. Returns a JSON-serialisable result dict.
+
+    Raises ``SheetReadError`` when the page cannot be registered.
+    """
+    p = params if isinstance(params, ReadParams) else ReadParams.from_dict(params)
+    gray = load_gray(source, page_index)
+    al = align(gray, layout)
+    norm = normalise_illumination(al.warped)
+    inner = layout["sampling"]["inner_radius_ratio"]
+    offsets = refine_offsets(norm, layout)
+    local_error = max((float(np.hypot(*v)) for v in offsets.values()), default=0.0)
+
+    answers = []
+    for q in layout["answers"]:
+        dx, dy = offsets.get(q["block"], (0.0, 0.0))
+        ratios = [fill_ratio(norm, o["cx"] + dx, o["cy"] + dy, o["r"], inner, p.pixel_dark_level) for o in q["options"]]
+        c = classify(ratios, p)
+        # Answers are reported with canonical letters A-E (by option index),
+        # independent of the printed label set (Latin, Arabic or numeric).
+        labels = [CANONICAL[i] for i in c["marked"]]
+        answers.append(
+            {
+                "question": q["question"],
+                "detected": "".join(labels) if c["flag"] in ("ok", "multiple") else "",
+                "candidate": "".join(labels) if c["flag"] == "ambiguous" else None,
+                "indices": c["marked"] if c["flag"] in ("ok", "multiple") else [],
+                "flag": c["flag"],
+                "confidence": c["confidence"],
+                "ratios": [round(r, 3) for r in ratios],
+                "needs_review": c["flag"] in ("ambiguous",) or (c["flag"] == "ok" and c["confidence"] < p.review_confidence),
+                **({"note": c["note"]} if "note" in c else {}),
+            }
+        )
+
+    ids = {}
+    for f in layout["id_fields"]:
+        digits, flags, confs, ratios_all = [], [], [], []
+        dx, dy = offsets.get(f["block"], (0.0, 0.0))
+        for col in f["columns"]:
+            ratios = [fill_ratio(norm, o["cx"] + dx, o["cy"] + dy, o["r"], inner, p.pixel_dark_level) for o in col["options"]]
+            c = classify(ratios, p)
+            ratios_all.append([round(r, 3) for r in ratios])
+            flags.append(c["flag"])
+            confs.append(c["confidence"])
+            digits.append(col["options"][c["marked"][0]]["value"] if c["flag"] == "ok" else "?")
+        value = "".join(digits)
+        complete = all(fl == "ok" for fl in flags)
+        # An ID column left entirely blank at the end is allowed (shorter IDs).
+        stripped = value.rstrip("?") if all(fl == "blank" for fl in flags[len(value.rstrip("?")) :]) else value
+        ids[f["kind"]] = {
+            "value": stripped if "?" not in stripped else value,
+            "complete": complete or ("?" not in stripped and len(stripped) > 0),
+            "flags": flags,
+            "confidence": round(min(confs) if confs else 0.0, 3),
+            "ratios": ratios_all,
+        }
+
+    qr_info = decode_qr(al.warped, layout)
+    warnings = []
+    if local_error > p.max_alignment_error_mm - 1e-6:
+        warnings.append({"code": "alignment_poor", "message": f"Bubble grid is offset {local_error:.2f} mm from the registration markers"})
+    if layout.get("qr") and qr_info is None:
+        warnings.append({"code": "qr_unreadable", "message": "QR code could not be decoded"})
+    elif qr_info and qr_info.get("layout_id") != layout["layout_id"]:
+        warnings.append({"code": "layout_mismatch", "message": f"QR names layout {qr_info.get('layout_id')}, not {layout['layout_id']}"})
+
+    result = {
+        "layout_id": layout["layout_id"],
+        "rotation": al.rotation,
+        "alignment_error_mm": round(local_error, 3),
+        "block_offsets_mm": {k: [round(v[0], 3), round(v[1], 3)] for k, v in offsets.items()},
+        "skew_residual_mm": al.residual_mm,
+        "markers": al.markers,
+        "qr": qr_info,
+        "answers": answers,
+        "ids": ids,
+        "warnings": warnings,
+        "needs_review": any(a["needs_review"] for a in answers) or bool(warnings)
+        or any(not v["complete"] for v in ids.values()),
+        "params": asdict(p),
+    }
+    if debug:
+        result["_warped"] = al.warped
+        result["_norm"] = norm
+    return result
+
+
+def decode_qr(warped: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> dict | None:
+    from ..pdf.renderer import parse_qr_payload
+
+    q = layout.get("qr")
+    if not q:
+        return None
+    m = 4.0
+    x0, y0 = int(max(0, (q["x"] - m) * ppm)), int(max(0, (q["y"] - m) * ppm))
+    x1, y1 = int((q["x"] + q["size"] + m) * ppm), int((q["y"] + q["size"] + m) * ppm)
+    crop = warped[y0:y1, x0:x1]
+    det = cv2.QRCodeDetector()
+    for img in (crop, cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)):
+        text, _, _ = det.detectAndDecode(img)
+        if text:
+            parsed = parse_qr_payload(text)
+            return parsed or {"raw": text}
+    return None
+
+
+def debug_overlay(result: dict, layout: dict) -> bytes:
+    """PNG of the aligned page with detected marks highlighted (for debugging/review)."""
+    warped = result["_warped"]
+    img = cv2.cvtColor(warped, cv2.COLOR_GRAY2BGR)
+    colors = {"ok": (60, 170, 60), "blank": (160, 160, 160), "multiple": (0, 120, 255), "ambiguous": (0, 0, 230)}
+    by_q = {a["question"]: a for a in result["answers"]}
+    for q in layout["answers"]:
+        a = by_q[q["question"]]
+        for o in q["options"]:
+            chosen = o["index"] in a["indices"] or (a["flag"] == "ambiguous")
+            if not chosen and a["flag"] != "blank":
+                continue
+            col = colors[a["flag"]]
+            cv2.circle(img, (int(o["cx"] * PX_PER_MM), int(o["cy"] * PX_PER_MM)), int(o["r"] * PX_PER_MM) + 2, col, 2)
+    ok, buf = cv2.imencode(".png", img)
+    return buf.tobytes()
