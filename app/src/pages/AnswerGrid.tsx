@@ -1,0 +1,345 @@
+import { Check, CheckCheck, Eye, FileCheck2, FileUp, KeyRound, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Badge, Card, Spinner, Switch } from "@/components/ui/misc";
+import { useToast } from "@/components/ui/toast";
+import { api, fileToBase64, isTauri, pickOpenPaths } from "@/lib/engine";
+import { useI18n, type TKey } from "@/lib/i18n";
+import { navigate } from "@/lib/router";
+import type { AnswerGridData, CellKind, GridRow, KeyRead } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+const LETTERS = "ABCDE";
+// Arabic keyboard letters that sit on the same keys / mean the same option.
+const KEYMAP: Record<string, string> = { a: "A", b: "B", c: "C", d: "D", e: "E", "أ": "A", "ا": "A", "ب": "B", "ج": "C", "د": "D", "ه": "E", "هـ": "E", "1": "A", "2": "B", "3": "C", "4": "D", "5": "E" };
+
+/** Cell colours: one meaning per colour, used in the grid and its legend. */
+export const KIND_STYLE: Record<CellKind | "noid", string> = {
+  ok: "",
+  blank: "bg-surface-2 text-muted",
+  multiple: "bg-rose-500/20 text-fg ring-1 ring-inset ring-rose-500/50",
+  unclear: "bg-amber-400/30 text-fg ring-1 ring-inset ring-amber-500/60",
+  edited: "bg-sky-500/20 text-fg ring-1 ring-inset ring-sky-500/50",
+  none: "bg-surface-2 text-muted",
+  noid: "bg-violet-500/20 text-fg ring-1 ring-inset ring-violet-500/50",
+};
+
+type Sel = { row: number; col: number } | { row: number; col: "id" } | null;
+
+export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; refreshKey: number; onChanged: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [data, setData] = useState<AnswerGridData>();
+  const [onlyProblems, setOnlyProblems] = useState(false);
+  const [showCorrect, setShowCorrect] = useState(false);
+  const [sel, setSel] = useState<Sel>(null);
+  const [idDraft, setIdDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api.scan.grid(examId));
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  }, [examId, toast]);
+  useEffect(() => {
+    void load();
+  }, [load, refreshKey]);
+
+  const hasProblem = (r: GridRow) => r.status === "needs_review" || r.status === "failed" || !!r.id_problem || r.cells.some((c) => c.k === "multiple" || c.k === "unclear");
+  const rows = useMemo(() => (data ? (onlyProblems ? data.rows.filter(hasProblem) : data.rows) : []), [data, onlyProblems]);
+  const counts = useMemo(() => {
+    const c = { multiple: 0, unclear: 0, blank: 0, edited: 0, noid: 0 };
+    for (const r of data?.rows ?? []) {
+      if (r.id_problem) c.noid++;
+      for (const x of r.cells) if (x.k in c) c[x.k as keyof typeof c]++;
+    }
+    return c;
+  }, [data]);
+
+  if (!data) return <div className="flex justify-center py-16"><Spinner /></div>;
+  if (!data.rows.length) return null;
+
+  const replaceRow = (row: GridRow) => setData((d) => (d ? { ...d, rows: d.rows.map((r) => (r.id === row.id ? row : r)) } : d));
+  const selRow = sel ? rows[sel.row] : undefined;
+  const selQ = sel && sel.col !== "id" ? data.questions[sel.col] : undefined;
+  const selCell = sel && sel.col !== "id" && selRow ? selRow.cells[sel.col] : undefined;
+
+  const saveCell = async (row: GridRow, qi: number, value: string) => {
+    if (row.status === "failed" || row.status === "pending") return toast("error", t("grid.cannotEdit"));
+    try {
+      replaceRow(await api.scan.setCells(row.id, { answers: { [String(data.questions[qi].q)]: value } }));
+      onChanged();
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  };
+  const saveId = async (row: GridRow, number: string) => {
+    try {
+      replaceRow(await api.scan.setCells(row.id, { student_number: number.trim() }));
+      onChanged();
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  };
+  const move = (dr: number, dc: number) => {
+    if (!sel) return setSel({ row: 0, col: 0 });
+    const col = sel.col === "id" ? (dc > 0 ? 0 : "id") : sel.col + dc < 0 ? "id" : Math.min(data.questions.length - 1, sel.col + dc);
+    const row = Math.max(0, Math.min(rows.length - 1, sel.row + dr));
+    setSel(col === "id" ? { row, col: "id" } : { row, col });
+  };
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).tagName === "INPUT") return;
+    // Grid is laid out right-to-left in Arabic, so arrow keys follow the screen.
+    const rtl = document.documentElement.dir === "rtl";
+    const map: Record<string, [number, number]> = {
+      ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, rtl ? 1 : -1], ArrowRight: [0, rtl ? -1 : 1], Enter: [1, 0], Tab: [0, 1],
+    };
+    if (map[e.key]) {
+      e.preventDefault();
+      move(...map[e.key]);
+      return;
+    }
+    if (!sel || sel.col === "id" || !selRow) return;
+    const letter = KEYMAP[e.key.toLowerCase()] ?? KEYMAP[e.key];
+    if (letter && LETTERS.indexOf(letter) < (selQ?.options ?? 5)) {
+      e.preventDefault();
+      const cur = selCell?.v ?? "";
+      const next = e.shiftKey ? [...new Set([...cur, letter])].sort().join("") : letter;
+      void saveCell(selRow, sel.col, next).then(() => !e.shiftKey && move(0, 1));
+    } else if (e.key === "Backspace" || e.key === "Delete" || e.key === " " || e.key === "0" || e.key === "-") {
+      e.preventDefault();
+      void saveCell(selRow, sel.col, "").then(() => move(0, 1));
+    }
+  };
+
+  const approveAll = async (ids?: number[]) => {
+    setBusy(true);
+    try {
+      const r = await api.scan.approve(examId, ids);
+      if (r.approved.length) toast("success", t("grid.approvedN", { n: r.approved.length }));
+      if (r.skipped.length) toast("error", t("grid.skippedN", { n: r.skipped.length }));
+      await load();
+      onChanged();
+    } catch (e) {
+      toast("error", (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cellText = (c: { v: string | null; k: CellKind; c?: string }) => (c.k === "unclear" && c.v == null ? `${c.c ?? ""}?` : c.v === "" ? "–" : c.v ?? "");
+
+  return (
+    <Card className="overflow-hidden">
+      {/* Legend + actions */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border p-3 text-[12.5px]">
+        {([["multiple", "grid.legend.multiple", counts.multiple], ["unclear", "grid.legend.unclear", counts.unclear], ["noid", "grid.legend.noid", counts.noid],
+          ["blank", "grid.legend.blank", counts.blank], ["edited", "grid.legend.edited", counts.edited]] as const).map(([k, label, n]) => (
+          <span key={k} className="flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1">
+            <span className={cn("inline-block size-3.5 rounded-md", KIND_STYLE[k])} />{t(label as TKey)} <b className="tabular">{n}</b>
+          </span>
+        ))}
+        <span className="flex-1" />
+        <Switch label={t("grid.onlyProblems")} checked={onlyProblems} onChange={setOnlyProblems} />
+        <Switch label={t("grid.showCorrect")} checked={showCorrect} onChange={setShowCorrect} />
+        <Button variant="primary" disabled={busy} onClick={() => approveAll()}><CheckCheck />{t("grid.approveReady")}</Button>
+      </div>
+
+      {/* Editing bar: big rounded buttons for the selected cell */}
+      <div className="flex min-h-14 flex-wrap items-center gap-3 border-b border-border bg-accent-soft/40 px-4 py-2 text-[13px]">
+        {!sel || !selRow ? <span className="text-muted">{t("grid.hint")}</span> : sel.col === "id" ? (
+          <>
+            <span className="font-medium" dir="auto">{selRow.full_name ?? t("rs.unknownStudent")}</span>
+            <span className="text-muted">{t("rv.studentId")}:</span>
+            <Input dir="ltr" inputMode="numeric" className="w-40" value={idDraft} onChange={(e) => setIdDraft(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && void saveId(selRow, idDraft)} autoFocus />
+            <Button size="sm" variant="primary" onClick={() => saveId(selRow, idDraft)}>{t("common.save")}</Button>
+            {selRow.student_number_read && <span className="text-[12px] text-muted">{t("rv.read")}: <span className="tabular">{selRow.student_number_read}</span></span>}
+          </>
+        ) : (
+          <>
+            <span className="font-medium" dir="auto">{selRow.full_name ?? selRow.student_number_read ?? `#${selRow.id}`}</span>
+            <span className="text-muted">{t("rs.q")} {selQ?.q}</span>
+            <div dir="ltr" className="flex gap-1.5">
+              {LETTERS.slice(0, selQ?.options ?? 4).split("").map((L) => {
+                const on = selCell?.v?.includes(L) ?? false;
+                return (
+                  <button key={L} type="button" aria-pressed={on} title={t("grid.shiftHint")} onClick={(e) => {
+                    // Click = this is the answer; Shift+click = add/remove for multiple answers.
+                    const cur = selCell?.v ?? "";
+                    const next = e.shiftKey ? (cur.includes(L) ? cur.replace(L, "") : [...cur + L].sort().join("")) : L;
+                    void saveCell(selRow, sel.col as number, next);
+                  }}
+                    className={cn("size-9 rounded-full border-2 text-[14px] font-bold transition-colors", on ? "border-accent bg-accent text-accent-fg" : "border-border-strong bg-surface hover:border-accent",
+                      selQ?.key.includes(L) && !on && "border-dashed border-accent")}>
+                    {L}
+                  </button>
+                );
+              })}
+            </div>
+            <Button size="sm" onClick={() => saveCell(selRow, sel.col as number, "")}>{t("rv.blankAnswer")}</Button>
+            {selCell?.k === "unclear" && selCell.c && <span className="text-[12px] text-muted">{t("grid.probably")} <b>{selCell.c}</b></span>}
+            <span className="text-[12px] text-muted">{t("grid.keysHint")}</span>
+          </>
+        )}
+      </div>
+
+      <div ref={gridRef} tabIndex={0} onKeyDown={onKey} className="max-h-[calc(100vh-380px)] overflow-auto outline-none">
+        <table className="border-separate border-spacing-0 text-[12.5px]">
+          <thead className="sticky top-0 z-20 bg-surface">
+            <tr>
+              <th className="sticky start-0 z-30 min-w-[260px] border-b border-border bg-surface px-3 py-2 text-start font-medium text-muted">{t("sc.student")}</th>
+              <th className="border-b border-border bg-surface px-2 py-2 font-medium text-muted">{t("sc.score")}</th>
+              {data.questions.map((q) => (
+                <th key={q.q} className="min-w-[34px] border-b border-border px-0.5 py-1 text-center font-medium">
+                  <div className="tabular text-muted">{q.q}</div>
+                  <div className="text-[11px] font-bold text-accent-strong">{q.key || "·"}</div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, ri) => {
+              const idSel = sel?.row === ri && sel.col === "id";
+              return (
+                <tr key={r.id} className="group">
+                  <td className={cn("sticky start-0 z-10 border-b border-border bg-surface px-2 py-1", idSel && "outline outline-2 -outline-offset-2 outline-accent")}>
+                    <div className="flex items-center gap-2">
+                      <StatusDot status={r.status} />
+                      <button type="button" onClick={() => { setSel({ row: ri, col: "id" }); setIdDraft(r.student_number ?? r.student_number_read ?? ""); }}
+                        className={cn("min-w-0 flex-1 rounded-lg px-2 py-1 text-start", r.id_problem ? KIND_STYLE.noid : "hover:bg-surface-2")}
+                        title={r.id_problem ? t(`flag.${r.id_problem}` as TKey) : undefined}>
+                        <div className="truncate font-medium" dir="auto">{r.full_name ?? (r.id_problem ? t(`flag.${r.id_problem}` as TKey) : "—")}</div>
+                        <div className="tabular text-[11px] text-muted">{r.student_number ?? r.student_number_read ?? "—"}</div>
+                      </button>
+                      {r.status === "needs_review" && (
+                        <button type="button" title={t("grid.approveRow")} aria-label={t("grid.approveRow")} onClick={() => approveAll([r.id])}
+                          className="rounded-full p-1.5 text-success hover:bg-success-soft"><Check className="size-4" /></button>
+                      )}
+                      <button type="button" title={t("grid.viewSheet")} aria-label={t("grid.viewSheet")} onClick={() => navigate(`/scan/${examId}/review/${r.id}`)}
+                        className="rounded-full p-1.5 text-muted hover:bg-surface-2 hover:text-fg"><Eye className="size-4" /></button>
+                    </div>
+                  </td>
+                  <td className="tabular border-b border-border px-2 text-center">{r.status === "failed" ? <Badge tone="danger">{t("sc.status.failed")}</Badge> : r.score == null ? "—" : <span dir="ltr">{r.score}</span>}</td>
+                  {r.status === "failed" ? (
+                    <td colSpan={data.questions.length} className="border-b border-border px-3 text-[12px] text-danger">{r.error_message}</td>
+                  ) : r.cells.map((c, ci) => {
+                    const q = data.questions[ci];
+                    const isSel = sel?.row === ri && sel.col === ci;
+                    const right = showCorrect && q.key && c.v && c.k !== "unclear" ? (c.v.length === 1 && q.key.includes(c.v) ? "text-success font-bold" : "text-danger font-bold") : "";
+                    return (
+                      <td key={ci} className="border-b border-border p-0.5">
+                        <button type="button" dir="ltr" onClick={() => { setSel({ row: ri, col: ci }); gridRef.current?.focus(); }}
+                          className={cn("flex h-8 w-full min-w-[30px] items-center justify-center rounded-lg font-semibold", KIND_STYLE[c.k], right,
+                            isSel && "outline outline-2 outline-offset-0 outline-accent")}>
+                          {cellText(c)}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+function StatusDot({ status }: { status: GridRow["status"] }) {
+  const { t } = useI18n();
+  const color = { pending: "bg-border-strong", processed: "bg-success", approved: "bg-accent", needs_review: "bg-amber-500", failed: "bg-danger" }[status];
+  return <span title={t(`sc.status.${status}` as TKey)} className={cn("inline-block size-2.5 shrink-0 rounded-full", color)} />;
+}
+
+/** Step 1 card: read the model-answer sheet and turn it into the answer key. */
+export function KeySheetCard({ examId, keyed, total, onSaved }: { examId: number; keyed: number; total: number; onSaved: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const ref = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [read, setRead] = useState<KeyRead>();
+  const [answers, setAnswers] = useState<Record<number, string | null>>({});
+
+  const handle = async (file: { path: string } | { name: string; data_base64: string }) => {
+    setBusy(true);
+    try {
+      const r = await api.scan.readKey(examId, file);
+      setRead(r);
+      setAnswers(Object.fromEntries(r.answers.map((a) => [a.question, a.answer])));
+    } catch (e) {
+      toast("error", (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pick = async () => {
+    if (isTauri()) {
+      const p = await pickOpenPaths(["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp"], "Scan");
+      if (p?.[0]) await handle({ path: p[0] });
+    } else ref.current?.click();
+  };
+  const unresolved = Object.values(answers).filter((v) => v == null).length;
+  const save = async () => {
+    try {
+      await api.exams.setKey(examId, Object.fromEntries(Object.entries(answers).map(([q, v]) => [q, v ?? ""])));
+      toast("success", t("ex.keySaved"));
+      setRead(undefined);
+      onSaved();
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  };
+  const done = keyed > 0 && keyed === total;
+
+  return (
+    <Card className={cn("flex flex-col gap-3 p-5", done && "border-accent/40")}>
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong"><KeyRound className="size-5" /></span>
+        <div className="min-w-0 flex-1">
+          <div className="text-[15px] font-semibold">{t("grid.step1")}</div>
+          <p className="text-[12.5px] text-muted">{t("grid.step1Hint")}</p>
+        </div>
+        {done && <Badge tone="success">{t("grid.keyReady", { n: keyed })}</Badge>}
+      </div>
+      <input ref={ref} type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp" className="hidden" onChange={async (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = "";
+        if (f) await handle({ name: f.name, data_base64: await fileToBase64(f) });
+      }} />
+      <div className="flex flex-wrap gap-2">
+        <Button variant={done ? "secondary" : "primary"} size="lg" onClick={pick} disabled={busy}>{busy ? <Spinner /> : done ? <RotateCcw /> : <FileUp />}{done ? t("grid.replaceKey") : t("grid.uploadKey")}</Button>
+        <Button variant="ghost" onClick={() => navigate(`/exams/${examId}`)}>{t("grid.typeKey")}</Button>
+      </div>
+      <Dialog open={!!read} onClose={() => setRead(undefined)} title={t("grid.confirmKey")} className="w-[min(94vw,760px)]"
+        footer={<><Button variant="ghost" onClick={() => setRead(undefined)}>{t("common.cancel")}</Button>
+          <Button variant="primary" disabled={unresolved > 0} onClick={save}><FileCheck2 />{t("grid.saveKey")}{unresolved ? ` (${unresolved} ?)` : ""}</Button></>}>
+        {read && (
+          <div className="space-y-3">
+            <p className="text-[13px] text-muted">{t("grid.confirmKeyHint")}</p>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1.5">
+              {read.answers.map((a) => {
+                const v = answers[a.question];
+                return (
+                  <div key={a.question} dir="ltr" className={cn("flex items-center gap-1 rounded-xl border px-2 py-1", v == null ? "border-amber-500/60 bg-amber-400/20" : v.length > 1 ? "border-rose-500/50 bg-rose-500/15" : "border-border")}>
+                    <span className="tabular w-6 text-[12px] font-semibold text-muted">{a.question}</span>
+                    {"ABCDE".slice(0, a.options).split("").map((L) => (
+                      <button key={L} type="button" onClick={() => setAnswers((s) => ({ ...s, [a.question]: (s[a.question] ?? "").includes(L) ? (s[a.question] ?? "").replace(L, "") : [...((s[a.question] ?? "") + L)].sort().join("") }))}
+                        className={cn("size-6 rounded-full border text-[11px] font-bold", v?.includes(L) ? "border-accent bg-accent text-accent-fg" : "border-border-strong text-muted")}>{L}</button>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </Dialog>
+    </Card>
+  );
+}

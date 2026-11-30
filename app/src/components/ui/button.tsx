@@ -13,7 +13,7 @@ const buttonVariants = cva(
         subtle: "bg-accent-soft text-accent-strong hover:bg-accent-soft/70",
         danger: "border border-danger/30 bg-surface text-danger hover:bg-danger-soft",
       },
-      size: { sm: "h-8 px-2.5 text-[13px]", md: "h-9 px-3.5", lg: "h-10 px-5", icon: "size-8" },
+      size: { sm: "h-8 px-3 text-[13px]", md: "h-10 px-4", lg: "h-11 px-5 text-[15px]", icon: "size-9" },
     },
     defaultVariants: { variant: "secondary", size: "md" },
   },

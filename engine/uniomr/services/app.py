@@ -18,7 +18,7 @@ from typing import Any
 
 from .. import __version__
 from ..db.database import Database, utcnow
-from ..design.arrange import add_block, arrange, default_design
+from ..design.arrange import add_block, arrange, default_design, element_state, toggle_element
 from ..design.compiler import compile_layout, has_errors
 from ..design.model import QUESTION_COUNT_PRESETS, normalize_design
 from ..paths import DataDirs
@@ -27,7 +27,7 @@ from .base import ServiceError, b64, safe_filename
 from .exams import ExamsMixin
 from .grading import GradingMixin
 from .reports import ReportsMixin
-from .scanning import ScanningMixin
+from .scanning import GridMixin, ScanningMixin
 from .students import StudentsMixin
 
 PROFILE_FIELDS = {
@@ -51,7 +51,7 @@ def _safe_filename(name: str) -> str:
     return safe_filename(name)
 
 
-class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, ReportsMixin):
+class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin, ReportsMixin):
     def __init__(self, dirs: DataDirs | None = None) -> None:
         self.dirs = (dirs or DataDirs()).ensure()
         self.db = Database(self.dirs.db_file)
@@ -276,6 +276,16 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, ReportsMi
             raise ServiceError("invalid", str(exc)) from exc
         return {"design": d, "notes": notes}
 
+    def designer_elements(self, design: dict) -> dict:
+        return element_state(design)
+
+    def designer_toggle(self, design: dict, element: str, on: bool) -> dict:
+        try:
+            d, notes = toggle_element(design, element, bool(on))
+        except ValueError as exc:
+            raise ServiceError("invalid", str(exc)) from exc
+        return {"design": d, "notes": notes, "elements": element_state(d)}
+
     def designer_add_block(self, design: dict, block_type: str, attrs: dict | None = None) -> dict:
         try:
             return add_block(design, block_type, **(attrs or {}))
@@ -462,6 +472,12 @@ METHODS = {
     "designer.preview": "designer_preview",
     "designer.arrange": "designer_arrange",
     "designer.add_block": "designer_add_block",
+    "designer.elements": "designer_elements",
+    "designer.toggle": "designer_toggle",
+    "scan.grid": "scan_grid",
+    "scan.set_cells": "scan_set_cells",
+    "scan.approve": "scan_approve",
+    "scan.read_key": "scan_read_key",
     "designer.self_test": "designer_self_test",
     "sheets.export": "sheets_export",
     "layouts.list": "layouts_list",

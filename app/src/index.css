@@ -4,83 +4,83 @@
 @import "@fontsource/ibm-plex-sans-arabic/600.css";
 @import "@fontsource/ibm-plex-sans-arabic/700.css";
 
-/* UniOMR visual system: warm "paper" neutrals with a deep ink-teal accent,
-   echoing printed exam sheets. Tokens are CSS variables so light and dark
+/* UniOMR visual system: calm sage-green accent on soft green-tinted neutrals,
+   easy on the eyes for long marking sessions. Tokens are CSS variables so light and dark
    themes swap in one place. */
 :root {
-  --bg: #f5f4f0;
+  --bg: #f3f6f2;
   --surface: #ffffff;
-  --surface-2: #f0eee9;
-  --border: #e2dfd8;
-  --border-strong: #c9c5bb;
-  --fg: #1d1f21;
-  --muted: #6a6d71;
-  --accent: #0e5e57;
-  --accent-hover: #0b4d47;
-  --accent-strong: #0a4c46;
-  --accent-soft: #e2efec;
+  --surface-2: #edf2eb;
+  --border: #dce4d9;
+  --border-strong: #c2cebe;
+  --fg: #1e2520;
+  --muted: #66716a;
+  --accent: #3f8a5f;
+  --accent-hover: #357551;
+  --accent-strong: #2c6345;
+  --accent-soft: #e2efe6;
   --accent-fg: #ffffff;
-  --ring: #2a8a80;
-  --danger: #b3261e;
+  --ring: #5fa77c;
+  --danger: #c0392b;
   --danger-soft: #fbeceb;
-  --warning: #a15c07;
+  --warning: #a8620c;
   --warning-soft: #fdf3e2;
-  --success: #12704a;
-  --success-soft: #e6f4ec;
-  --sidebar: #fbfaf7;
-  --canvas: #e9e7e1;
+  --success: #2f7d4f;
+  --success-soft: #e5f3ea;
+  --sidebar: #f8faf7;
+  --canvas: #e5eae2;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #131517;
-    --surface: #1b1e21;
-    --surface-2: #23272b;
-    --border: #2f3439;
-    --border-strong: #454b51;
-    --fg: #e7e8e9;
-    --muted: #9ba1a7;
-    --accent: #4bb0a3;
-    --accent-hover: #5dc2b5;
-    --accent-strong: #7fd3c7;
-    --accent-soft: #173431;
-    --accent-fg: #0a1f1c;
-    --ring: #4bb0a3;
+    --bg: #121613;
+    --surface: #1a1f1b;
+    --surface-2: #222923;
+    --border: #2d3630;
+    --border-strong: #435046;
+    --fg: #e5ebe6;
+    --muted: #9aa69d;
+    --accent: #7cc49a;
+    --accent-hover: #92d1ab;
+    --accent-strong: #a8dcbd;
+    --accent-soft: #1b3325;
+    --accent-fg: #0c1f14;
+    --ring: #7cc49a;
     --danger: #f2827a;
     --danger-soft: #3a1d1b;
     --warning: #f0b45a;
     --warning-soft: #3a2a12;
-    --success: #6fcf9c;
+    --success: #7fcf9f;
     --success-soft: #16301f;
-    --sidebar: #171a1c;
-    --canvas: #0e1011;
+    --sidebar: #161a17;
+    --canvas: #0d100e;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #131517;
-  --surface: #1b1e21;
-  --surface-2: #23272b;
-  --border: #2f3439;
-  --border-strong: #454b51;
-  --fg: #e7e8e9;
-  --muted: #9ba1a7;
-  --accent: #4bb0a3;
-  --accent-hover: #5dc2b5;
-  --accent-strong: #7fd3c7;
-  --accent-soft: #173431;
-  --accent-fg: #0a1f1c;
-  --ring: #4bb0a3;
+  --bg: #121613;
+  --surface: #1a1f1b;
+  --surface-2: #222923;
+  --border: #2d3630;
+  --border-strong: #435046;
+  --fg: #e5ebe6;
+  --muted: #9aa69d;
+  --accent: #7cc49a;
+  --accent-hover: #92d1ab;
+  --accent-strong: #a8dcbd;
+  --accent-soft: #1b3325;
+  --accent-fg: #0c1f14;
+  --ring: #7cc49a;
   --danger: #f2827a;
   --danger-soft: #3a1d1b;
   --warning: #f0b45a;
   --warning-soft: #3a2a12;
-  --success: #6fcf9c;
+  --success: #7fcf9f;
   --success-soft: #16301f;
-  --sidebar: #171a1c;
-  --canvas: #0e1011;
+  --sidebar: #161a17;
+  --canvas: #0d100e;
   color-scheme: dark;
 }
 
@@ -108,6 +108,12 @@
   --color-canvas: var(--canvas);
   --font-sans: "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.05);
+  /* Softer, rounder shapes throughout the UI. */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
 }
 
 html, body, #root { height: 100%; }

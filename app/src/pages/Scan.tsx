@@ -1,10 +1,11 @@
-import { AlertTriangle, ArrowLeft, Bug, Check, ChevronRight, FileUp, KeyRound, Play, RotateCcw, ScanLine, Square, Trash2 } from "lucide-react";
+import { Users, AlertTriangle, ArrowLeft, Bug, Check, ChevronRight, FileUp, KeyRound, Play, RotateCcw, ScanLine, Square, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
-import { Badge, Card, EmptyState, PageHeader, Spinner, Switch } from "@/components/ui/misc";
+import { Badge, Card, EmptyState, PageHeader, Segmented, Spinner, Switch } from "@/components/ui/misc";
+import { AnswerGrid, KeySheetCard } from "./AnswerGrid";
 import { useToast } from "@/components/ui/toast";
 import { api, fileToBase64, isTauri, pickOpenPaths } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
@@ -59,6 +60,8 @@ function ScanBoard({ examId }: { examId: number }) {
   const stopRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [view, setView] = useState<"grid" | "list">("grid");
+  const [gridTick, setGridTick] = useState(0);
 
   const rows = papers.data ?? [];
   const counts = useMemo(() => {
@@ -81,6 +84,7 @@ function ScanBoard({ examId }: { examId: number }) {
     }
     setProgress(null);
     await papers.reload();
+    setGridTick((x) => x + 1);
     void exam.reload();
   }, [papers, exam, toast]);
 
@@ -109,18 +113,24 @@ function ScanBoard({ examId }: { examId: number }) {
 
   return (
     <>
-      {exam.data && exam.data.keyed_questions === 0 && (
-        <div className="mb-4 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning-soft px-4 py-2.5 text-[13px]"><AlertTriangle className="size-4 text-warning" />{t("sc.noKey")}
-          <Button size="sm" className="ms-auto" onClick={() => navigate(`/exams/${examId}`)}>{t("ex.tab.key")}</Button></div>
-      )}
-      <Card>
-        <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+      <div className="mb-4 grid gap-4 lg:grid-cols-2">
+        {exam.data && <KeySheetCard examId={examId} keyed={exam.data.keyed_questions} total={exam.data.question_count} onSaved={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
+        <Card className="flex flex-col gap-3 p-5">
+          <div className="flex items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong"><Users className="size-5" /></span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[15px] font-semibold">{t("grid.step2")}</div>
+              <p className="text-[12.5px] text-muted">{t("grid.step2Hint")}</p>
+            </div>
+            {rows.length > 0 && <Badge tone="accent">{t("grid.papersN", { n: rows.length })}</Badge>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
           <input ref={fileRef} type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp" className="hidden" onChange={async (e) => {
             const fs = [...(e.target.files ?? [])];
             e.target.value = "";
             if (fs.length) await importFiles(await Promise.all(fs.map(async (f) => ({ name: f.name, data_base64: await fileToBase64(f) }))));
           }} />
-          <Button variant="primary" onClick={pick} disabled={!!progress}><FileUp />{t("sc.import")}</Button>
+          <Button variant="primary" size="lg" onClick={pick} disabled={!!progress}><FileUp />{t("sc.import")}</Button>
           <Button onClick={() => process(pending)} disabled={!!progress || !pending.length}><Play />{t("sc.processAll", { n: pending.length })}</Button>
           <Button onClick={() => process(failed)} disabled={!!progress || !failed.length}><RotateCcw />{t("sc.retryFailed", { n: failed.length })}</Button>
           {progress && (
@@ -137,7 +147,20 @@ function ScanBoard({ examId }: { examId: number }) {
             setSelected(new Set());
             await papers.reload();
           }}><Trash2 />{selected.size}</Button>}
-        </div>
+          </div>
+          {exam.data && exam.data.keyed_questions === 0 && (
+            <p className="flex items-center gap-2 text-[12.5px] text-warning"><AlertTriangle className="size-4" />{t("sc.noKey")}</p>
+          )}
+        </Card>
+      </div>
+      <div className="mb-3 flex items-center gap-3">
+        <Segmented value={view} onChange={setView} options={[{ value: "grid", label: t("grid.viewGrid") }, { value: "list", label: t("grid.viewList") }]} />
+        <span className="text-[12px] text-muted">{t("sc.importHint")}</span>
+      </div>
+      {view === "grid" ? (
+        <AnswerGrid examId={examId} refreshKey={gridTick} onChanged={() => { void papers.reload(); }} />
+      ) : (
+      <Card>
         <div className="flex flex-wrap gap-1 border-b border-border px-3 py-2">
           {(["", "needs_review", "failed", "processed", "approved", "pending"] as const).map((s) => (
             <button key={s} type="button" onClick={() => setFilter(s)} className={cn("rounded-full px-3 py-1 text-[12.5px]", filter === s ? "bg-accent-soft font-medium text-accent-strong" : "text-muted hover:bg-surface-2")}>
@@ -145,7 +168,6 @@ function ScanBoard({ examId }: { examId: number }) {
             </button>
           ))}
         </div>
-        <p className="px-4 pt-2 text-[12px] text-muted">{t("sc.importHint")}</p>
         {papers.loading && !papers.data ? <div className="flex justify-center py-14"><Spinner /></div> : !shown.length ? (
           <EmptyState icon={<ScanLine />} title={t("sc.empty")} />
         ) : (
@@ -165,6 +187,7 @@ function ScanBoard({ examId }: { examId: number }) {
           </div>
         )}
       </Card>
+      )}
     </>
   );
 }
@@ -285,7 +308,7 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
                           <circle cx={cx} cy={cy} r={r + 0.6} fill="transparent" />
                           {marked && <circle cx={cx} cy={cy} r={r + 0.5} fill="none" stroke={color} strokeWidth={0.6} />}
                           {a.flag === "ambiguous" && v == null && a.ratios[i] > 0.15 && <circle cx={cx} cy={cy} r={r + 0.5} fill="none" stroke="#ea580c" strokeWidth={0.5} strokeDasharray="0.8 0.6" />}
-                          {key && <circle cx={cx} cy={cy} r={0.55} fill="#0e5e57" />}
+                          {key && <circle cx={cx} cy={cy} r={0.55} fill="#3f8a5f" />}
                           {isFocus && i === 0 && <rect x={cx - r - 1.2} y={cy - r - 1} width={(pts[pts.length - 1][0] - cx) + 2 * r + 2.4} height={2 * r + 2} fill="none" stroke="#7c3aed" strokeWidth={0.4} rx={1} />}
                         </g>
                       );
@@ -299,7 +322,7 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
             <span className="flex items-center gap-1"><i className="inline-block size-2.5 rounded-full border-2 border-[#16a34a]" />{t("rv.legend.ok")}</span>
             <span className="flex items-center gap-1"><i className="inline-block size-2.5 rounded-full border-2 border-dashed border-[#ea580c]" />{t("rv.legend.ambiguous")}</span>
             <span className="flex items-center gap-1"><i className="inline-block size-2.5 rounded-full border-2 border-[#dc2626]" />{t("rv.legend.multiple")}</span>
-            <span className="flex items-center gap-1"><i className="inline-block size-1.5 rounded-full bg-[#0e5e57]" />{t("rv.legend.key")}</span>
+            <span className="flex items-center gap-1"><i className="inline-block size-1.5 rounded-full bg-[#3f8a5f]" />{t("rv.legend.key")}</span>
           </div>
         </Card>
         <Card className="flex min-h-0 flex-col">

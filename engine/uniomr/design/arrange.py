@@ -30,7 +30,10 @@ def _fit_metrics(d: float) -> dict:
     }
 
 
-def autofit_answers(block: dict, region_w: float, region_h: float) -> dict | None:
+BUBBLE_MAX = {"auto": 5.2, "small": 3.6, "medium": 4.6, "large": 5.4}
+
+
+def autofit_answers(block: dict, region_w: float, region_h: float, max_d: float = 5.2) -> dict | None:
     """Return a copy of ``block`` resized to fit ``region_w`` x ``region_h``.
 
     Prefers the largest bubble diameter (accuracy and ease of marking), then
@@ -42,7 +45,7 @@ def autofit_answers(block: dict, region_w: float, region_h: float) -> dict | Non
     for columns in range(1, 9):
         if columns > count:
             break
-        d = 5.2
+        d = max_d
         while d >= 2.6 - 1e-9:
             cand = dict(block)
             cand.update(_fit_metrics(d))
@@ -270,7 +273,7 @@ def arrange(design: dict, info_position: str = "top") -> tuple[dict, list[str]]:
         if region is None:
             continue
         rx, ry, rw, rh = region
-        fitted = autofit_answers(ans, rw, rh)
+        fitted = autofit_answers(ans, rw, rh, BUBBLE_MAX[base["style"]["bubble_size"]])
         if fitted is None:
             continue
         ans.update({k: v for k, v in fitted.items() if k not in ("id", "type", "x", "y")})
@@ -288,6 +291,7 @@ def arrange(design: dict, info_position: str = "top") -> tuple[dict, list[str]]:
         return base, notes
     if not best[0][0]:
         notes.append("No arrangement is free of layout errors; see the issues list.")
+    best[1]["preset"] = info_position
     return best[1], notes
 
 
@@ -331,3 +335,70 @@ def add_block(design: dict, block_type: str, **attrs) -> dict:
 
 
 __all__ = ["autofit_answers", "arrange", "default_design", "add_block", "QR_SERIAL_H"]
+
+
+# Elements a non-technical user can switch on/off with one click.
+HEADER_TOGGLES = {
+    "logo": ("show_logo",),
+    "university": ("show_university", "show_university_alt"),
+    "college": ("show_college", "show_department"),
+    "exam_header": ("show_exam_header",),
+}
+BLOCK_TOGGLES = {
+    "qr": {"type": "qr", "size": 20},
+    "student_id": {"type": "id_grid", "kind": "student_id", "digits": 8},
+    "exam_code": {"type": "id_grid", "kind": "exam_code", "digits": 4},
+    "instructions": {"type": "text", "h": 30, "font_size": 7},
+}
+INFO_KEYS = ("student_name", "department", "stage", "section", "subject", "date", "signature")
+
+
+def element_state(design: dict) -> dict[str, bool]:
+    d = normalize_design(design)
+    out = {k: all(d["header"][f] for f in fields) and d["header"]["enabled"] for k, fields in HEADER_TOGGLES.items()}
+    out["header"] = d["header"]["enabled"]
+    out["footer"] = d["footer"]["enabled"]
+    for k, spec in BLOCK_TOGGLES.items():
+        out[k] = any(b["type"] == spec["type"] and b.get("kind", spec.get("kind")) == spec.get("kind") for b in d["blocks"])
+    for k in INFO_KEYS:
+        out[f"field:{k}"] = any(b["type"] == "info_field" and b["key"] == k for b in d["blocks"])
+    return out
+
+
+def toggle_element(design: dict, element: str, on: bool) -> tuple[dict, list[str]]:
+    """Switch one sheet element on/off. Adding or removing a block re-runs
+    the design's auto-arrange preset so the sheet stays valid."""
+    d = normalize_design(design)
+    if element in ("header", "footer"):
+        d[element]["enabled"] = bool(on)
+        return d, []
+    if element in HEADER_TOGGLES:
+        if on:
+            d["header"]["enabled"] = True
+        for f in HEADER_TOGGLES[element]:
+            d["header"][f] = bool(on)
+        return d, []
+    if element in BLOCK_TOGGLES:
+        spec = BLOCK_TOGGLES[element]
+        match = lambda b: b["type"] == spec["type"] and b.get("kind", spec.get("kind")) == spec.get("kind")  # noqa: E731
+    elif element.startswith("field:") and element[6:] in INFO_KEYS:
+        key = element[6:]
+        spec = {"type": "info_field", "key": key}
+        match = lambda b: b["type"] == "info_field" and b["key"] == key  # noqa: E731
+    else:
+        raise ValueError(f"Unknown element: {element}")
+    present = any(match(b) for b in d["blocks"])
+    if on and not present:
+        attrs = dict(spec)
+        if element == "instructions":
+            from .model import DEFAULT_INSTRUCTIONS
+
+            lang = d["language"]
+            attrs["text"] = DEFAULT_INSTRUCTIONS["en"] if lang == "en" else DEFAULT_INSTRUCTIONS["ar"] if lang == "ar" else \
+                DEFAULT_INSTRUCTIONS["ar"] + "\n" + DEFAULT_INSTRUCTIONS["en"]
+        d["blocks"].append(normalize_block({**attrs, "id": new_block_id(spec["type"])}))
+    elif not on and present:
+        d["blocks"] = [b for b in d["blocks"] if not match(b)]
+    else:
+        return d, []
+    return arrange(d, d["preset"])

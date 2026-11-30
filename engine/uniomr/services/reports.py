@@ -20,7 +20,7 @@ from .base import ServiceError, b64, safe_filename
 
 INK = colors.HexColor("#1d1f21")
 MUTED = colors.HexColor("#6a6d71")
-ACCENT = colors.HexColor("#0e5e57")
+ACCENT = colors.HexColor("#3f8a5f")
 LINE = colors.HexColor("#d9d6cf")
 ZEBRA = colors.HexColor("#f5f4f0")
 
@@ -109,7 +109,7 @@ class ReportsMixin:
         summary = self.results_summary(exam_id)  # type: ignore[attr-defined]
         wb = Workbook()
         head_font = Font(bold=True, color="FFFFFF")
-        head_fill = PatternFill("solid", fgColor="0E5E57")
+        head_fill = PatternFill("solid", fgColor="3F8A5F")
 
         def sheet(ws, header, data, widths):
             ws.sheet_view.rightToLeft = lang == "ar"

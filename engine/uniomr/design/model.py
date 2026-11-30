@@ -169,6 +169,7 @@ def normalize_design(d: dict | None) -> dict:
     header = d.get("header") or {}
     footer = d.get("footer") or {}
     fid = d.get("fiducials") or {}
+    style = d.get("style") or {}
     out = {
         "version": DESIGN_VERSION,
         "language": _choice(d.get("language"), ("bilingual", "ar", "en"), "bilingual"),
@@ -192,6 +193,7 @@ def normalize_design(d: dict | None) -> dict:
             "academic_year": _str(header.get("academic_year"), "", 40),
             "exam_date": _str(header.get("exam_date"), "", 40),
             "direction": _choice(header.get("direction"), ("rtl", "ltr"), "rtl"),
+            "text_align": _choice(header.get("text_align"), ("center", "start", "end"), "center"),
         },
         "footer": {
             "enabled": _bool(footer.get("enabled"), True),
@@ -199,6 +201,17 @@ def normalize_design(d: dict | None) -> dict:
             "show_contact": _bool(footer.get("show_contact"), True),
             "show_layout_id": _bool(footer.get("show_layout_id"), True),
         },
+        # Visual style (does not change bubble geometry, so the layout id is unaffected).
+        "style": {
+            "frames": _bool(style.get("frames"), True),
+            "frame_width": _choice(style.get("frame_width"), ("thin", "normal", "thick"), "normal"),
+            "rounded": _bool(style.get("rounded"), True),
+            "font_size": _choice(style.get("font_size"), ("small", "normal", "large"), "normal"),
+            # Largest bubble auto-arrange may use ("auto" = as large as fits).
+            "bubble_size": _choice(style.get("bubble_size"), ("auto", "small", "medium", "large"), "auto"),
+        },
+        # Last auto-arrange position, reused when elements are switched on/off.
+        "preset": _choice(d.get("preset"), ("top", "bottom", "left", "right"), "top"),
         "fiducials": {
             # Corner registration markers. Inset is measured from the paper edge.
             "size": _num(fid.get("size"), 7, 5, 12),
@@ -243,3 +256,7 @@ def id_grid_title(block: dict, language: str) -> str:
     if language == "ar":
         return ar
     return f"{ar} / {en}"
+
+
+FRAME_WIDTHS = {"thin": 0.35, "normal": 0.6, "thick": 1.1}
+FONT_SCALES = {"small": 0.88, "normal": 1.0, "large": 1.15}

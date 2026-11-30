@@ -367,3 +367,119 @@ class ScanningMixin:
                 "empty": np.histogram(e, bins=20, range=(0, 1))[0].tolist(),
             },
         }
+
+
+class GridMixin:
+    """Remark-style answer grid: one row per paper, one cell per question,
+    coloured by exception type, editable by the grader."""
+
+    db: Any
+    dirs: Any
+
+    def scan_grid(self, exam_id: int) -> dict:
+        exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
+        layout = self._exam_layout(exam)  # type: ignore[attr-defined]
+        params = self._params()  # type: ignore[attr-defined]
+        keys = self._key_map(exam["id"])  # type: ignore[attr-defined]
+        questions = [{"q": q["question"], "options": len(q["options"]), "key": keys.get(q["question"], ("", None))[0]}
+                     for q in layout["answers"]]
+        papers = self.scan_list(exam["id"])  # type: ignore[attr-defined]
+        answers: dict[int, dict[int, dict]] = {}
+        ids = [p["id"] for p in papers]
+        if ids:
+            for r in self.db.all(f"SELECT * FROM recognized_answers WHERE paper_id IN ({','.join('?' * len(ids))})", tuple(ids)):
+                answers.setdefault(r["paper_id"], {})[r["question_no"]] = r
+        rows = []
+        for p in papers:
+            cells = []
+            pa = answers.get(p["id"], {})
+            for q in questions:
+                r = pa.get(q["q"])
+                if r is None:
+                    cells.append({"v": None, "k": "none"})
+                    continue
+                if r["final_answer"] is not None:
+                    v = r["final_answer"]
+                    kind = "edited" if r["corrected"] else ("blank" if v == "" else "multiple" if len(v) > 1 else "ok")
+                elif r["flag"] == "ambiguous":
+                    v, kind = None, "unclear"
+                else:
+                    v = r["detected"]
+                    kind = {"blank": "blank", "multiple": "multiple"}.get(r["flag"], "ok")
+                    if kind == "ok" and r["confidence"] < params.review_confidence:
+                        kind = "unclear"
+                cell = {"v": v, "k": kind}
+                if r["flag"] == "ambiguous" and r["final_answer"] is None:
+                    ratios = json.loads(r["fill_ratios_json"])
+                    cell["c"] = "ABCDE"[int(np.argmax(ratios))] if ratios else ""
+                cells.append(cell)
+            id_problem = next((f for f in p["flags"] if f.startswith("student_") or f == "duplicate_student"), None)
+            rows.append({**{k: p[k] for k in ("id", "status", "flags", "file_name", "page_index", "student_number_read", "student_id",
+                                              "full_name", "student_number", "score", "percentage", "grade", "error_message", "sheet_serial")},
+                         "id_problem": id_problem, "cells": cells})
+        return {"exam_id": exam["id"], "questions": questions, "rows": rows}
+
+    def scan_set_cells(self, paper_id: int, answers: dict[str, str] | None = None, student_number: str | None = None) -> dict:
+        """Edit cells of one paper without approving it."""
+        self.scan_review(paper_id, answers=answers or {}, student_number=student_number, approve=False)  # type: ignore[attr-defined]
+        grid = self.scan_grid(self.db.scalar("SELECT exam_id FROM scanned_papers WHERE id = ?", (int(paper_id),)))
+        return next(r for r in grid["rows"] if r["id"] == int(paper_id))
+
+    def scan_approve(self, exam_id: int, paper_ids: list[int] | None = None) -> dict:
+        """Approve papers that have no unresolved answers and an identified
+        student. Returns which were approved and why others were skipped."""
+        exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
+        rows = self.db.all("SELECT id, student_id, status FROM scanned_papers WHERE exam_id = ? AND status = 'needs_review'", (exam["id"],))
+        if paper_ids is not None:
+            wanted = {int(i) for i in paper_ids}
+            rows = [r for r in rows if r["id"] in wanted]
+        approved, skipped = [], []
+        for r in rows:
+            unresolved = self.db.scalar("SELECT COUNT(*) FROM recognized_answers WHERE paper_id = ? AND flag = 'ambiguous' AND final_answer IS NULL", (r["id"],))
+            if unresolved:
+                skipped.append({"id": r["id"], "reason": "unresolved"})
+            elif not r["student_id"]:
+                skipped.append({"id": r["id"], "reason": "no_student"})
+            else:
+                self.scan_review(r["id"], approve=True)  # type: ignore[attr-defined]
+                approved.append(r["id"])
+        return {"approved": approved, "skipped": skipped}
+
+    def scan_read_key(self, exam_id: int, file: dict) -> dict:
+        """Read the model-answer sheet (ورقة الحل النموذجي). Returns the
+        detected key without saving it; the UI confirms, then calls
+        ``exams.set_key``."""
+        import hashlib
+
+        from .base import unb64
+
+        exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
+        layout = self._exam_layout(exam)  # type: ignore[attr-defined]
+        if file.get("path"):
+            src = Path(file["path"]).expanduser()
+            name, data = src.name, src.read_bytes()
+        else:
+            name, data = str(file.get("name") or "key"), unb64(file.get("data_base64", ""))
+        ext = Path(name).suffix.lower()
+        if ext not in IMAGE_EXT:
+            raise ServiceError("bad_type", "Supported: PDF, PNG, JPG, TIFF, BMP")
+        folder = self.dirs.scans / f"exam_{exam['id']}"
+        folder.mkdir(parents=True, exist_ok=True)
+        stored = folder / f"key-{hashlib.sha256(data).hexdigest()[:12]}{ext}"
+        stored.write_bytes(data)
+        try:
+            r = read_sheet(stored, layout, self._params())  # type: ignore[attr-defined]
+        except SheetReadError as exc:
+            raise ServiceError(exc.code, str(exc), exc.diagnostics) from exc
+        n_opts = {q["question"]: len(q["options"]) for q in layout["answers"]}
+        out = []
+        for a in r["answers"]:
+            item = {"question": a["question"], "answer": a["detected"], "flag": a["flag"], "options": n_opts[a["question"]]}
+            if a["flag"] == "ambiguous":
+                item["answer"] = None
+                item["candidate"] = a["candidate"]
+            out.append(item)
+        self.db.log("info", "scan", "Model answer sheet read", {"exam": exam["id"], "file": name})
+        return {"answers": out, "unresolved": sum(1 for a in out if a["answer"] is None),
+                "blank": sum(1 for a in out if a["answer"] == ""), "multiple": sum(1 for a in out if a["answer"] and len(a["answer"]) > 1),
+                "file_name": name}

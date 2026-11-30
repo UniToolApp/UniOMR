@@ -29,7 +29,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas as rl_canvas
 
 from ..design.compiler import FOOTER_H, QR_SERIAL_H, compile_layout, has_errors, zones
-from ..design.model import id_grid_title, info_label, normalize_design
+from ..design.model import FONT_SCALES, FRAME_WIDTHS, id_grid_title, info_label, normalize_design
 from .text import FONT_BOLD, FONT_REGULAR, FONT_SEMIBOLD, draw, has_arabic, register_fonts, width, wrap
 
 INK = Color(0.10, 0.10, 0.12)
@@ -157,6 +157,7 @@ def _header(p: _Page, design: dict, profile: dict, logo_path: Path | None) -> No
     if lines:
         avail_w = (w - 2 * logo_w if hd["logo_side"] == "both" else w - logo_w) * mm
         # Scale fonts down uniformly if the block is too tall or a line too wide.
+        lines = [(t_, f_, sz_ * _fs(design)) for t_, f_, sz_ in lines]
         total = sum(sz * 1.25 for _, _, sz in lines) * 0.352778
         scale = min(1.0, (h - 2) / total) if total else 1.0
         for s, f, sz in lines:
@@ -169,11 +170,21 @@ def _header(p: _Page, design: dict, profile: dict, logo_path: Path | None) -> No
             cx = x + (w - logo_w) / 2 if rtl else x + logo_w + (w - logo_w) / 2
         total = sum(sz * scale * 1.25 for _, _, sz in lines) * 0.352778
         cy = y + (h - total) / 2
+        # Text block alignment: centre, or the start/end side of the reading direction.
+        align = hd["text_align"]
+        left_side = logo_w if (hd["show_logo"] and logo_w and (hd["logo_side"] == "both" or ((hd["logo_side"] == "start") != rtl))) else 0.0
+        right_side = logo_w if (hd["show_logo"] and logo_w and (hd["logo_side"] == "both" or ((hd["logo_side"] == "start") == rtl))) else 0.0
+        if align == "center":
+            ax, anchor = cx, "center"
+        elif (align == "start") == rtl:  # right side
+            ax, anchor = x + w - right_side, "right"
+        else:
+            ax, anchor = x + left_side, "left"
         c.setFillColor(INK)
         for s, f, sz in lines:
             sz *= scale
             cy += sz * 1.25 * 0.352778
-            p.text(s, cx, cy - sz * 0.3 * 0.352778, f, sz, "center")
+            p.text(s, ax, cy - sz * 0.3 * 0.352778, f, sz, anchor)
     c.setStrokeColor(FRAME)
     c.setLineWidth(0.6)
     c.line(p.X(x), p.Y(y + h + 1), p.X(x + w), p.Y(y + h + 1))
@@ -183,14 +194,27 @@ def _bi(lang: str, en: str, ar: str) -> str:
     return en if lang == "en" else ar if lang == "ar" else f"{ar} / {en}"
 
 
+def _fs(design: dict) -> float:
+    return FONT_SCALES[design["style"]["font_size"]]
+
+
+def _frame(p: _Page, design: dict, x: float, y: float, w: float, h: float, radius: float = 1.5, force: bool = False) -> None:
+    """Block frame honouring the sheet style (on/off, thickness, rounded)."""
+    st = design["style"]
+    if not st["frames"] and not force:
+        return
+    p.c.setStrokeColor(FRAME)
+    p.c.setLineWidth(FRAME_WIDTHS[st["frame_width"]] * (0.8 if force else 1.0))
+    p.rect(x, y, w, h, radius=radius if st["rounded"] else 0.0)
+
+
 def _info_field(p: _Page, block: dict, design: dict) -> None:
     rtl = design["header"]["direction"] == "rtl"
     c = p.c
-    c.setStrokeColor(FRAME)
-    c.setLineWidth(0.5)
-    p.rect(block["x"], block["y"], block["w"], block["h"], radius=1.2)
+    # The writing box is always drawn (students need it), only styled.
+    _frame(p, design, block["x"], block["y"], block["w"], block["h"], 1.2, force=True)
     label = info_label(block, design["language"])
-    size = min(6.8, block["h"] * 0.75)
+    size = min(6.8 * _fs(design), block["h"] * 0.75)
     c.setFillColor(MUTED)
     if rtl or (has_arabic(label) and design["language"] == "ar"):
         p.text(label, block["x"] + block["w"] - 1.5, block["y"] + 1.2 + size * 0.352778, FONT_SEMIBOLD, size, "right")
@@ -211,17 +235,15 @@ def _bubble(p: _Page, cx: float, cy: float, r: float, label: str) -> None:
 
 def _answers(p: _Page, layout: dict, block: dict, design: dict) -> None:
     c = p.c
-    c.setStrokeColor(FRAME)
-    c.setLineWidth(0.5)
     rect = next(r for r in layout["blocks"] if r["id"] == block["id"])
-    p.rect(rect["x"], rect["y"], rect["w"], rect["h"], radius=1.5)
+    _frame(p, design, rect["x"], rect["y"], rect["w"], rect["h"])
     meta = next(a for a in layout["answer_blocks"] if a["id"] == block["id"])
     inside = meta["label_style"] == "inside"
     for q in layout["answers"]:
         if q["block"] != block["id"]:
             continue
         r = q["options"][0]["r"]
-        num_size = max(5.5, min(8.5, r * 2 * 1.75))
+        num_size = max(5.5, min(8.5, r * 2 * 1.75)) * _fs(design)
         c.setFillColor(INK)
         ax, ay = q["number_anchor"]
         p.text_mid(str(q["question"]), ax, ay, FONT_BOLD, num_size, q["number_align"])
@@ -237,9 +259,7 @@ def _id_grid(p: _Page, layout: dict, block: dict, design: dict) -> None:
     c = p.c
     field = next(f for f in layout["id_fields"] if f["block"] == block["id"])
     rect = next(r for r in layout["blocks"] if r["id"] == block["id"])
-    c.setStrokeColor(FRAME)
-    c.setLineWidth(0.5)
-    p.rect(rect["x"], rect["y"], rect["w"], rect["h"], radius=1.5)
+    _frame(p, design, rect["x"], rect["y"], rect["w"], rect["h"])
     title = id_grid_title(block, design["language"])
     tsize = 7.0
     while tsize > 4.5 and width(title, FONT_SEMIBOLD, tsize) > (rect["w"] - 2) * mm:
@@ -252,7 +272,7 @@ def _id_grid(p: _Page, layout: dict, block: dict, design: dict) -> None:
             bx, by, bw, bh = col["write_box"]
             c.setStrokeColor(FRAME)
             c.setLineWidth(0.5)
-            p.rect(bx, by, bw, bh, radius=0.8)
+            p.rect(bx, by, bw, bh, radius=0.8 if design["style"]["rounded"] else 0.0)
         for o in col["options"]:
             _bubble(p, o["cx"], o["cy"], o["r"], o["value"])
 
@@ -275,12 +295,10 @@ def _qr(p: _Page, layout: dict, block: dict, payload: str, serial: int) -> None:
 def _text_block(p: _Page, block: dict, design: dict) -> None:
     c = p.c
     x, y, w, h = block["x"], block["y"], block["w"], block["h"]
-    c.setStrokeColor(FRAME)
-    c.setLineWidth(0.4)
-    p.rect(x, y, w, h, radius=1.2)
+    _frame(p, design, x, y, w, h, 1.2)
     example_h = 6.0 if block["show_marking_example"] and h >= 14 else 0.0
     avail_h = h - 2 - example_h
-    size = block["font_size"]
+    size = block["font_size"] * _fs(design)
     while True:
         lines = wrap(block["text"], FONT_REGULAR, size, (w - 3) * mm)
         if len(lines) * size * 1.3 * 0.352778 <= avail_h or size <= 4.5:

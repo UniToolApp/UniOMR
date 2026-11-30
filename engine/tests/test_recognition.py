@@ -165,3 +165,15 @@ def test_arabic_labels_rtl_sheet():
     spec = random_spec(layout, seed=31)
     img, layout = make_scan(d, spec, dpi=200, rotate_deg=-1)
     assert _check(read_sheet(img, layout), spec) == []
+
+
+def test_qr_decodes_for_many_layouts():
+    """Every layout has a different QR payload; decoding must not depend on luck
+    (regression: ~2% of payloads failed with a single decode attempt)."""
+    from uniomr.omr.reader import align, decode_qr
+
+    for i in range(30):
+        d = default_design(50, 4)
+        img, layout = make_scan(d, MarkSpec(), dpi=(150, 200, 300)[i % 3], serial=i + 1, seed=i, rotate_deg=(i % 5) - 2)
+        al = align(img, layout)
+        assert decode_qr(al.warped, layout, gray=img, homography=al.homography) == {"layout_id": layout["layout_id"], "serial": i + 1}

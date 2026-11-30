@@ -363,7 +363,7 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
             "ratios": ratios_all,
         }
 
-    qr_info = decode_qr(al.warped, layout)
+    qr_info = decode_qr(al.warped, layout, gray=gray, homography=al.homography)
     warnings = []
     if local_error > p.max_alignment_error_mm - 1e-6:
         warnings.append({"code": "alignment_poor", "message": f"Bubble grid is offset {local_error:.2f} mm from the registration markers"})
@@ -393,7 +393,14 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
     return result
 
 
-def decode_qr(warped: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> dict | None:
+def decode_qr(warped: np.ndarray, layout: dict, ppm: float = PX_PER_MM, gray: np.ndarray | None = None,
+              homography: np.ndarray | None = None) -> dict | None:
+    """Decode the sheet QR code from its known rectangle.
+
+    Several attempts, cheapest first: the aligned page crop, an enlarged crop,
+    a binarised crop, and (when the original scan is given) a fresh
+    high-resolution warp of just the QR area from the source image.
+    """
     from ..pdf.renderer import parse_qr_payload
 
     q = layout.get("qr")
@@ -403,9 +410,27 @@ def decode_qr(warped: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> dict 
     x0, y0 = int(max(0, (q["x"] - m) * ppm)), int(max(0, (q["y"] - m) * ppm))
     x1, y1 = int((q["x"] + q["size"] + m) * ppm), int((q["y"] + q["size"] + m) * ppm)
     crop = warped[y0:y1, x0:x1]
+
+    def candidates():
+        yield crop
+        yield cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        _, bw = cv2.threshold(cv2.GaussianBlur(crop, (3, 3), 0), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        yield cv2.resize(bw, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)
+        if gray is not None and homography is not None:
+            hi = 20.0  # px per mm for the QR-only re-warp
+            scale = np.array([[hi / ppm, 0, -(q["x"] - m) * hi], [0, hi / ppm, -(q["y"] - m) * hi], [0, 0, 1]], np.float64)
+            size = int((q["size"] + 2 * m) * hi)
+            re = cv2.warpPerspective(gray, scale @ homography, (size, size), flags=cv2.INTER_CUBIC, borderValue=255)
+            yield re
+            _, rb = cv2.threshold(re, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+            yield rb
+
     det = cv2.QRCodeDetector()
-    for img in (crop, cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)):
-        text, _, _ = det.detectAndDecode(img)
+    for img in candidates():
+        try:
+            text, _, _ = det.detectAndDecode(img)
+        except cv2.error:
+            continue
         if text:
             parsed = parse_qr_payload(text)
             return parsed or {"raw": text}

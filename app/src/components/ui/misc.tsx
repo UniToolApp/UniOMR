@@ -67,7 +67,7 @@ export function Switch({ checked, onChange, label, id }: { checked: boolean; onC
   );
 }
 
-export function Segmented<T extends string>({ value, onChange, options, className }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; className?: string }) {
+export function Segmented<T extends string>({ value, onChange, options, className }: { value: T | ""; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; className?: string }) {
   return (
     <div role="radiogroup" className={cn("inline-flex rounded-md border border-border bg-surface-2 p-0.5", className)}>
       {options.map((o) => (

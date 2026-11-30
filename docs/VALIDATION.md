@@ -38,6 +38,7 @@ university's scanners (phase 9).
 | PNG, TIFF and PDF inputs | read correctly | pass |
 | Arabic option labels (RTL rows) | no silent errors | pass |
 | Very faint pencil mark | flagged `ambiguous`, sent to review | pass |
+| QR decoding over 30 different layouts, 150–300 dpi, rotated | every QR decoded with the right layout and serial | pass |
 
 There are also layout tests: all 112 combinations of portrait preset ×
 question count × option count compile error-free, bubbles never overlap,
@@ -52,7 +53,7 @@ Run it all with:
 cd engine && python -m pytest -q
 ```
 
-Current result: 175 passed.
+Current result: 181 passed.
 
 `tests/test_workflow.py` also runs the complete workflow through the RPC layer: Excel import (with
 invalid and duplicate rows), exam creation, answer key, enrolment, numbered printing, five synthetic

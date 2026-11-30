@@ -9,7 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Card, EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { NewTemplateDialog } from "@/pages/Templates";
-import { api } from "@/lib/engine";
+import { api, call } from "@/lib/engine";
 import { useHistory } from "@/lib/history";
 import { useI18n, type TKey } from "@/lib/i18n";
 import type { Block, Design, Issue, Layout, SelfTestResult, Template } from "@/lib/types";
@@ -19,6 +19,20 @@ import { Canvas, PX_PER_MM } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
 import { Menu } from "./Menu";
 import { BlockList, Inspector, IssuesList, PageSettings, Section } from "./Panels";
+import { ElementsPanel, LookPanel } from "./SimplePanels";
+import { Segmented } from "@/components/ui/misc";
+
+/** Apply an async engine result (arrange/toggle) on top of the *latest*
+ * design, taking only the parts the operation is responsible for, so edits
+ * made while it was running are not lost. */
+function mergeResult(cur: Design, res: Design, parts: ("blocks" | "page" | "preset" | "fiducials" | "header" | "footer" | "bubble")[]): Design {
+  const out: Design = { ...cur };
+  for (const p of parts) {
+    if (p === "bubble") out.style = { ...cur.style, bubble_size: res.style.bubble_size };
+    else (out as unknown as Record<string, unknown>)[p] = res[p];
+  }
+  return out;
+}
 
 export function DesignerPage({ templateId }: { templateId?: number }) {
   if (!templateId) return <TemplatePicker />;
@@ -78,6 +92,7 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
   const [exportOpen, setExportOpen] = useState(false);
   const [check, setCheck] = useState<{ running: boolean; result?: SelfTestResult; error?: string }>();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<"elements" | "look" | "advanced">("elements");
   const savedDesign = useRef<Design>(tpl.design);
 
   // ---------------------------------------------------------------- preview
@@ -154,8 +169,49 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
   const arrange = async (position: string) => {
     try {
       const r = await api.designer.arrange(design, position);
-      hist.set(r.design);
+      hist.set((cur) => mergeResult(cur, r.design, ["blocks", "preset", "bubble"]));
       if (r.notes.length) toast("error", `${t("des.notes")}: ${r.notes.join(" ")}`);
+    } catch (e) {
+      toast("error", e instanceof Error ? e.message : String(e));
+    }
+  };
+  // Toggles run one after another, each on the latest design, so quick
+  // successive clicks never overwrite each other.
+  const designRef = useRef(design);
+  designRef.current = design;
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const toggle = (element: string, on: boolean) => {
+    queue.current = queue.current.then(async () => {
+      try {
+        const r = await call<{ design: Design; notes: string[] }>("designer.toggle", { design: designRef.current, element, on });
+        const parts: Parameters<typeof mergeResult>[2] =
+          element === "footer" ? ["footer"] : ["header", "logo", "university", "college", "exam_header"].includes(element) ? ["header"] : ["blocks", "preset"];
+        // Merge eagerly against the latest design so the next queued toggle sees it.
+        const merged = mergeResult(designRef.current, r.design, parts);
+        designRef.current = merged;
+        hist.set(merged);
+        if (r.notes.length) toast("error", `${t("des.notes")}: ${r.notes.join(" ")}`);
+      } catch (e) {
+        toast("error", e instanceof Error ? e.message : String(e));
+      }
+    });
+  };
+  // Ctrl/⌘ + mouse wheel (or trackpad pinch) zooms the sheet.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setZoom((z) => Math.max(0.3, Math.min(3, +(z * (e.deltaY < 0 ? 1.1 : 1 / 1.1)).toFixed(2))));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  const arrangeDesign = async (d: Design) => {
+    try {
+      const r = await api.designer.arrange(d, d.preset ?? "top");
+      hist.set((cur) => mergeResult(cur, r.design, ["blocks", "page", "preset", "fiducials", "bubble"]));
     } catch (e) {
       toast("error", e instanceof Error ? e.message : String(e));
     }
@@ -240,7 +296,9 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
         <Button size="icon" variant="ghost" title={`${t("des.redo")} (Ctrl+Y)`} aria-label={t("des.redo")} disabled={!hist.canRedo} onClick={hist.redo}><Redo2 className="rtl:-scale-x-100" /></Button>
         <div className="mx-1 h-5 w-px bg-border" />
         <Button size="icon" variant="ghost" title={t("des.zoomOut")} aria-label={t("des.zoomOut")} onClick={() => setZoom((z) => Math.max(0.3, +(z - 0.15).toFixed(2)))}><Minus /></Button>
-        <span className="tabular w-12 text-center text-[12.5px] text-muted">{Math.round(zoom * 100)}%</span>
+        <input type="range" min={30} max={300} step={5} value={Math.round(zoom * 100)} aria-label={t("sd.zoom")} title={t("sd.zoom")}
+          onChange={(e) => setZoom(Number(e.target.value) / 100)} className="w-24 accent-[var(--accent)]" />
+        <span className="tabular w-11 text-center text-[12.5px] text-muted">{Math.round(zoom * 100)}%</span>
         <Button size="icon" variant="ghost" title={t("des.zoomIn")} aria-label={t("des.zoomIn")} onClick={() => setZoom((z) => Math.min(3, +(z + 0.15).toFixed(2)))}><Plus /></Button>
         <Button size="icon" variant="ghost" title={t("des.zoomFit")} aria-label={t("des.zoomFit")} onClick={fit}><Maximize /></Button>
         <div className="mx-1 h-5 w-px bg-border" />
@@ -266,6 +324,9 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
             { key: "text", label: t("des.block.text"), icon: <Type />, onSelect: () => addBlock("text", { text: "" }) },
           ]}
         />
+        <div className="mx-1 h-5 w-px bg-border" />
+        <Segmented value={design.language} onChange={(v) => hist.set({ ...design, language: v })}
+          options={[{ value: "ar", label: "عربي" }, { value: "en", label: "EN" }, { value: "bilingual", label: t("sd.bilingual") }]} />
         <span className="flex-1" />
         <Button size="sm" variant="ghost" onClick={runCheck} disabled={errors > 0}><ShieldCheck />{t("des.check")}</Button>
         <Button size="sm" variant="primary" onClick={() => setExportOpen(true)} disabled={errors > 0 || save === "saving" || save === "dirty"} title={errors ? t("des.fixErrors") : undefined}><FileDown />{t("des.export")}</Button>
@@ -274,16 +335,26 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
       {/* ------------------------------------------------ body */}
       <div className="flex min-h-0 flex-1">
         <aside className="w-72 shrink-0 overflow-y-auto border-e border-border bg-surface">
-          <PageSettings design={design} onChange={hist.set} />
-          <BlockList design={design} selected={selected} issues={issues} onSelect={setSelected} />
+          <div className="sticky top-0 z-10 border-b border-border bg-surface p-3">
+            <Segmented className="w-full" value={tab} onChange={setTab}
+              options={[{ value: "elements", label: t("sd.tab.elements") }, { value: "look", label: t("sd.tab.look") }, { value: "advanced", label: t("sd.tab.advanced") }]} />
+          </div>
+          {tab === "elements" && <ElementsPanel design={design} onToggle={toggle} onChange={hist.set} />}
+          {tab === "look" && <LookPanel design={design} onChange={hist.set} onArrange={arrange} onChangeArrange={arrangeDesign} />}
+          {tab === "advanced" && (
+            <>
+              <PageSettings design={design} onChange={hist.set} />
+              <BlockList design={design} selected={selected} issues={issues} onSelect={setSelected} />
+            </>
+          )}
         </aside>
         <div ref={scrollRef} className="flex min-w-0 flex-1 overflow-auto bg-canvas" onPointerDown={(e) => e.target === e.currentTarget && setSelected(undefined)}>
-          <Canvas design={design} layout={preview?.layout} png={preview?.png} issues={issues} zoom={zoom} selected={selected} rendering={rendering} onSelect={setSelected} onChangeBlock={changeBlock} />
+          <Canvas design={design} layout={preview?.layout} png={preview?.png} issues={issues} zoom={zoom} selected={selected} rendering={rendering} onSelect={setSelected} onChangeBlock={changeBlock} sameSizeLabel={{ w: t("sd.sameW"), h: t("sd.sameH") }} />
         </div>
         <aside className="w-80 shrink-0 overflow-y-auto border-s border-border bg-surface">
           <Section title={t("des.inspector")}>
             <div className="-mx-4">
-              <Inspector key={selBlock?.id} block={selBlock} onChange={(p) => selBlock && changeBlock(selBlock.id, p)} onDelete={() => selBlock && deleteBlock(selBlock.id)} />
+              <Inspector key={selBlock?.id} block={selBlock} page={{ W: design.page.orientation === "landscape" ? 297 : 210, margin: design.page.margin, width: selBlock ? preview?.layout.blocks.find((r) => r.id === selBlock.id)?.w : undefined }} onChange={(p) => selBlock && changeBlock(selBlock.id, p)} onDelete={() => selBlock && deleteBlock(selBlock.id)} />
             </div>
           </Section>
           <Section title={<span className="flex items-center gap-2">{t("des.issues")}{errors > 0 && <span className="rounded-full bg-danger px-1.5 text-[10px] text-white">{errors}</span>}</span>}>
@@ -291,6 +362,7 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
               <IssuesList issues={issues} onSelect={setSelected} />
             </div>
           </Section>
+          <p className="px-4 pt-3 text-[11.5px] text-muted">{t("sd.guidesHint")}</p>
           {preview && (
             <div className="px-4 py-3 text-[11.5px] text-muted">
               {t("tpl.layout")} <span className="mono text-fg">{preview.layout.layout_id}</span> · {preview.layout.question_count} {t("tpl.questions")}

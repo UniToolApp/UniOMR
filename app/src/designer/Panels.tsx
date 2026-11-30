@@ -54,7 +54,7 @@ export function PageSettings({ design, onChange }: { design: Design; onChange: (
         </div>
         <div className="flex flex-col gap-1.5 text-[13px]">
           <span>{t("des.language")}</span>
-          <Select value={design.language} onChange={(e) => onChange({ ...design, language: e.target.value as Design["language"] })} className="h-8">
+          <Select value={design.language} onChange={(e) => onChange({ ...design, language: e.target.value as Design["language"] })} className="h-9">
             <option value="bilingual">{t("tpl.lang.bilingual")}</option>
             <option value="ar">{t("tpl.lang.ar")}</option>
             <option value="en">{t("tpl.lang.en")}</option>
@@ -68,10 +68,10 @@ export function PageSettings({ design, onChange }: { design: Design; onChange: (
         <Switch label={t("des.enabled")} checked={h.enabled} onChange={(v) => setHeader({ enabled: v })} />
         {h.enabled && (
           <>
-            <Field2 label={t("des.examTitle")}><Input dir="auto" className="h-8" value={h.exam_title} onChange={(e) => setHeader({ exam_title: e.target.value })} /></Field2>
+            <Field2 label={t("des.examTitle")}><Input dir="auto" className="h-9" value={h.exam_title} onChange={(e) => setHeader({ exam_title: e.target.value })} /></Field2>
             <div className="grid grid-cols-2 gap-2">
-              <Field2 label={t("des.academicYear")}><Input dir="auto" className="h-8" value={h.academic_year} onChange={(e) => setHeader({ academic_year: e.target.value })} /></Field2>
-              <Field2 label={t("des.examDate")}><Input dir="auto" className="h-8" value={h.exam_date} onChange={(e) => setHeader({ exam_date: e.target.value })} /></Field2>
+              <Field2 label={t("des.academicYear")}><Input dir="auto" className="h-9" value={h.academic_year} onChange={(e) => setHeader({ academic_year: e.target.value })} /></Field2>
+              <Field2 label={t("des.examDate")}><Input dir="auto" className="h-9" value={h.exam_date} onChange={(e) => setHeader({ exam_date: e.target.value })} /></Field2>
             </div>
             <Num label={t("des.height")} value={h.height} min={14} max={80} step={1} onChange={(v) => setHeader({ height: v })} />
             <div className="flex flex-col gap-1.5 text-[13px]">
@@ -81,7 +81,7 @@ export function PageSettings({ design, onChange }: { design: Design; onChange: (
             <Switch label={t("des.showLogo")} checked={h.show_logo} onChange={(v) => setHeader({ show_logo: v })} />
             {h.show_logo && (
               <Row label={t("des.logoSide")}>
-                <Select className="h-8" value={h.logo_side} onChange={(e) => setHeader({ logo_side: e.target.value as Design["header"]["logo_side"] })}>
+                <Select className="h-9" value={h.logo_side} onChange={(e) => setHeader({ logo_side: e.target.value as Design["header"]["logo_side"] })}>
                   <option value="start">{t("des.side.start")}</option>
                   <option value="end">{t("des.side.end")}</option>
                   <option value="both">{t("des.side.both")}</option>
@@ -101,7 +101,7 @@ export function PageSettings({ design, onChange }: { design: Design; onChange: (
         <Switch label={t("des.enabled")} checked={design.footer.enabled} onChange={(v) => setFooter({ enabled: v })} />
         {design.footer.enabled && (
           <>
-            <Field2 label={t("des.footerText")}><Input dir="auto" className="h-8" value={design.footer.text} onChange={(e) => setFooter({ text: e.target.value })} /></Field2>
+            <Field2 label={t("des.footerText")}><Input dir="auto" className="h-9" value={design.footer.text} onChange={(e) => setFooter({ text: e.target.value })} /></Field2>
             <Switch label={t("des.showContact")} checked={design.footer.show_contact} onChange={(v) => setFooter({ show_contact: v })} />
             <Switch label={t("des.showLayoutId")} checked={design.footer.show_layout_id} onChange={(v) => setFooter({ show_layout_id: v })} />
           </>
@@ -156,7 +156,7 @@ const INFO_LABELS: Record<InfoKey, string> = {
   subject: "المادة / Subject", signature: "التوقيع / Signature", custom: "مخصص / Custom",
 };
 
-export function Inspector({ block, onChange, onDelete }: { block?: Block; onChange: (patch: Partial<Block>) => void; onDelete: () => void }) {
+export function Inspector({ block, page, onChange, onDelete }: { block?: Block; page?: { W: number; margin: number; width?: number }; onChange: (patch: Partial<Block>) => void; onDelete: () => void }) {
   const { t } = useI18n();
   if (!block) return <p className="px-4 py-4 text-[13px] leading-relaxed text-muted">{t("des.selectHint")}</p>;
   const set = <K extends Block>(p: Partial<K>) => onChange(p as Partial<Block>);
@@ -164,21 +164,42 @@ export function Inspector({ block, onChange, onDelete }: { block?: Block; onChan
   return (
     <div className="flex flex-col gap-3 px-4 pb-4">
       <div className="flex items-center gap-2 pt-1 text-[14px] font-semibold"><Icon className="size-4 text-accent" />{blockTitle(block, t)}</div>
-      <div className="grid grid-cols-2 gap-2">
-        <Field2 label={t("des.x")}><NumberInput value={block.x} step={0.5} onChange={(v) => onChange({ x: v })} /></Field2>
-        <Field2 label={t("des.y")}><NumberInput value={block.y} step={0.5} onChange={(v) => onChange({ y: v })} /></Field2>
-        {"w" in block && <Field2 label={t("des.w")}><NumberInput value={block.w} step={0.5} min={10} onChange={(v) => set({ w: v })} /></Field2>}
-        {"h" in block && <Field2 label={t("des.h")}><NumberInput value={block.h} step={0.5} min={5} onChange={(v) => set({ h: v })} /></Field2>}
-      </div>
+      {page && (
+        <div className="flex flex-col gap-1.5 text-[13px]">
+          <span className="text-fg/85">{t("sd.placeOnPage")}</span>
+          <div className="grid grid-cols-3 gap-1.5">
+            {(["right", "center", "left"] as const).map((side) => {
+              const w = "w" in block ? block.w : block.type === "qr" ? block.size : page.width ?? 0;
+              const x = side === "left" ? page.margin : side === "right" ? page.W - page.margin - w : (page.W - w) / 2;
+              return (
+                <button key={side} type="button" onClick={() => onChange({ x: +x.toFixed(2) })}
+                  className="rounded-xl border border-border px-2 py-1.5 text-[12.5px] hover:border-accent hover:bg-accent-soft">
+                  {t(`sd.${side}` as TKey)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      <details className="group rounded-xl border border-border px-3 py-2 text-[13px]">
+        <summary className="cursor-pointer select-none text-muted">{t("sd.advanced")}</summary>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <Field2 label={t("des.x")}><NumberInput value={block.x} step={0.5} onChange={(v) => onChange({ x: v })} /></Field2>
+          <Field2 label={t("des.y")}><NumberInput value={block.y} step={0.5} onChange={(v) => onChange({ y: v })} /></Field2>
+          {"w" in block && <Field2 label={t("des.w")}><NumberInput value={block.w} step={0.5} min={10} onChange={(v) => set({ w: v })} /></Field2>}
+          {"h" in block && <Field2 label={t("des.h")}><NumberInput value={block.h} step={0.5} min={5} onChange={(v) => set({ h: v })} /></Field2>}
+        </div>
+        {block.type === "answers" && <div className="mt-3 flex flex-col gap-3"><AnswersAdvanced block={block} set={set} /></div>}
+      </details>
 
       {block.type === "info_field" && (
         <>
           <Field2 label={t("des.field")}>
-            <Select className="h-8" value={block.key} onChange={(e) => set<InfoFieldBlock>({ key: e.target.value as InfoKey })}>
+            <Select className="h-9" value={block.key} onChange={(e) => set<InfoFieldBlock>({ key: e.target.value as InfoKey })}>
               {INFO_KEYS.map((k) => <option key={k} value={k}>{INFO_LABELS[k]}</option>)}
             </Select>
           </Field2>
-          <Field2 label={t("des.label")}><Input dir="auto" className="h-8" placeholder={t("des.labelPlaceholder")} value={block.label} onChange={(e) => set<InfoFieldBlock>({ label: e.target.value })} /></Field2>
+          <Field2 label={t("des.label")}><Input dir="auto" className="h-9" placeholder={t("des.labelPlaceholder")} value={block.label} onChange={(e) => set<InfoFieldBlock>({ label: e.target.value })} /></Field2>
         </>
       )}
 
@@ -217,6 +238,20 @@ export function Inspector({ block, onChange, onDelete }: { block?: Block; onChan
   );
 }
 
+function AnswersAdvanced({ block, set }: { block: AnswersBlock; set: <K extends Block>(p: Partial<K>) => void }) {
+  const { t } = useI18n();
+  const s = (p: Partial<AnswersBlock>) => set<AnswersBlock>(p);
+  return (
+    <>
+      <Num label={t("des.bubbleD")} value={block.bubble_d} min={2.6} max={8} onChange={(v) => s({ bubble_d: v })} />
+      <Num label={t("des.bubbleGap")} value={block.bubble_gap} min={0.8} max={8} onChange={(v) => s({ bubble_gap: v })} />
+      <Num label={t("des.rowPitch")} value={block.row_pitch} min={2.5} max={15} onChange={(v) => s({ row_pitch: v })} />
+      <Num label={t("des.columnGap")} value={block.column_gap} min={1} max={30} step={0.5} onChange={(v) => s({ column_gap: v })} />
+      <Num label={t("des.numberW")} value={block.number_w} min={4} max={20} step={0.5} onChange={(v) => s({ number_w: v })} />
+    </>
+  );
+}
+
 function AnswersInspector({ block, set }: { block: AnswersBlock; set: <K extends Block>(p: Partial<K>) => void }) {
   const { t } = useI18n();
   const s = (p: Partial<AnswersBlock>) => set<AnswersBlock>(p);
@@ -225,27 +260,22 @@ function AnswersInspector({ block, set }: { block: AnswersBlock; set: <K extends
       <Num label={t("des.questionStart")} value={block.question_start} min={1} max={999} step={1} onChange={(v) => s({ question_start: Math.round(v) })} />
       <Num label={t("des.questionCount")} value={block.question_count} min={1} max={300} step={1} onChange={(v) => s({ question_count: Math.round(v) })} />
       <Row label={t("des.options")}>
-        <Select className="h-8" value={block.options} onChange={(e) => s({ options: Number(e.target.value) })}>{[2, 3, 4, 5].map((c) => <option key={c} value={c}>{c}</option>)}</Select>
+        <Select className="h-9" value={block.options} onChange={(e) => s({ options: Number(e.target.value) })}>{[2, 3, 4, 5].map((c) => <option key={c} value={c}>{c}</option>)}</Select>
       </Row>
       <Row label={t("des.labelSet")}>
-        <Select className="h-8" value={block.label_set} onChange={(e) => s({ label_set: e.target.value as AnswersBlock["label_set"] })}>
+        <Select className="h-9" value={block.label_set} onChange={(e) => s({ label_set: e.target.value as AnswersBlock["label_set"] })}>
           {(["latin", "arabic", "numeric"] as const).map((k) => <option key={k} value={k}>{t(`des.labelSet.${k}` as TKey)}</option>)}
         </Select>
       </Row>
       <Num label={t("des.columns")} value={block.columns} min={1} max={8} step={1} onChange={(v) => s({ columns: Math.round(v) })} />
-      <Num label={t("des.bubbleD")} value={block.bubble_d} min={2.6} max={8} onChange={(v) => s({ bubble_d: v })} />
-      <Num label={t("des.bubbleGap")} value={block.bubble_gap} min={0.8} max={8} onChange={(v) => s({ bubble_gap: v })} />
-      <Num label={t("des.rowPitch")} value={block.row_pitch} min={2.5} max={15} onChange={(v) => s({ row_pitch: v })} />
-      <Num label={t("des.columnGap")} value={block.column_gap} min={1} max={30} step={0.5} onChange={(v) => s({ column_gap: v })} />
-      <Num label={t("des.numberW")} value={block.number_w} min={4} max={20} step={0.5} onChange={(v) => s({ number_w: v })} />
       <Row label={t("des.labelStyle")}>
-        <Select className="h-8" value={block.label_style} onChange={(e) => s({ label_style: e.target.value as AnswersBlock["label_style"] })}>
+        <Select className="h-9" value={block.label_style} onChange={(e) => s({ label_style: e.target.value as AnswersBlock["label_style"] })}>
           <option value="inside">{t("des.labelStyle.inside")}</option>
           <option value="header">{t("des.labelStyle.header")}</option>
         </Select>
       </Row>
       <Row label={t("des.rowDirection")}>
-        <Select className="h-8" value={block.direction} onChange={(e) => s({ direction: e.target.value as AnswersBlock["direction"] })}>
+        <Select className="h-9" value={block.direction} onChange={(e) => s({ direction: e.target.value as AnswersBlock["direction"] })}>
           <option value="auto">{t("des.dir.auto")}</option>
           <option value="ltr">{t("des.dir.ltr")}</option>
           <option value="rtl">{t("des.dir.rtl")}</option>

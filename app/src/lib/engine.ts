@@ -4,6 +4,7 @@
 //  * In a plain browser during development: POST to the engine's localhost
 //    HTTP bridge (proxied by Vite at /rpc).
 import type {
+  AnswerGridData, GridRow, KeyRead,
   Calibration, Exam, FileOut, ImportSummary, KeyQuestion, OmrParams, PaperDetail, PaperRow, QuestionStat,
   ResultRow, ResultSummary, Student, StudentFacets, StudentResult,
   BackupFile, DashboardStats, Design, ExportResult, Issue, Layout, LogEntry, Profile,
@@ -121,6 +122,10 @@ export const api = {
     review: (paper_id: number, p: { answers?: Record<string, string>; student_number?: string; approve?: boolean }) =>
       call<PaperDetail>("scan.review", { paper_id, ...p }),
     remove: (paper_ids: number[]) => call<{ deleted: number }>("scan.delete", { paper_ids }),
+    grid: (exam_id: number) => call<AnswerGridData>("scan.grid", { exam_id }),
+    setCells: (paper_id: number, p: { answers?: Record<string, string>; student_number?: string }) => call<GridRow>("scan.set_cells", { paper_id, ...p }),
+    approve: (exam_id: number, paper_ids?: number[]) => call<{ approved: number[]; skipped: { id: number; reason: string }[] }>("scan.approve", paper_ids ? { exam_id, paper_ids } : { exam_id }),
+    readKey: (exam_id: number, file: { path: string } | { name: string; data_base64: string }) => call<KeyRead>("scan.read_key", { exam_id, file }),
     debug: (paper_id: number) => call<{ image: string; rotation: number; alignment_error_mm: number; block_offsets_mm: Record<string, number[]> }>("scan.debug_overlay", { paper_id }),
   },
   omr: {

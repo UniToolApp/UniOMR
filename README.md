@@ -16,10 +16,12 @@ print them, scan completed papers, and grade examinations. It supports Arabic
 | Module | What it does |
 |---|---|
 | University profile | Names (two languages), college, department, faculty, exam header, contact, logo (PNG/JPG/SVG) |
-| Sheet designer & templates | Visual designer with drag/resize, presets, undo/redo, live validation, readability self-check, master or numbered PDF export |
+| Sheet designer & templates | Simple tabs (Elements / Look / Advanced): one-click switches for logo, university name, QR, ID bubbles and every student field; sheet language (Arabic / English / both); margins, header alignment, bubble size, text size, frames and thickness, rounded corners; drag & resize with pink alignment guides (same height / width), Ctrl+wheel zoom, undo/redo, live validation, readability self-check, master or numbered PDF export |
 | Students | Excel/CSV import with Arabic/English header detection, preview, duplicate handling; add/edit/delete |
 | Examinations | Created from a template (layout locked), answer key editor (multi-accept, per-question marks, paste), negative marking, unanswered and multiple-mark policies, grading scale, pass mark, enrolment, duplication, exam-specific sheet printing |
 | Scan & grade | Import PDF/TIFF/PNG/JPG (multi-page), batch processing with progress and retry, student-ID matching, duplicate image/sheet/student detection, missing-marker detection |
+| Model answer sheet | Step 1 of Scan & Grade: scan the sheet filled with the correct answers (ورقة الحل النموذجي); its answers are shown for confirmation and become the answer key for all papers |
+| Answer grid | Remark-style table: one row per student, one cell per question, coloured by problem (two or more answers, unclear mark, student-ID problem, blank, corrected); click a cell or type A–E to correct; approve ready papers in one click |
 | Manual review | Aligned scan with detected answers highlighted, click-to-correct, student reassignment, approve & next, recognition debug overlay, use a paper as the answer key |
 | Results | Scores, grades, ranking, mean/median/std/high/low/pass rate, histogram, question difficulty & discrimination, option distribution, most difficult / most-missed questions, search and department filter |
 | Reports | Excel workbook; PDF result list, individual result sheets, question analysis, statistics (Arabic or English) |
@@ -39,7 +41,7 @@ engine/            Python engine (all logic; no UI)
   uniomr/services/ students, exams, scanning, grading, reports (JSON-RPC methods)
   uniomr/rpc/      stdio server (Tauri) + localhost HTTP bridge (dev only)
   uniomr/db/       SQLite schema and migrations
-  tests/           175 tests incl. synthetic scan round trips and a full workflow
+  tests/           181 tests incl. synthetic scan round trips and a full workflow
 app/               React + TypeScript + Tailwind UI
   src-tauri/       Tauri 2 shell (spawns the engine sidecar)
 docs/              research, architecture, roadmap & risks, validation

@@ -32,7 +32,10 @@ export interface Design {
     show_university: boolean; show_university_alt: boolean; show_college: boolean;
     show_department: boolean; show_faculty: boolean; show_exam_header: boolean;
     exam_title: string; academic_year: string; exam_date: string; direction: "rtl" | "ltr";
+    text_align: "center" | "start" | "end";
   };
+  style: { frames: boolean; frame_width: "thin" | "normal" | "thick"; rounded: boolean; font_size: "small" | "normal" | "large"; bubble_size: "auto" | "small" | "medium" | "large" };
+  preset: "top" | "bottom" | "left" | "right";
   footer: { enabled: boolean; text: string; show_contact: boolean; show_layout_id: boolean };
   fiducials: { size: number; inset: number };
   blocks: Block[];
@@ -156,3 +159,14 @@ export interface Calibration {
   histogram: { bins: number[]; marked: number[]; empty: number[] };
 }
 export interface FileOut { path: string; file_name: string; bytes: number; data_base64?: string }
+
+export type CellKind = "ok" | "blank" | "multiple" | "unclear" | "edited" | "none";
+export interface GridCell { v: string | null; k: CellKind; c?: string }
+export interface GridRow {
+  id: number; status: PaperRow["status"]; flags: string[]; file_name: string; page_index: number;
+  student_number_read: string | null; student_id: number | null; full_name: string | null; student_number: string | null;
+  score: number | null; percentage: number | null; grade: string | null; error_message: string | null; sheet_serial: number | null;
+  id_problem: string | null; cells: GridCell[];
+}
+export interface AnswerGridData { exam_id: number; questions: { q: number; options: number; key: string }[]; rows: GridRow[] }
+export interface KeyRead { answers: { question: number; answer: string | null; flag: string; options: number; candidate?: string }[]; unresolved: number; blank: number; multiple: number; file_name: string }
