@@ -94,14 +94,11 @@ def load_gray(source: Any, page_index: int = 0, dpi: int = 200) -> np.ndarray:
         return img.astype(np.uint8)
     data = Path(source).read_bytes() if isinstance(source, (str, Path)) else bytes(source)
     if data[:5] == b"%PDF-":
-        import pypdfium2 as pdfium
+        from ..pdf.raster import page_count, render_gray
 
-        doc = pdfium.PdfDocument(data)
-        try:
-            pil = doc[page_index].render(scale=dpi / 72.0, grayscale=True).to_pil()
-        finally:
-            doc.close()
-        return np.array(pil.convert("L"))
+        if page_index >= page_count(data):
+            raise SheetReadError("bad_image", f"Page {page_index + 1} not found in PDF")
+        return render_gray(data, page_index, dpi)
     # cv2.imdecode handles PNG/JPEG/TIFF/BMP; multi-page TIFF via imdecodemulti.
     buf = np.frombuffer(data, np.uint8)
     if page_index:

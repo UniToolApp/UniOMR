@@ -26,14 +26,9 @@ class MarkSpec:
 
 
 def rasterise(pdf: bytes, dpi: int, page: int = 0) -> np.ndarray:
-    import pypdfium2 as pdfium
+    from ..pdf.raster import render_gray
 
-    doc = pdfium.PdfDocument(pdf)
-    try:
-        pil = doc[page].render(scale=dpi / 72.0, grayscale=True).to_pil()
-    finally:
-        doc.close()
-    return np.array(pil.convert("L"))
+    return render_gray(pdf, page, dpi)
 
 
 def _blob(img: np.ndarray, cx: float, cy: float, r: float, level: int, coverage: float, rng: np.random.Generator) -> None:

@@ -28,10 +28,22 @@ from ..services.app import METHODS, ServiceError, Services
 
 
 class Dispatcher:
+    """Routes requests to :class:`Services`.
+
+    Calls are serialised: PDFium and ReportLab keep process-global state and
+    are not thread-safe, and a single local user gains nothing from parallel
+    engine calls.
+    """
+
     def __init__(self, services: Services) -> None:
         self.services = services
+        self._lock = threading.Lock()
 
     def handle(self, request: Any) -> dict:
+        with self._lock:
+            return self._handle(request)
+
+    def _handle(self, request: Any) -> dict:
         rid = request.get("id") if isinstance(request, dict) else None
         try:
             if not isinstance(request, dict) or not isinstance(request.get("method"), str):

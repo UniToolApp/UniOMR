@@ -1,0 +1,124 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans-arabic/400.css";
+@import "@fontsource/ibm-plex-sans-arabic/500.css";
+@import "@fontsource/ibm-plex-sans-arabic/600.css";
+@import "@fontsource/ibm-plex-sans-arabic/700.css";
+
+/* UniOMR visual system: warm "paper" neutrals with a deep ink-teal accent,
+   echoing printed exam sheets. Tokens are CSS variables so light and dark
+   themes swap in one place. */
+:root {
+  --bg: #f5f4f0;
+  --surface: #ffffff;
+  --surface-2: #f0eee9;
+  --border: #e2dfd8;
+  --border-strong: #c9c5bb;
+  --fg: #1d1f21;
+  --muted: #6a6d71;
+  --accent: #0e5e57;
+  --accent-hover: #0b4d47;
+  --accent-strong: #0a4c46;
+  --accent-soft: #e2efec;
+  --accent-fg: #ffffff;
+  --ring: #2a8a80;
+  --danger: #b3261e;
+  --danger-soft: #fbeceb;
+  --warning: #a15c07;
+  --warning-soft: #fdf3e2;
+  --success: #12704a;
+  --success-soft: #e6f4ec;
+  --sidebar: #fbfaf7;
+  --canvas: #e9e7e1;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131517;
+    --surface: #1b1e21;
+    --surface-2: #23272b;
+    --border: #2f3439;
+    --border-strong: #454b51;
+    --fg: #e7e8e9;
+    --muted: #9ba1a7;
+    --accent: #4bb0a3;
+    --accent-hover: #5dc2b5;
+    --accent-strong: #7fd3c7;
+    --accent-soft: #173431;
+    --accent-fg: #0a1f1c;
+    --ring: #4bb0a3;
+    --danger: #f2827a;
+    --danger-soft: #3a1d1b;
+    --warning: #f0b45a;
+    --warning-soft: #3a2a12;
+    --success: #6fcf9c;
+    --success-soft: #16301f;
+    --sidebar: #171a1c;
+    --canvas: #0e1011;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #131517;
+  --surface: #1b1e21;
+  --surface-2: #23272b;
+  --border: #2f3439;
+  --border-strong: #454b51;
+  --fg: #e7e8e9;
+  --muted: #9ba1a7;
+  --accent: #4bb0a3;
+  --accent-hover: #5dc2b5;
+  --accent-strong: #7fd3c7;
+  --accent-soft: #173431;
+  --accent-fg: #0a1f1c;
+  --ring: #4bb0a3;
+  --danger: #f2827a;
+  --danger-soft: #3a1d1b;
+  --warning: #f0b45a;
+  --warning-soft: #3a2a12;
+  --success: #6fcf9c;
+  --success-soft: #16301f;
+  --sidebar: #171a1c;
+  --canvas: #0e1011;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-fg: var(--accent-fg);
+  --color-ring: var(--ring);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-sidebar: var(--sidebar);
+  --color-canvas: var(--canvas);
+  --font-sans: "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+
+html, body, #root { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum" 0;
+}
+.tabular { font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.01em; }
+::selection { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+*:focus-visible { outline-color: var(--ring); }

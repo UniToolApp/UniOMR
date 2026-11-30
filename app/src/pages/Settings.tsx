@@ -1,0 +1,125 @@
+import { DatabaseBackup, FolderOpen, History, RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Badge, Card, CardHeader, Field, PageHeader, Segmented, Spinner } from "@/components/ui/misc";
+import { useToast } from "@/components/ui/toast";
+import { api, isTauri, pickOpenPath, pickSavePath } from "@/lib/engine";
+import { useI18n } from "@/lib/i18n";
+import { useTheme, type ThemeMode } from "@/lib/theme";
+import { useAsync } from "@/lib/useAsync";
+import { formatBytes, formatDate } from "@/lib/utils";
+
+export function SettingsPage() {
+  const { t, lang, setLang } = useI18n();
+  const { mode, setMode } = useTheme();
+  const toast = useToast();
+  const info = useAsync(() => api.systemInfo(), []);
+  const backups = useAsync(() => api.backup.list(), []);
+  const logs = useAsync(() => api.logs(30), []);
+  const [busy, setBusy] = useState(false);
+
+  async function run(fn: () => Promise<unknown>, ok: string) {
+    setBusy(true);
+    try {
+      await fn();
+      toast("success", ok);
+      await Promise.all([backups.reload(), logs.reload()]);
+    } catch (e) {
+      toast("error", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader title={t("set.title")} subtitle={t("set.subtitle")} />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader title={t("set.appearance")} />
+          <div className="grid gap-5 p-5">
+            <Field label={t("set.language")}>
+              <Segmented value={lang} onChange={setLang} options={[{ value: "ar", label: "العربية" }, { value: "en", label: "English" }]} />
+            </Field>
+            <Field label={t("set.theme")}>
+              <Segmented<ThemeMode> value={mode} onChange={setMode} options={[
+                { value: "light", label: t("set.theme.light") },
+                { value: "dark", label: t("set.theme.dark") },
+                { value: "system", label: t("set.theme.system") },
+              ]} />
+            </Field>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title={t("set.data")} />
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 p-5 text-[13px]">
+            {info.data ? (
+              <>
+                <dt className="text-muted">{t("set.dataDir")}</dt><dd className="mono break-all text-[12px]">{info.data.data_dir}</dd>
+                <dt className="text-muted">{t("set.database")}</dt><dd className="mono break-all text-[12px]">{info.data.database}</dd>
+                <dt className="text-muted">{t("set.engine")}</dt><dd className="tabular">{info.data.engine_version}</dd>
+                <dt className="text-muted">{t("set.schema")}</dt><dd className="tabular">{info.data.schema_version}</dd>
+              </>
+            ) : info.error ? <dd className="col-span-2 text-danger">{info.error.message}</dd> : <Spinner />}
+          </dl>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title={t("set.backup")}
+            actions={
+              <>
+                {isTauri() && (
+                  <Button size="sm" disabled={busy} onClick={async () => {
+                    const p = await pickSavePath(`uniomr-backup-${new Date().toISOString().slice(0, 10)}.sqlite3`, "sqlite3", "SQLite");
+                    if (p) await run(() => api.backup.create(p), t("set.backupDone"));
+                  }}><FolderOpen />{t("set.backupTo")}</Button>
+                )}
+                <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => api.backup.create(), t("set.backupDone"))}><DatabaseBackup />{t("set.backupNow")}</Button>
+              </>
+            }
+          />
+          {backups.data?.length ? (
+            <ul className="divide-y divide-border">
+              {backups.data.map((b) => (
+                <li key={b.path} className="flex items-center justify-between gap-3 px-5 py-2.5 text-[13px]">
+                  <div className="min-w-0">
+                    <div className="mono truncate text-[12px]">{b.name}</div>
+                    <div className="text-[11.5px] text-muted">{formatDate(b.created, lang)} · {formatBytes(b.bytes)}</div>
+                  </div>
+                  <Button size="sm" variant="danger" disabled={busy} onClick={() => { if (confirm(t("set.restoreConfirm"))) void run(() => api.backup.restore(b.path), t("set.restored")); }}>
+                    <RotateCcw />{t("set.restore")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="px-5 py-6 text-[13px] text-muted">{t("set.noBackups")}</p>}
+          {isTauri() && (
+            <div className="border-t border-border px-5 py-3">
+              <Button size="sm" variant="ghost" disabled={busy} onClick={async () => {
+                const p = await pickOpenPath(["sqlite3", "db"], "SQLite");
+                if (p && confirm(t("set.restoreConfirm"))) await run(() => api.backup.restore(p), t("set.restored"));
+              }}><FolderOpen />{t("set.restoreFile")}</Button>
+            </div>
+          )}
+        </Card>
+
+        <Card>
+          <CardHeader title={t("set.log")} actions={<History className="size-4 text-muted" />} />
+          {logs.data?.length ? (
+            <ul className="max-h-80 divide-y divide-border overflow-y-auto">
+              {logs.data.map((l) => (
+                <li key={l.id} className="flex items-start gap-3 px-5 py-2 text-[12.5px]">
+                  <Badge tone={l.level === "error" ? "danger" : l.level === "warning" ? "warning" : "neutral"}>{l.source}</Badge>
+                  <span className="flex-1">{l.message}</span>
+                  <span className="shrink-0 text-[11px] text-muted">{formatDate(l.ts, lang)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="px-5 py-6 text-[13px] text-muted">{t("set.noLog")}</p>}
+        </Card>
+      </div>
+    </>
+  );
+}

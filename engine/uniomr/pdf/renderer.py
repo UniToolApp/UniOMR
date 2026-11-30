@@ -414,17 +414,12 @@ def render_pdf(
 
 def render_preview_png(design: dict, profile: dict | None, logo_path: Path | None, dpi: int = 110) -> tuple[bytes, dict, list[dict[str, Any]]]:
     """Render one page to PNG for the live designer preview (errors allowed)."""
-    import pypdfium2 as pdfium
+    from .raster import render_page
 
     design = normalize_design(design)
     _, issues = compile_layout(design)
     pdf, layout = render_pdf(design, profile, logo_path, allow_errors=True)
-    doc = pdfium.PdfDocument(pdf)
-    try:
-        page = doc[0]
-        img = page.render(scale=dpi / 72.0, grayscale=False).to_pil()
-    finally:
-        doc.close()
+    img = render_page(pdf, 0, dpi)
     out = io.BytesIO()
     img.save(out, format="PNG", optimize=False)
     return out.getvalue(), layout, issues
