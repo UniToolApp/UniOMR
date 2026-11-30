@@ -63,8 +63,8 @@ export function ExportDialog({ templateId, templateName, open, onClose, onExport
         <div className="space-y-3 text-[13.5px]">
           <div className="flex items-center gap-2 font-semibold text-success"><CheckCircle2 className="size-5" />{t("exp.done")}</div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
-            <dt className="text-muted">{t("exp.file")}</dt><dd className="mono break-all text-[12px]">{result.path} <span className="text-muted">({formatBytes(result.bytes)})</span></dd>
-            <dt className="text-muted">{t("exp.layoutFile")}</dt><dd className="mono break-all text-[12px]">{result.layout_path}</dd>
+            <dt className="text-muted">{t("exp.file")}</dt><dd dir="ltr" className="break-all text-start text-[12px]">{result.path} <span className="text-muted">({formatBytes(result.bytes)})</span></dd>
+            <dt className="text-muted">{t("exp.layoutFile")}</dt><dd dir="ltr" className="break-all text-start text-[12px]">{result.layout_path}</dd>
             <dt className="text-muted">{t("tpl.layout")}</dt><dd className="mono">{result.layout_id}</dd>
             <dt className="text-muted">{t("exp.serials")}</dt><dd className="tabular">{result.serial_start ? `${result.serial_start} – ${result.serial_end}` : "MASTER"}</dd>
           </dl>

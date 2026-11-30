@@ -119,6 +119,6 @@ body {
   font-feature-settings: "tnum" 0;
 }
 .tabular { font-variant-numeric: tabular-nums; }
-.mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.01em; }
+.mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; }
 ::selection { background: color-mix(in srgb, var(--accent) 25%, transparent); }
 *:focus-visible { outline-color: var(--ring); }

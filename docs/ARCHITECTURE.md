@@ -1,0 +1,145 @@
+# UniOMR architecture
+
+## Components
+
+```
+┌──────────────────────── Windows desktop app (Tauri 2) ────────────────────────┐
+│                                                                               │
+│  React + TypeScript UI (app/src)          Rust shell (app/src-tauri)          │
+│  ├─ pages: dashboard, profile,            ├─ owns the window                  │
+│  │  templates, settings                   ├─ spawns ONE engine sidecar        │
+│  ├─ designer: live preview, drag,         │   (uniomr-engine.exe --stdio)     │
+│  │  inspector, undo/redo, autosave        └─ `engine_call` command: JSON line │
+│  └─ lib/engine.ts ── invoke("engine_call") ──► stdin / ◄── stdout             │
+│                                                                               │
+└───────────────────────────────────────────────┬───────────────────────────────┘
+                                                │ newline-delimited JSON-RPC
+┌───────────────────────────── Python engine (engine/uniomr) ───────────────────┐
+│  rpc/server.py      Dispatcher (serialised), stdio + dev-only localhost HTTP  │
+│  services/app.py    Application services (validation, export, backup)         │
+│  design/            model → compiler (layout + validation) → arrange presets  │
+│  pdf/               ReportLab renderer, Arabic shaping, PDFium raster (locked)│
+│  omr/reader.py      Classical CV recognition (no ML)                          │
+│  testing/synth.py   Synthetic scan generator with ground truth                │
+│  db/                SQLite schema + forward-only migrations                   │
+└───────────────────────────────────────────────────────────────────────────────┘
+          │
+          ▼  %APPDATA%\edu.uniomr.desktop\  (uniomr.sqlite3, assets/, exports/, backups/, scans/)
+```
+
+* **Offline by construction.** The engine contains no network code. The Tauri
+  UI talks to it only through process stdio. The development HTTP bridge
+  (`--http`) binds to 127.0.0.1, rejects non-localhost origins, and isn't used
+  in the packaged app. The CSP allows only `self`, `data:`/`blob:` images and
+  the Tauri IPC origin.
+* **The engine is independent of the frontend.** Every capability is a
+  JSON-RPC method (`services/app.py::METHODS`), so the engine can be scripted,
+  tested headless (`tests/test_services.py`), or driven by another UI.
+* **Concurrency.** PDFium and ReportLab keep process-global state, so the
+  dispatcher serialises calls and every PDFium use goes through
+  `pdf/raster.py`'s lock.
+
+## The layout contract (most important design decision)
+
+```
+design (editable JSON)  ──compile_layout()──►  layout (immutable JSON, layout_id = hash)
+        │                                         │                 │
+        │                                         ▼                 ▼
+        └──────────── render_pdf() ──────► printed sheet      read_sheet()
+                                         (draws FROM layout)  (samples FROM layout)
+```
+
+* A **design** holds page settings, header and footer options, and positioned
+  blocks (`info_field`, `answers`, `id_grid`, `qr`, `text`). All units are mm,
+  origin top-left.
+* The **compiler** expands blocks into exact geometry. It lists every answer
+  bubble `(question, option index, label, cx, cy, r)`, every ID digit bubble,
+  the four registration markers, the QR rectangle and the text-field boxes.
+  It also validates the design (margins, overlaps, marker keep-out, minimum
+  bubble size 2.6 mm, minimum gaps 0.8 mm, duplicate question numbers, and
+  so on).
+* `layout_id` is the first 12 hex digits of SHA-256 over the canonical
+  geometry JSON. Header wording doesn't change it; moving any bubble does.
+* **Printing locks the layout.** `sheets.export` stores the layout, design
+  and branding snapshot in `sheet_layouts`, and writes `<file>.layout.json`
+  next to the PDF. Editing the template afterwards produces a *new* layout_id,
+  so sheets already printed stay readable.
+* **Every sheet identifies itself.** The QR payload is
+  `UOMR|1|<layout_id>|<serial>`, where serial 0 marks a master copy for
+  photocopying and 1…n marks numbered sheets. Serials continue across print
+  runs of the same layout, which enables duplicate-paper detection.
+* Answers are reported with **canonical letters A–E** (by option index),
+  whatever the printed label set (Latin, Arabic أ ب ج د هـ, or numeric). Answer
+  keys use the same canonical letters.
+
+### Registration markers
+
+Each corner has a 7 mm square, 6 mm from the paper edge, inside the page
+margin, so no content can overlap it. Three corners are solid. The top-left
+one is a *bullseye*: a black square with a white ring and a black centre. Its
+lower ink coverage (~0.73 versus 1.0) identifies it, which resolves 0°, 90°,
+180° and 270° orientation with no extra mark.
+
+## Recognition pipeline (`omr/reader.py`)
+
+1. Load: PNG, JPEG, TIFF (including multi-page) or a PDF page rasterised with
+   PDFium at 200 dpi.
+2. Flatten illumination: divide by a grey-level closing background estimate.
+   This is the adaptive part of the thresholding, then Otsu.
+3. Find markers: square, solid, convex blobs of the expected size near each
+   image corner. Missing or inconsistent markers raise `SheetReadError`
+   (`markers_missing`, `markers_inconsistent`, `orientation_unknown`); the
+   engine never falls back to guessing.
+4. Apply a perspective transform onto the layout's coordinate system
+   (8 px/mm).
+5. **Local refinement:** for each answer block and ID grid, search ±1.5 mm for
+   the offset that best matches the printed bubble outlines. This measures
+   true local registration error (printer scaling, paper stretch) and
+   compensates for it. The largest offset is reported as `alignment_error_mm`.
+6. For each bubble, compute the fraction of dark pixels inside `0.7·r`, which
+   excludes the printed outline. Option letters are printed in light grey so
+   they stay under the darkness threshold.
+7. Classify each row with configurable `filled_threshold`, `empty_threshold`
+   and `dominance_margin` into `ok`, `blank`, `multiple` or `ambiguous`, and
+   compute a confidence. Ambiguous rows and low-confidence answers are flagged
+   `needs_review`. An erased bubble next to a clear mark is accepted only when
+   the clear mark dominates by the configured margin.
+8. Decode the QR code from its known rectangle and cross-check `layout_id`.
+
+## Data model (`engine/uniomr/db/001_initial.sql`)
+
+| Table | Purpose |
+|---|---|
+| `university_profile` | Single row: names (two languages), college, department, faculty, exam header, contact, logo file |
+| `templates` | Editable designs (soft-archived, never hard-deleted) |
+| `sheet_layouts` | Immutable compiled layouts keyed by `layout_id`, with design and branding snapshots |
+| `print_runs` | Copies and serial ranges per export |
+| `students` | `student_number` (unique, matches bubbled ID), name, department, stage, section |
+| `exams` | Template/layout, question count, marks, negative marking, unanswered and multi-mark policies, grading scale |
+| `exam_students` | Enrolment |
+| `answer_keys` | Per question: accepted canonical letters (e.g. `B` or `AC`), optional per-question marks |
+| `scan_batches` | Batch imports |
+| `scanned_papers` | Source file and page, image SHA-256 (duplicate image), sheet serial (duplicate paper), read ID, status, alignment error, diagnostics |
+| `recognized_answers` | Detected letters, per-option fill ratios, confidence, flag, operator-corrected final answer |
+| `results` | Correct, incorrect and unanswered counts, score, percentage, grade |
+| `settings`, `event_log` | Key/value settings and the error/activity log |
+
+SQLite runs in WAL mode with foreign keys on. Migrations are forward-only and
+tracked by `PRAGMA user_version`. Backups use SQLite's online backup API. A
+restore first checks the file's integrity and schema, then keeps a safety copy
+of the current database.
+
+## Frontend structure (`app/src`)
+
+* `lib/engine.ts`: transport (Tauri `invoke` or the dev `fetch('/rpc')`) and a
+  typed API.
+* `lib/i18n.tsx`: Arabic and English dictionaries, with `dir` switching on
+  `<html>`. Layout uses logical CSS properties (`ms-`, `ps-`, `start-`), so RTL
+  needs no mirrored styles. The sheet canvas is always LTR because paper is
+  physical.
+* `designer/`: the canvas background is the engine's **real PDF render**
+  (PNG), so the preview is exactly what prints. A DOM overlay provides
+  selection, drag (0.5 mm snap), resize, and keyboard nudging. Undo/redo comes
+  from `lib/history.ts`, and autosave is debounced at 900 ms.
+* `components/ui/`: shadcn-style primitives (Button with cva variants, Input,
+  Select, Switch, Segmented, Dialog on native `<dialog>`, Toast).

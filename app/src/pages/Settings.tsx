@@ -56,8 +56,8 @@ export function SettingsPage() {
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 p-5 text-[13px]">
             {info.data ? (
               <>
-                <dt className="text-muted">{t("set.dataDir")}</dt><dd className="mono break-all text-[12px]">{info.data.data_dir}</dd>
-                <dt className="text-muted">{t("set.database")}</dt><dd className="mono break-all text-[12px]">{info.data.database}</dd>
+                <dt className="text-muted">{t("set.dataDir")}</dt><dd dir="ltr" className="break-all text-start text-[12px]">{info.data.data_dir}</dd>
+                <dt className="text-muted">{t("set.database")}</dt><dd dir="ltr" className="break-all text-start text-[12px]">{info.data.database}</dd>
                 <dt className="text-muted">{t("set.engine")}</dt><dd className="tabular">{info.data.engine_version}</dd>
                 <dt className="text-muted">{t("set.schema")}</dt><dd className="tabular">{info.data.schema_version}</dd>
               </>
@@ -85,7 +85,7 @@ export function SettingsPage() {
               {backups.data.map((b) => (
                 <li key={b.path} className="flex items-center justify-between gap-3 px-5 py-2.5 text-[13px]">
                   <div className="min-w-0">
-                    <div className="mono truncate text-[12px]">{b.name}</div>
+                    <div dir="ltr" className="truncate text-start text-[12px]">{b.name}</div>
                     <div className="text-[11.5px] text-muted">{formatDate(b.created, lang)} · {formatBytes(b.bytes)}</div>
                   </div>
                   <Button size="sm" variant="danger" disabled={busy} onClick={() => { if (confirm(t("set.restoreConfirm"))) void run(() => api.backup.restore(b.path), t("set.restored")); }}>

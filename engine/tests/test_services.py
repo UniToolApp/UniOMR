@@ -117,3 +117,23 @@ def test_stdio_protocol(tmp_path):
     assert lines[0] == {"event": "ready"}
     assert lines[1]["id"] == 7 and lines[1]["result"]["offline"] is True
     assert lines[2]["error"]["code"] == "parse_error"
+
+
+def test_concurrent_calls_are_serialised(svc):
+    """PDFium is not thread-safe; the dev HTTP bridge serves requests on
+    threads, so the dispatcher must serialise them (regression: SIGTRAP)."""
+    import threading
+
+    disp = Dispatcher(svc)
+    design = svc.designer_default_design(question_count=20)
+    results = []
+
+    def work():
+        results.append(disp.handle({"id": 1, "method": "designer.preview", "params": {"design": design, "dpi": 60}}))
+
+    threads = [threading.Thread(target=work) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(results) == 8 and all("result" in r for r in results)
