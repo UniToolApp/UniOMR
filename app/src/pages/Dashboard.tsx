@@ -74,12 +74,18 @@ export function DashboardPage() {
           <div className="grid gap-2 p-4 sm:grid-cols-2">
             <Button variant="primary" className="h-11 justify-start" onClick={() => navigate("/templates?new")}><PenTool />{t("dash.newTemplate")}</Button>
             <Button className="h-11 justify-start" onClick={() => navigate("/profile")}><Building2 />{t("dash.editProfile")}</Button>
-            <Button className="h-11 justify-start" disabled title={t("dash.availablePhase", { n: 4 })}><ClipboardList />{t("dash.newExam")}</Button>
-            <Button className="h-11 justify-start" disabled title={t("dash.availablePhase", { n: 6 })}><ScanLine />{t("dash.scanPapers")}</Button>
+            <Button className="h-11 justify-start" onClick={() => navigate("/exams")}><ClipboardList />{t("dash.newExam")}</Button>
+            <Button className="h-11 justify-start" onClick={() => navigate("/scan")}><ScanLine />{t("dash.scanPapers")}</Button>
           </div>
           <div className="border-t border-border px-5 py-3">
             <div className="mb-1.5 text-[13px] font-medium">{t("dash.recentExams")}</div>
-            <p className="text-[12.5px] text-muted">{data.recent_exams.length ? null : t("dash.noExams")}</p>
+            {data.recent_exams.length ? (
+              <ul className="divide-y divide-border">
+                {data.recent_exams.map((e) => (
+                  <li key={e.id}><a href={`#/exams/${e.id}`} className="flex justify-between gap-3 py-1.5 text-[13px] hover:text-accent-strong"><span dir="auto">{e.name}</span><span className="text-xs text-muted">{e.exam_date ?? formatDate(e.created_at, lang)}</span></a></li>
+                ))}
+              </ul>
+            ) : <p className="text-[12.5px] text-muted">{t("dash.noExams")}</p>}
           </div>
         </Card>
       </div>

@@ -4,6 +4,8 @@
 //  * In a plain browser during development: POST to the engine's localhost
 //    HTTP bridge (proxied by Vite at /rpc).
 import type {
+  Calibration, Exam, FileOut, ImportSummary, KeyQuestion, OmrParams, PaperDetail, PaperRow, QuestionStat,
+  ResultRow, ResultSummary, Student, StudentFacets, StudentResult,
   BackupFile, DashboardStats, Design, ExportResult, Issue, Layout, LogEntry, Profile,
   SelfTestResult, SystemInfo, Template, TemplateSummary,
 } from "./types";
@@ -80,7 +82,91 @@ export const api = {
     restore: (path: string) => call<{ restored: boolean }>("backup.restore", { path }),
   },
   logs: (limit = 50) => call<LogEntry[]>("logs.recent", { limit }),
+  students: {
+    list: (p: { search?: string; department?: string; exam_id?: number } = {}) => call<Student[]>("students.list", p),
+    facets: () => call<StudentFacets>("students.facets"),
+    save: (student: Partial<Student>) => call<Student>("students.save", { student }),
+    remove: (ids: number[]) => call<{ deleted: number }>("students.delete", { ids }),
+    import: (p: { filename: string; data_base64: string; mode: "preview" | "commit"; update_existing?: boolean; enrol_exam_id?: number }) =>
+      call<ImportSummary>("students.import", p),
+  },
+  exams: {
+    list: () => call<Exam[]>("exams.list"),
+    get: (id: number) => call<Exam>("exams.get", { id }),
+    create: (p: Record<string, unknown>) => call<Exam>("exams.create", p),
+    update: (id: number, p: Record<string, unknown>) => call<Exam>("exams.update", { id, ...p }),
+    remove: (id: number) => call<{ deleted: boolean }>("exams.delete", { id }),
+    duplicate: (id: number) => call<Exam>("exams.duplicate", { id }),
+    getKey: (id: number) => call<{ exam_id: number; questions: KeyQuestion[] }>("exams.get_key", { id }),
+    setKey: (id: number, answers: Record<string, string | { correct: string; marks: number | null }>) =>
+      call<{ exam_id: number; questions: KeyQuestion[] }>("exams.set_key", { id, answers }),
+    keyFromPaper: (id: number, paper_id: number) => call<{ questions: KeyQuestion[] }>("exams.key_from_paper", { id, paper_id }),
+    enrol: (id: number, p: Record<string, unknown>) => call<Exam & { added: number }>("exams.enrol", { id, ...p }),
+    unenrol: (id: number, student_ids: number[]) => call<Exam>("exams.unenrol", { id, student_ids }),
+    exportSheets: (p: { id: number; copies: number; numbered: boolean; out_path?: string; return_data?: boolean }) =>
+      call<ExportResult>("exams.export_sheets", p),
+  },
+  scan: {
+    import: (exam_id: number, files: ({ path: string } | { name: string; data_base64: string })[]) =>
+      call<{ added: number[]; duplicates: { file: string; page: number; paper_id: number }[]; errors: { file: string; error: string }[] }>("scan.import", { exam_id, files }),
+    process: (paper_id: number) => call<PaperDetail>("scan.process", { paper_id }),
+    list: (exam_id: number, status = "") => call<PaperRow[]>("scan.list", { exam_id, status }),
+    paper: (paper_id: number, include_image = true) => call<PaperDetail>("scan.paper", { paper_id, include_image }),
+    review: (paper_id: number, p: { answers?: Record<string, string>; student_number?: string; approve?: boolean }) =>
+      call<PaperDetail>("scan.review", { paper_id, ...p }),
+    remove: (paper_ids: number[]) => call<{ deleted: number }>("scan.delete", { paper_ids }),
+    debug: (paper_id: number) => call<{ image: string; rotation: number; alignment_error_mm: number; block_offsets_mm: Record<string, number[]> }>("scan.debug_overlay", { paper_id }),
+  },
+  omr: {
+    params: () => call<{ params: OmrParams; defaults: OmrParams }>("omr.params_get"),
+    setParams: (params: Partial<OmrParams>) => call<{ params: OmrParams; defaults: OmrParams }>("omr.params_set", { params }),
+    calibrate: (exam_id: number) => call<Calibration>("omr.calibrate", { exam_id }),
+  },
+  results: {
+    list: (exam_id: number, search = "", department = "") => call<ResultRow[]>("results.list", { exam_id, search, department }),
+    summary: (exam_id: number) => call<ResultSummary>("results.summary", { exam_id }),
+    questions: (exam_id: number) => call<QuestionStat[]>("results.questions", { exam_id }),
+    student: (paper_id: number) => call<StudentResult>("results.student", { paper_id }),
+  },
+  reports: {
+    excel: (p: { exam_id: number; lang: string; out_path?: string; return_data?: boolean }) => call<FileOut>("reports.excel", p),
+    pdf: (p: { exam_id: number; kind: string; lang: string; paper_ids?: number[]; out_path?: string; return_data?: boolean }) =>
+      call<FileOut>("reports.pdf", p),
+  },
 };
+
+/** Read files chosen in the browser as base64 (fallback for non-Tauri). */
+export function fileToBase64(file: File): Promise<string> {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(",")[1] ?? "");
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(file);
+  });
+}
+
+export async function pickOpenPaths(ext: string[], label: string): Promise<string[] | null> {
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ multiple: true, filters: [{ name: label, extensions: ext }] });
+  if (!r) return null;
+  return Array.isArray(r) ? r : [r];
+}
+
+/** Save a generated file: native dialog (Tauri) or browser download. */
+export async function saveGenerated(
+  make: (opts: { out_path?: string; return_data?: boolean }) => Promise<FileOut | ExportResult>,
+  defaultName: string, ext: string, mime: string,
+): Promise<FileOut | ExportResult | null> {
+  if (isTauri()) {
+    const p = await pickSavePath(defaultName, ext, ext.toUpperCase());
+    if (!p) return null;
+    return make({ out_path: p });
+  }
+  const r = await make({ return_data: true });
+  const data = "data_base64" in r ? r.data_base64 : "pdf_base64" in r ? r.pdf_base64 : undefined;
+  if (data) downloadBase64(data, r.file_name, mime);
+  return r;
+}
 
 /** Save bytes to disk: native save dialog in Tauri, download in a browser. */
 export async function pickSavePath(defaultName: string, ext: string, label: string): Promise<string | null | undefined> {
@@ -104,6 +190,9 @@ export function downloadBase64(b64: string, filename: string, mime: string) {
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }

@@ -1,0 +1,354 @@
+import { AlertTriangle, ArrowLeft, Bug, Check, ChevronRight, FileUp, KeyRound, Play, RotateCcw, ScanLine, Square, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ErrorPanel } from "@/components/shell/EngineError";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Input, Select } from "@/components/ui/input";
+import { Badge, Card, EmptyState, PageHeader, Spinner, Switch } from "@/components/ui/misc";
+import { useToast } from "@/components/ui/toast";
+import { api, fileToBase64, isTauri, pickOpenPaths } from "@/lib/engine";
+import { useI18n, type TKey } from "@/lib/i18n";
+import { navigate } from "@/lib/router";
+import type { Exam, PaperDetail, PaperRow } from "@/lib/types";
+import { useAsync } from "@/lib/useAsync";
+import { cn } from "@/lib/utils";
+
+const LETTERS = "ABCDE";
+const STATUS_TONE = { pending: "neutral", processed: "success", needs_review: "warning", failed: "danger", approved: "accent" } as const;
+
+export function ExamPicker({ value, base }: { value?: number; base: string }) {
+  const { t } = useI18n();
+  const { data } = useAsync(() => api.exams.list(), []);
+  useEffect(() => {
+    if (!value && data?.length) navigate(`/${base}/${data[0].id}`);
+  }, [value, data, base]);
+  return (
+    <Select aria-label={t("sc.pickExam")} className="w-72" value={value ?? ""} onChange={(e) => navigate(`/${base}/${e.target.value}`)}>
+      {!data?.length && <option value="">—</option>}
+      {data?.map((e) => <option key={e.id} value={e.id}>{e.name}{e.exam_date ? ` · ${e.exam_date}` : ""}</option>)}
+    </Select>
+  );
+}
+
+export function NoExams() {
+  const { t } = useI18n();
+  return <Card><EmptyState icon={<ScanLine />} title={t("ex.empty")} body={t("ex.emptyHint")} action={<Button variant="primary" onClick={() => navigate("/exams")}>{t("ex.new")}</Button>} /></Card>;
+}
+
+export function ScanPage({ examId, reviewId }: { examId?: number; reviewId?: number }) {
+  const { t } = useI18n();
+  const exams = useAsync(() => api.exams.list(), []);
+  if (exams.error) return <ErrorPanel error={exams.error} onRetry={exams.reload} />;
+  if (exams.data && !exams.data.length) return <><PageHeader title={t("sc.title")} subtitle={t("sc.subtitle")} /><NoExams /></>;
+  if (examId && reviewId) return <Review key={reviewId} examId={examId} paperId={reviewId} />;
+  return (
+    <>
+      <PageHeader title={t("sc.title")} subtitle={t("sc.subtitle")} actions={<ExamPicker value={examId} base="scan" />} />
+      {examId ? <ScanBoard key={examId} examId={examId} /> : <Spinner />}
+    </>
+  );
+}
+
+function ScanBoard({ examId }: { examId: number }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const exam = useAsync(() => api.exams.get(examId), [examId]);
+  const papers = useAsync(() => api.scan.list(examId), [examId]);
+  const [filter, setFilter] = useState<string>("");
+  const [progress, setProgress] = useState<{ i: number; n: number } | null>(null);
+  const stopRef = useRef(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+
+  const rows = papers.data ?? [];
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const r of rows) c[r.status] = (c[r.status] ?? 0) + 1;
+    return c;
+  }, [rows]);
+
+  const process = useCallback(async (ids: number[]) => {
+    stopRef.current = false;
+    for (let i = 0; i < ids.length; i++) {
+      if (stopRef.current) break;
+      setProgress({ i: i + 1, n: ids.length });
+      try {
+        const d = await api.scan.process(ids[i]);
+        papers.setData((old) => old?.map((p) => (p.id === ids[i] ? { ...p, ...d.paper, file_name: p.file_name, score: d.result?.score ?? null, percentage: d.result?.percentage ?? null, grade: d.result?.grade ?? null } : p)));
+      } catch (e) {
+        toast("error", (e as Error).message);
+      }
+    }
+    setProgress(null);
+    await papers.reload();
+    void exam.reload();
+  }, [papers, exam, toast]);
+
+  const importFiles = async (files: ({ path: string } | { name: string; data_base64: string })[]) => {
+    try {
+      const r = await api.scan.import(examId, files);
+      toast("success", `${t("sc.imported", { n: r.added.length })}${r.duplicates.length ? ` · ${t("sc.dupSkipped", { n: r.duplicates.length })}` : ""}`);
+      for (const e of r.errors) toast("error", `${e.file}: ${e.error}`);
+      await papers.reload();
+      if (r.added.length) await process(r.added);
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  };
+  const pick = async () => {
+    if (isTauri()) {
+      const paths = await pickOpenPaths(["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp"], "Scans");
+      if (paths?.length) await importFiles(paths.map((path) => ({ path })));
+    } else fileRef.current?.click();
+  };
+
+  if (papers.error) return <ErrorPanel error={papers.error} onRetry={papers.reload} />;
+  const shown = filter ? rows.filter((r) => r.status === filter) : rows;
+  const pending = rows.filter((r) => r.status === "pending").map((r) => r.id);
+  const failed = rows.filter((r) => r.status === "failed").map((r) => r.id);
+
+  return (
+    <>
+      {exam.data && exam.data.keyed_questions === 0 && (
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning-soft px-4 py-2.5 text-[13px]"><AlertTriangle className="size-4 text-warning" />{t("sc.noKey")}
+          <Button size="sm" className="ms-auto" onClick={() => navigate(`/exams/${examId}`)}>{t("ex.tab.key")}</Button></div>
+      )}
+      <Card>
+        <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+          <input ref={fileRef} type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp" className="hidden" onChange={async (e) => {
+            const fs = [...(e.target.files ?? [])];
+            e.target.value = "";
+            if (fs.length) await importFiles(await Promise.all(fs.map(async (f) => ({ name: f.name, data_base64: await fileToBase64(f) }))));
+          }} />
+          <Button variant="primary" onClick={pick} disabled={!!progress}><FileUp />{t("sc.import")}</Button>
+          <Button onClick={() => process(pending)} disabled={!!progress || !pending.length}><Play />{t("sc.processAll", { n: pending.length })}</Button>
+          <Button onClick={() => process(failed)} disabled={!!progress || !failed.length}><RotateCcw />{t("sc.retryFailed", { n: failed.length })}</Button>
+          {progress && (
+            <div className="flex min-w-64 flex-1 items-center gap-3">
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2"><div className="h-full bg-accent transition-[width]" style={{ width: `${(100 * progress.i) / progress.n}%` }} /></div>
+              <span className="tabular text-[12px] text-muted">{t("sc.processing", progress)}</span>
+              <Button size="sm" variant="ghost" onClick={() => { stopRef.current = true; }}><Square />{t("sc.stop")}</Button>
+            </div>
+          )}
+          <span className="flex-1" />
+          {selected.size > 0 && <Button size="sm" variant="danger" onClick={async () => {
+            if (!confirm(t("sc.deleteConfirm", { n: selected.size }))) return;
+            await api.scan.remove([...selected]);
+            setSelected(new Set());
+            await papers.reload();
+          }}><Trash2 />{selected.size}</Button>}
+        </div>
+        <div className="flex flex-wrap gap-1 border-b border-border px-3 py-2">
+          {(["", "needs_review", "failed", "processed", "approved", "pending"] as const).map((s) => (
+            <button key={s} type="button" onClick={() => setFilter(s)} className={cn("rounded-full px-3 py-1 text-[12.5px]", filter === s ? "bg-accent-soft font-medium text-accent-strong" : "text-muted hover:bg-surface-2")}>
+              {s ? t(`sc.status.${s}` as TKey) : t("sc.filter.all")} <span className="tabular opacity-70">{s ? counts[s] ?? 0 : rows.length}</span>
+            </button>
+          ))}
+        </div>
+        <p className="px-4 pt-2 text-[12px] text-muted">{t("sc.importHint")}</p>
+        {papers.loading && !papers.data ? <div className="flex justify-center py-14"><Spinner /></div> : !shown.length ? (
+          <EmptyState icon={<ScanLine />} title={t("sc.empty")} />
+        ) : (
+          <div className="max-h-[calc(100vh-330px)] overflow-auto">
+            <table className="w-full text-[13px]">
+              <thead className="sticky top-0 bg-surface-2 text-[12px] text-muted">
+                <tr>
+                  <th className="w-8 px-3 py-2"><input type="checkbox" aria-label="all" onChange={(e) => setSelected(e.target.checked ? new Set(shown.map((r) => r.id)) : new Set())} /></th>
+                  {["sc.file", "sc.serial", "sc.student", "sc.score", "sc.flags"].map((k) => <th key={k} className="px-3 py-2 text-start font-medium">{t(k as TKey)}</th>)}
+                  <th />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {shown.map((p) => <PaperLine key={p.id} p={p} examId={examId} checked={selected.has(p.id)} onCheck={(v) => { const n = new Set(selected); if (v) n.add(p.id); else n.delete(p.id); setSelected(n); }} />)}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </>
+  );
+}
+
+function PaperLine({ p, examId, checked, onCheck }: { p: PaperRow; examId: number; checked: boolean; onCheck: (v: boolean) => void }) {
+  const { t } = useI18n();
+  const canReview = p.status !== "pending" && p.status !== "failed";
+  return (
+    <tr className="hover:bg-surface-2/60">
+      <td className="px-3 py-2"><input type="checkbox" aria-label={p.file_name} checked={checked} onChange={(e) => onCheck(e.target.checked)} /></td>
+      <td className="px-3 py-2"><div className="max-w-56 truncate" dir="ltr">{p.file_name}{p.page_index ? ` · p${p.page_index + 1}` : ""}</div>
+        <Badge tone={STATUS_TONE[p.status]}>{t(`sc.status.${p.status}` as TKey)}</Badge></td>
+      <td className="tabular px-3 py-2 text-muted">{p.sheet_serial ?? "—"}</td>
+      <td className="px-3 py-2"><div dir="auto" className="font-medium">{p.full_name ?? "—"}</div><div className="tabular text-[11.5px] text-muted">{p.student_number ?? p.student_number_read ?? ""}</div></td>
+      <td className="tabular px-3 py-2">{p.score == null ? "—" : <>{p.score} <span className="text-muted">({p.percentage}%)</span></>}</td>
+      <td className="px-3 py-2 text-[12px]">
+        <div className="flex flex-wrap gap-1">
+          {p.unresolved > 0 && <Badge tone="warning">{p.unresolved} ?</Badge>}
+          {p.flags.map((f) => <Badge key={f} tone={p.status === "failed" ? "danger" : "warning"}>{t(`flag.${f}` as TKey)}</Badge>)}
+        </div>
+        {p.error_message && <div className="mt-0.5 text-danger">{p.error_message}</div>}
+      </td>
+      <td className="px-3 py-2 text-end">{canReview && <Button size="sm" variant={p.status === "needs_review" ? "primary" : "ghost"} onClick={() => navigate(`/scan/${examId}/review/${p.id}`)}>{t("sc.review")}<ChevronRight className="rtl:rotate-180" /></Button>}</td>
+    </tr>
+  );
+}
+
+// ------------------------------------------------------------------ review
+function Review({ examId, paperId }: { examId: number; paperId: number }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const { data, error, reload, setData } = useAsync(() => api.scan.paper(paperId), [paperId]);
+  const exam = useAsync<Exam>(() => api.exams.get(examId), [examId]);
+  const [edits, setEdits] = useState<Record<number, string>>({});
+  const [onlyIssues, setOnlyIssues] = useState(true);
+  const [focus, setFocus] = useState<number>();
+  const [sid, setSid] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [debug, setDebug] = useState<{ image: string; rotation: number; alignment_error_mm: number } | null>(null);
+
+  useEffect(() => {
+    if (data) setSid(data.paper.student_number ?? data.paper.student_number_read ?? "");
+  }, [data]);
+
+  if (error) return <ErrorPanel error={error} onRetry={reload} />;
+  if (!data) return <div className="flex justify-center py-20"><Spinner /></div>;
+  const answers = data.answers;
+  const value = (q: number) => {
+    if (q in edits) return edits[q];
+    const a = answers.find((x) => x.question_no === q)!;
+    return a.final_answer ?? (a.flag === "ambiguous" ? null : a.detected);
+  };
+  const issues = answers.filter((a) => a.flag !== "ok" && a.flag !== "blank" || a.corrected || a.question_no in edits || (a.flag === "ok" && a.confidence < 0.6));
+  const list = onlyIssues ? issues : answers;
+  const unresolved = answers.filter((a) => a.flag === "ambiguous" && a.final_answer == null && !(a.question_no in edits)).length;
+
+  const save = async (approve: boolean) => {
+    setBusy(true);
+    try {
+      const sidChanged = sid.trim() !== (data.paper.student_number ?? data.paper.student_number_read ?? "");
+      const d = await api.scan.review(paperId, { answers: Object.fromEntries(Object.entries(edits)), student_number: sidChanged ? sid.trim() : undefined, approve });
+      setData({ ...data, ...d, image: data.image, bubbles: data.bubbles, id_bubbles: data.id_bubbles, aligned: data.aligned, page_mm: data.page_mm });
+      setEdits({});
+      if (approve) {
+        toast("success", t("rv.approved"));
+        const next = (await api.scan.list(examId, "needs_review")).find((p) => p.id !== paperId);
+        navigate(next ? `/scan/${examId}/review/${next.id}` : `/scan/${examId}`);
+      }
+    } catch (e) {
+      toast("error", (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggle = (q: number, L: string) => {
+    const cur = value(q) ?? "";
+    setEdits((e) => ({ ...e, [q]: cur === L ? "" : cur.includes(L) && cur.length > 1 ? cur.replace(L, "") : L }));
+    setFocus(q);
+  };
+
+  const [W, H] = data.page_mm ?? [210, 297];
+  return (
+    <div className="flex h-[calc(100vh-4rem)] flex-col">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Button variant="ghost" onClick={() => navigate(`/scan/${examId}`)}><ArrowLeft className="rtl:rotate-180" />{t("rv.back")}</Button>
+        <h1 className="text-lg font-semibold">{t("rv.title")} #{paperId}</h1>
+        <Badge tone={STATUS_TONE[data.paper.status]}>{t(`sc.status.${data.paper.status}` as TKey)}</Badge>
+        {data.paper.flags.map((f) => <Badge key={f} tone="warning">{t(`flag.${f}` as TKey)}</Badge>)}
+        <span className="flex-1" />
+        <Button size="sm" variant="ghost" onClick={async () => { try { setDebug(await api.scan.debug(paperId)); } catch (e) { toast("error", (e as Error).message); } }}><Bug />{t("rv.debug")}</Button>
+        <Button size="sm" variant="ghost" onClick={async () => {
+          if (!confirm(t("rv.keyConfirm"))) return;
+          try { await save(false); await api.exams.keyFromPaper(examId, paperId); toast("success", t("ex.keySaved")); void reload(); } catch (e) { toast("error", (e as Error).message); }
+        }}><KeyRound />{t("rv.useAsKey")}</Button>
+        <Button onClick={() => save(false)} disabled={busy}>{t("rv.saveOnly")}</Button>
+        <Button variant="primary" onClick={() => save(true)} disabled={busy || unresolved > 0} title={unresolved ? `${unresolved} ?` : undefined}><Check />{t("rv.approve")}{unresolved > 0 && ` (${unresolved})`}</Button>
+      </div>
+      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_380px]">
+        <Card className="min-h-0 overflow-auto bg-canvas p-3">
+          {!data.aligned && <p className="mb-2 text-[12.5px] text-warning">{t("rv.notAligned")}</p>}
+          {data.image ? (
+            <div dir="ltr" className="relative mx-auto max-w-[900px] bg-white shadow">
+              <img src={`data:image/jpeg;base64,${data.image}`} alt="" className="block w-full select-none" draggable={false} />
+              {data.aligned && data.bubbles && (
+                <svg className="absolute inset-0 size-full" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+                  {answers.map((a) => {
+                    const pts = data.bubbles![String(a.question_no)];
+                    if (!pts) return null;
+                    const v = value(a.question_no);
+                    const isFocus = focus === a.question_no;
+                    return pts.map(([cx, cy, r], i) => {
+                      const L = LETTERS[i];
+                      const marked = v != null && v.includes(L);
+                      const key = a.key.includes(L);
+                      const color = a.question_no in edits || a.corrected ? "#2563eb" : a.flag === "ambiguous" ? "#ea580c" : a.flag === "multiple" ? "#dc2626" : "#16a34a";
+                      return (
+                        <g key={`${a.question_no}-${i}`} onClick={() => toggle(a.question_no, L)} className="cursor-pointer">
+                          <circle cx={cx} cy={cy} r={r + 0.6} fill="transparent" />
+                          {marked && <circle cx={cx} cy={cy} r={r + 0.5} fill="none" stroke={color} strokeWidth={0.6} />}
+                          {a.flag === "ambiguous" && v == null && a.ratios[i] > 0.15 && <circle cx={cx} cy={cy} r={r + 0.5} fill="none" stroke="#ea580c" strokeWidth={0.5} strokeDasharray="0.8 0.6" />}
+                          {key && <circle cx={cx} cy={cy} r={0.55} fill="#0e5e57" />}
+                          {isFocus && i === 0 && <rect x={cx - r - 1.2} y={cy - r - 1} width={(pts[pts.length - 1][0] - cx) + 2 * r + 2.4} height={2 * r + 2} fill="none" stroke="#7c3aed" strokeWidth={0.4} rx={1} />}
+                        </g>
+                      );
+                    });
+                  })}
+                </svg>
+              )}
+            </div>
+          ) : <p className="text-danger">{data.image === null ? "Image unavailable" : <Spinner />}</p>}
+          <div className="mt-2 flex flex-wrap gap-3 text-[11.5px] text-muted">
+            <span className="flex items-center gap-1"><i className="inline-block size-2.5 rounded-full border-2 border-[#16a34a]" />{t("rv.legend.ok")}</span>
+            <span className="flex items-center gap-1"><i className="inline-block size-2.5 rounded-full border-2 border-dashed border-[#ea580c]" />{t("rv.legend.ambiguous")}</span>
+            <span className="flex items-center gap-1"><i className="inline-block size-2.5 rounded-full border-2 border-[#dc2626]" />{t("rv.legend.multiple")}</span>
+            <span className="flex items-center gap-1"><i className="inline-block size-1.5 rounded-full bg-[#0e5e57]" />{t("rv.legend.key")}</span>
+          </div>
+        </Card>
+        <Card className="flex min-h-0 flex-col">
+          <div className="space-y-2 border-b border-border p-4">
+            <div className="text-[13px] font-medium">{t("rv.studentId")}</div>
+            <div className="flex gap-2">
+              <Input className="tabular" dir="ltr" inputMode="numeric" value={sid} onChange={(e) => setSid(e.target.value)} />
+            </div>
+            <div className="text-[12px] text-muted">{t("rv.read")}: <span className="tabular">{data.paper.student_number_read ?? "—"}</span>{data.paper.full_name && <> · <span dir="auto" className="font-medium text-fg">{data.paper.full_name}</span></>}</div>
+            {data.result && <div className="text-[13px]">{t("sc.score")}: <b className="tabular">{data.result.score} / {data.result.max_score}</b> · {data.result.percentage}% · <span dir="auto">{data.result.grade}</span></div>}
+            {exam.data && <div className="text-[11.5px] text-muted" dir="auto">{exam.data.name}</div>}
+          </div>
+          <div className="border-b border-border px-4 py-2"><Switch label={t("rv.onlyIssues")} checked={onlyIssues} onChange={setOnlyIssues} /></div>
+          <ul className="min-h-0 flex-1 divide-y divide-border overflow-auto">
+            {list.map((a) => {
+              const v = value(a.question_no);
+              const n = data.bubbles?.[String(a.question_no)]?.length ?? a.ratios.length;
+              return (
+                <li key={a.question_no} className={cn("flex items-center gap-2 px-4 py-1.5", focus === a.question_no && "bg-accent-soft/50")} onMouseEnter={() => setFocus(a.question_no)}>
+                  <span className="tabular w-8 text-[12.5px] font-semibold text-muted">{a.question_no}</span>
+                  <div dir="ltr" className="flex gap-1">
+                    {LETTERS.slice(0, n).split("").map((L, i) => (
+                      <button key={L} type="button" title={`${Math.round(a.ratios[i] * 100)}%`} aria-pressed={v?.includes(L) ?? false} onClick={() => toggle(a.question_no, L)}
+                        className={cn("size-7 rounded-full border text-[12px] font-semibold",
+                          v?.includes(L) ? "border-accent bg-accent text-accent-fg" : "border-border-strong text-muted hover:border-accent",
+                          a.key.includes(L) && !v?.includes(L) && "ring-1 ring-accent/60")}>
+                        {L}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="flex-1" />
+                  {v == null ? <Badge tone="warning">?</Badge> : v === "" ? <span className="text-[11.5px] text-muted">{t("rv.blankAnswer")}</span> : null}
+                  {a.flag !== "ok" && a.flag !== "blank" && <Badge tone={a.flag === "ambiguous" ? "warning" : "danger"}>{t(`rv.legend.${a.flag}` as TKey)}</Badge>}
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      </div>
+      <Dialog open={!!debug} onClose={() => setDebug(null)} title={t("rv.debug")} className="w-[min(94vw,960px)]">
+        {debug && (
+          <div className="space-y-2 text-[12.5px]">
+            <div className="text-muted">{t("rv.rotation")}: {debug.rotation}° · {t("rv.alignment")}: {debug.alignment_error_mm} mm</div>
+            <img src={`data:image/jpeg;base64,${debug.image}`} alt="" className="w-full" />
+          </div>
+        )}
+      </Dialog>
+    </div>
+  );
+}
+
+export type { PaperDetail };

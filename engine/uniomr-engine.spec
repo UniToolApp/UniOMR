@@ -19,7 +19,7 @@ a = Analysis(
     datas=datas,
     # reportlab.graphics.barcode imports its symbologies dynamically.
     hiddenimports=collect_submodules("reportlab.graphics.barcode") + ["pypdfium2_raw"],
-    excludes=["tkinter", "matplotlib", "IPython", "pytest"],
+    excludes=["tkinter", "matplotlib", "IPython", "pytest", "lxml"],  # openpyxl works without lxml
 )
 pyz = PYZ(a.pure)
 exe = EXE(

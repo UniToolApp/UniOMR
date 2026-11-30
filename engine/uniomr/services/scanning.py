@@ -93,8 +93,8 @@ class ScanningMixin:
                         duplicates.append({"file": name, "page": page + 1, "paper_id": dup["id"]})
                         continue
                     pid = self.db.execute(
-                        "INSERT INTO scanned_papers(exam_id, source_file, page_index, image_sha256, status, created_at) VALUES (?,?,?,?,?,?)",
-                        (exam["id"], str(stored), page, page_sha, "pending", utcnow()),
+                        "INSERT INTO scanned_papers(exam_id, source_file, original_name, page_index, image_sha256, status, created_at) VALUES (?,?,?,?,?,?,?)",
+                        (exam["id"], str(stored), name[:200], page, page_sha, "pending", utcnow()),
                     ).lastrowid
                     added.append(pid)
             except ServiceError as exc:
@@ -198,7 +198,7 @@ class ScanningMixin:
 
     # ---------------------------------------------------------------- queries
     def scan_list(self, exam_id: int, status: str = "") -> list[dict]:
-        sql = """SELECT p.id, p.source_file, p.page_index, p.status, p.sheet_serial, p.student_number_read, p.student_id,
+        sql = """SELECT p.id, p.source_file, p.original_name, p.page_index, p.status, p.sheet_serial, p.student_number_read, p.student_id,
                         p.alignment_error_mm, p.error_message, p.flags_json, p.processed_at, p.created_at,
                         s.full_name, s.student_number, r.score, r.percentage, r.grade,
                         (SELECT COUNT(*) FROM recognized_answers a WHERE a.paper_id = p.id AND a.final_answer IS NULL
@@ -212,7 +212,7 @@ class ScanningMixin:
         rows = self.db.all(sql + " ORDER BY p.id", tuple(args))
         for r in rows:
             r["flags"] = json.loads(r.pop("flags_json") or "[]")
-            r["file_name"] = Path(r["source_file"]).name
+            r["file_name"] = r.pop("original_name") or Path(r["source_file"]).name
         return rows
 
     def scan_paper(self, paper_id: int, include_image: bool = True) -> dict:

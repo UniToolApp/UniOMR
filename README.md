@@ -11,18 +11,23 @@ print them, scan completed papers, and grade examinations. It supports Arabic
   drawn from that layout and the classical-CV reader samples from it, so they
   can't disagree.
 
-## Status: milestone 1 of 9
+## Status: all nine phases implemented
 
-| Works now | Next |
+| Module | What it does |
 |---|---|
-| University profile and logo (PNG/JPG/SVG) | Phase 4: students (Excel/CSV import), examinations, answer keys |
-| Visual sheet designer: drag/resize, inspector, auto-arrange presets, undo/redo, zoom, autosave, live validation | Phase 6–7: scan import UI, manual review, batch processing |
-| Print-ready PDF export: master or uniquely numbered sheets, locked layout + `.layout.json` | Phase 8: grading, statistics, Excel/PDF reports |
-| Recognition engine core (markers, orientation, perspective, local refinement, bubbles, ID, QR) with synthetic validation | Phase 9: calibration on real scans, Windows installer |
-| Dashboard, settings, backup/restore, activity log, light/dark themes | |
+| University profile | Names (two languages), college, department, faculty, exam header, contact, logo (PNG/JPG/SVG) |
+| Sheet designer & templates | Visual designer with drag/resize, presets, undo/redo, live validation, readability self-check, master or numbered PDF export |
+| Students | Excel/CSV import with Arabic/English header detection, preview, duplicate handling; add/edit/delete |
+| Examinations | Created from a template (layout locked), answer key editor (multi-accept, per-question marks, paste), negative marking, unanswered and multiple-mark policies, grading scale, pass mark, enrolment, duplication, exam-specific sheet printing |
+| Scan & grade | Import PDF/TIFF/PNG/JPG (multi-page), batch processing with progress and retry, student-ID matching, duplicate image/sheet/student detection, missing-marker detection |
+| Manual review | Aligned scan with detected answers highlighted, click-to-correct, student reassignment, approve & next, recognition debug overlay, use a paper as the answer key |
+| Results | Scores, grades, ranking, mean/median/std/high/low/pass rate, histogram, question difficulty & discrimination, option distribution, most difficult / most-missed questions, search and department filter |
+| Reports | Excel workbook; PDF result list, individual result sheets, question analysis, statistics (Arabic or English) |
+| Settings | Language, theme, backup/restore, activity log, recognition thresholds and calibration from reviewed papers |
 
-The sidebar marks modules that aren't built yet with their phase number. They
-open an explanatory page rather than pretending to work.
+What still needs the university: validation on **real** printed, hand-filled and
+scanned sheets (see [docs/VALIDATION.md](docs/VALIDATION.md)) and a Windows build
+from CI (`.github/workflows/ci.yml` builds the NSIS/MSI installer on a Windows runner).
 
 ## Repository layout
 
@@ -31,10 +36,10 @@ engine/            Python engine (all logic; no UI)
   uniomr/design/   design model, layout compiler, auto-arrange
   uniomr/pdf/      ReportLab renderer, Arabic shaping, PDFium rasteriser
   uniomr/omr/      recognition (OpenCV)
-  uniomr/services/ application services (JSON-RPC methods)
+  uniomr/services/ students, exams, scanning, grading, reports (JSON-RPC methods)
   uniomr/rpc/      stdio server (Tauri) + localhost HTTP bridge (dev only)
   uniomr/db/       SQLite schema and migrations
-  tests/           168 tests incl. synthetic scan round trips
+  tests/           175 tests incl. synthetic scan round trips and a full workflow
 app/               React + TypeScript + Tailwind UI
   src-tauri/       Tauri 2 shell (spawns the engine sidecar)
 docs/              research, architecture, roadmap & risks, validation
@@ -67,6 +72,15 @@ cd app && npm run dev
 ```
 
 Then open http://127.0.0.1:5173.
+
+## Typical workflow
+
+1. **University Profile**: enter names and upload the logo.
+2. **Templates / Sheet Designer**: create a sheet (questions, options, layout) and run the readability check.
+3. **Students**: import the class list from Excel/CSV.
+4. **Examinations**: create an exam from the template, enter the answer key and marking policy, enrol students, print the sheets (numbered).
+5. **Scan & Grade**: import the scanned PDF/images; papers are recognised and graded automatically; review the flagged ones.
+6. **Results / Reports**: analyse and export to Excel or PDF.
 
 To run as a desktop app with the engine from source:
 

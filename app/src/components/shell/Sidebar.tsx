@@ -21,11 +21,11 @@ export const NAV: { group: TKey; items: NavItem[] }[] = [
   {
     group: "nav.group.exams",
     items: [
-      { key: "students", label: "nav.students", icon: Users, phase: 4 },
-      { key: "exams", label: "nav.exams", icon: ClipboardList, phase: 4 },
-      { key: "scan", label: "nav.scan", icon: ScanLine, phase: 6 },
-      { key: "results", label: "nav.results", icon: BarChart3, phase: 8 },
-      { key: "reports", label: "nav.reports", icon: FileText, phase: 8 },
+      { key: "students", label: "nav.students", icon: Users },
+      { key: "exams", label: "nav.exams", icon: ClipboardList },
+      { key: "scan", label: "nav.scan", icon: ScanLine },
+      { key: "results", label: "nav.results", icon: BarChart3 },
+      { key: "reports", label: "nav.reports", icon: FileText },
     ],
   },
   { group: "nav.group.system", items: [{ key: "settings", label: "nav.settings", icon: Settings }] },

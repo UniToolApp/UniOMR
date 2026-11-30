@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { arMore, enMore } from "./i18n-more";
 import { storageGet, storageSet } from "./utils";
 
 export type Lang = "ar" | "en";
 
-const en = {
+const enBase = {
   "app.name": "UniOMR",
   "app.tagline": "University examination sheets",
   "app.offline": "Offline · all data stays on this computer",
@@ -59,7 +60,7 @@ const en = {
   "dash.recentTemplates": "Recent templates",
   "dash.recentExams": "Recent examinations",
   "dash.noTemplates": "No templates yet. Create your first answer sheet.",
-  "dash.noExams": "Examinations arrive in phase 4.",
+  "dash.noExams": "No examinations yet.",
   "dash.profileMissing": "Your university profile is empty. The name and logo appear on every printed sheet.",
   "dash.completeProfile": "Complete profile",
 
@@ -279,10 +280,11 @@ const en = {
   "planned.engineReady": "The recognition engine that these modules build on already exists and is tested against synthetic scans of your templates (see the designer's readability check).",
 };
 
+const en = { ...enBase, ...enMore };
 type Dict = typeof en;
 export type TKey = keyof Dict;
 
-const ar: Dict = {
+const arBase: typeof enBase = {
   "app.name": "UniOMR",
   "app.tagline": "أوراق الامتحانات الجامعية",
   "app.offline": "يعمل دون إنترنت · جميع البيانات على هذا الحاسوب",
@@ -338,7 +340,7 @@ const ar: Dict = {
   "dash.recentTemplates": "أحدث القوالب",
   "dash.recentExams": "أحدث الامتحانات",
   "dash.noTemplates": "لا توجد قوالب بعد. أنشئ أول ورقة إجابة.",
-  "dash.noExams": "تتوفر الامتحانات في المرحلة 4.",
+  "dash.noExams": "لا توجد امتحانات بعد.",
   "dash.profileMissing": "ملف الجامعة فارغ. يظهر الاسم والشعار على كل ورقة مطبوعة.",
   "dash.completeProfile": "إكمال الملف",
 
@@ -558,6 +560,7 @@ const ar: Dict = {
   "planned.engineReady": "محرك التعرف الذي تعتمد عليه هذه الوحدات موجود بالفعل ومختبر على مسوحات اصطناعية لقوالبك (انظر فحص قابلية القراءة في المصمم).",
 };
 
+const ar: Dict = { ...arBase, ...arMore };
 const dicts: Record<Lang, Dict> = { en, ar };
 
 interface I18n {

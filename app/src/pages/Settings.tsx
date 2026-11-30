@@ -7,6 +7,7 @@ import { api, isTauri, pickOpenPath, pickSavePath } from "@/lib/engine";
 import { useI18n } from "@/lib/i18n";
 import { useTheme, type ThemeMode } from "@/lib/theme";
 import { useAsync } from "@/lib/useAsync";
+import { RecognitionSettings } from "./Recognition";
 import { formatBytes, formatDate } from "@/lib/utils";
 
 export function SettingsPage() {
@@ -119,6 +120,7 @@ export function SettingsPage() {
             </ul>
           ) : <p className="px-5 py-6 text-[13px] text-muted">{t("set.noLog")}</p>}
         </Card>
+        <RecognitionSettings />
       </div>
     </>
   );

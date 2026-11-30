@@ -84,3 +84,75 @@ export interface SelfTestResult {
 export interface SystemInfo { engine_version: string; schema_version: number; data_dir: string; database: string; offline: boolean; question_count_presets: number[] }
 export interface BackupFile { path: string; name: string; bytes: number; created: string }
 export interface LogEntry { id: number; ts: string; level: string; source: string; message: string }
+
+// ------------------------------------------------------------ phases 4-8
+export interface Student { id: number; student_number: string; full_name: string; department: string; stage: string; section: string }
+export interface StudentFacets { departments: string[]; stages: string[]; sections: string[]; total: number }
+export interface ImportSummary {
+  rows: number; new: number; updated: number; skipped: number; invalid: number; committed?: boolean;
+  problems: { row: number; student_number: string; errors: Record<string, string> }[];
+  columns: Record<string, string>; sample: Record<string, string>[];
+}
+export interface GradeBand { min: number; grade: string }
+export interface Exam {
+  id: number; name: string; description: string; exam_code: string; exam_date: string | null;
+  template_id: number | null; template_name: string | null; layout_id: string | null; question_count: number;
+  marks_per_question: number; negative_marking: number; unanswered_policy: "zero" | "negative";
+  multi_mark_policy: "wrong" | "zero"; grading_scale: GradeBand[]; pass_percentage: number;
+  allow_negative_total: number; status: string; created_at: string; updated_at: string;
+  keyed_questions: number; enrolled: number; papers: number; review: number; failed: number; graded: number;
+  average_percentage: number | null;
+}
+export interface KeyQuestion { question: number; options: number; labels: string[]; correct: string; marks: number | null }
+export interface PaperRow {
+  id: number; file_name: string; page_index: number; status: "pending" | "processed" | "needs_review" | "failed" | "approved";
+  sheet_serial: number | null; student_number_read: string | null; student_id: number | null; alignment_error_mm: number | null;
+  error_message: string | null; flags: string[]; full_name: string | null; student_number: string | null;
+  score: number | null; percentage: number | null; grade: string | null; unresolved: number;
+}
+export interface RecognizedAnswer {
+  paper_id: number; question_no: number; detected: string; ratios: number[]; confidence: number;
+  flag: "ok" | "blank" | "multiple" | "ambiguous"; final_answer: string | null; corrected: number; key: string;
+}
+export interface PaperDetail {
+  paper: PaperRow & { exam_id: number; diagnostics: Record<string, unknown> | null; reviewed_at: string | null };
+  answers: RecognizedAnswer[];
+  result: ResultRow | null;
+  image?: string | null; aligned?: boolean; page_mm?: [number, number];
+  bubbles?: Record<string, [number, number, number][]>;
+  id_bubbles?: { kind: string; columns: [number, number, number][][] }[];
+}
+export interface ResultRow {
+  paper_id: number; exam_id: number; student_id: number | null; correct: number; incorrect: number; unanswered: number;
+  score: number; max_score: number; percentage: number; grade: string; rank: number; student_number: string | null;
+  student_number_read: string | null; full_name: string | null; department: string | null; stage: string | null;
+  section: string | null; sheet_serial: number | null; status: string;
+}
+export interface ResultSummary {
+  graded: number; papers: { total: number; review: number; failed: number; pending: number }; enrolled: number; absent: number;
+  max_score: number | null; mean: number | null; median: number | null; stdev: number | null; highest: number | null;
+  lowest: number | null; pass_rate: number | null; pass_percentage: number;
+  grade_distribution: { grade: string; count: number }[]; histogram: { from: number; to: number; count: number }[];
+}
+export interface QuestionStat {
+  question: number; key: string; responses: number; p: number | null; discrimination: number | null;
+  difficulty: "very_hard" | "hard" | "moderate" | "easy" | null;
+  options: { letter: string; count: number; pct: number; is_key: boolean }[];
+  blank_pct: number; multiple_pct: number; incorrect_pct: number | null; most_common_wrong: { letter: string; pct: number } | null;
+}
+export interface StudentResult {
+  paper: PaperRow & { full_name: string | null; department: string | null };
+  result: ResultRow | null; exam: { id: number; name: string };
+  answers: { question: number; answer: string | null; key: string; outcome: string | null; points: number; corrected: boolean }[];
+}
+export interface OmrParams {
+  filled_threshold: number; empty_threshold: number; pixel_dark_level: number; dominance_margin: number;
+  review_confidence: number; max_alignment_error_mm: number;
+}
+export interface Calibration {
+  marked: { count: number; p1: number; median: number }; empty: { count: number; p99: number; median: number };
+  separation: number; current: { empty_threshold: number; filled_threshold: number };
+  suggestion: { empty_threshold: number; filled_threshold: number } | null;
+  histogram: { bins: number[]; marked: number[]; empty: number[] };
+}
+export interface FileOut { path: string; file_name: string; bytes: number; data_base64?: string }

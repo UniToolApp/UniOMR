@@ -16,7 +16,8 @@
                                                 │ newline-delimited JSON-RPC
 ┌───────────────────────────── Python engine (engine/uniomr) ───────────────────┐
 │  rpc/server.py      Dispatcher (serialised), stdio + dev-only localhost HTTP  │
-│  services/app.py    Application services (validation, export, backup)         │
+│  services/          profile/templates, students, exams, scanning, grading,    │
+│                     reports (one mixin per module)                            │
 │  design/            model → compiler (layout + validation) → arrange presets  │
 │  pdf/               ReportLab renderer, Arabic shaping, PDFium raster (locked)│
 │  omr/reader.py      Classical CV recognition (no ML)                          │
@@ -106,7 +107,7 @@ lower ink coverage (~0.73 versus 1.0) identifies it, which resolves 0°, 90°,
    the clear mark dominates by the configured margin.
 8. Decode the QR code from its known rectangle and cross-check `layout_id`.
 
-## Data model (`engine/uniomr/db/001_initial.sql`)
+## Data model (`engine/uniomr/db/001_initial.sql`, `002_exams_scanning.sql`)
 
 | Table | Purpose |
 |---|---|
@@ -143,3 +144,22 @@ of the current database.
   from `lib/history.ts`, and autosave is debounced at 900 ms.
 * `components/ui/`: shadcn-style primitives (Button with cva variants, Input,
   Select, Switch, Segmented, Dialog on native `<dialog>`, Toast).
+
+## Scanning and grading flow
+
+```
+scan.import ──► scanned_papers (pending; image SHA-256 de-duplicated, one row per PDF/TIFF page)
+scan.process ─► read_sheet(layout of the exam)
+                 ├─ SheetReadError ───────────────► failed (reason recorded; retry possible)
+                 ├─ QR names another layout ──────► failed (layout_mismatch)
+                 └─ answers + student ID + serial ─► recognized_answers
+                      flags: student unknown / not enrolled / unreadable, duplicate student,
+                             duplicate serial, ambiguous or low-confidence answers
+                      ─► needs_review  or  processed ─► grade_paper ─► results
+scan.review ──► operator answers / student ─► approved ─► grade_paper
+exams.set_key / exams.update ─► results_recompute (every paper regraded)
+```
+
+Grading rules, statistics definitions (difficulty index *p*, upper/lower 27 %
+discrimination) and report contents are documented in
+`engine/uniomr/services/grading.py` and `reports.py`.

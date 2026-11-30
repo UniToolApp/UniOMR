@@ -37,6 +37,7 @@ university's scanners (phase 9).
 | Bottom-left marker cut off | `markers_missing` naming `BL` | pass |
 | PNG, TIFF and PDF inputs | read correctly | pass |
 | Arabic option labels (RTL rows) | no silent errors | pass |
+| Very faint pencil mark | flagged `ambiguous`, sent to review | pass |
 
 There are also layout tests: all 112 combinations of portrait preset ×
 question count × option count compile error-free, bubbles never overlap,
@@ -51,7 +52,13 @@ Run it all with:
 cd engine && python -m pytest -q
 ```
 
-Current result: 168 passed.
+Current result: 175 passed.
+
+`tests/test_workflow.py` also runs the complete workflow through the RPC layer: Excel import (with
+invalid and duplicate rows), exam creation, answer key, enrolment, numbered printing, five synthetic
+papers (all-correct, mixed, a faint ambiguous mark, an unknown student ID, a duplicate student),
+identical-image rejection, batch processing, review and approval, regrading after a key change,
+statistics, calibration and every Excel/PDF report in both languages.
 
 ## In-app readability check
 
