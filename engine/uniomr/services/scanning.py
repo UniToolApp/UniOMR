@@ -22,12 +22,43 @@ IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".pdf"}
 PARAMS_KEY = "omr.params"
 
 
+def _tiff_pages(data: bytes) -> int | None:
+    """Pages of a classic TIFF from its directory chain (no decoding);
+    None if the header is not understood."""
+    import struct
+
+    if len(data) < 8 or data[:2] not in (b"II", b"MM"):
+        return None
+    e = "<" if data[:2] == b"II" else ">"
+    if struct.unpack(e + "H", data[2:4])[0] != 42:
+        return None  # BigTIFF etc.
+    off, n, seen = struct.unpack(e + "I", data[4:8])[0], 0, set()
+    while off and off not in seen and n < 10000:
+        if off + 2 > len(data):
+            return None
+        seen.add(off)
+        entries = struct.unpack(e + "H", data[off : off + 2])[0]
+        nxt = off + 2 + 12 * entries
+        if nxt + 4 > len(data):
+            return None
+        n += 1
+        off = struct.unpack(e + "I", data[nxt : nxt + 4])[0]
+    return n or None
+
+
 def _page_count(data: bytes, ext: str) -> int:
+    """Number of pages, read from the file header where possible (decoding a
+    whole scan only to count its pages made importing as slow as reading)."""
     if data[:5] == b"%PDF-":
         from ..pdf.raster import page_count
 
         return page_count(data)
-    if ext in (".tif", ".tiff"):
+    if data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff" or (data[:2] == b"BM" and len(data) > 54):
+        return 1  # single-image formats; a damaged file fails at recognition with a clear message
+    if ext in (".tif", ".tiff") or data[:2] in (b"II", b"MM"):
+        n = _tiff_pages(data)
+        if n:
+            return n
         ok, pages = cv2.imdecodemulti(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
         if ok and pages:
             return len(pages)
@@ -144,7 +175,15 @@ class ScanningMixin:
         core); results are saved here, one after another, in order."""
         from .parallel import run_parallel
 
-        jobs = [self._paper_job(p) for p in paper_ids]
+        jobs, layouts = [], {}
+        for pid in paper_ids:
+            paper = self.db.one("SELECT * FROM scanned_papers WHERE id = ?", (int(pid),))
+            if not paper:
+                raise ServiceError("not_found", "Paper not found")
+            if paper["exam_id"] not in layouts:  # one layout per exam, not per paper
+                exam = self._exam_row(paper["exam_id"])  # type: ignore[attr-defined]
+                layouts[paper["exam_id"]] = (exam, self._exam_layout(exam))  # type: ignore[attr-defined]
+            jobs.append((paper, *layouts[paper["exam_id"]]))
         params = asdict(self._params())
         outcomes = run_parallel(recognize, [(paper["source_file"], paper["page_index"], layout, params) for paper, _, layout in jobs])
         return [self._store_outcome(paper, exam, out)["paper"] for (paper, exam, _), out in zip(jobs, outcomes)]

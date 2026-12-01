@@ -115,6 +115,8 @@ def load_gray(source: Any, page_index: int = 0, dpi: int = 200) -> np.ndarray:
 
 
 # ----------------------------------------------------------------- markers
+CORNER_WINDOW = 0.36  # marker search windows (fraction of width/height per corner)
+
 def flatten_background(gray: np.ndarray, kernel_px: int) -> np.ndarray:
     """Divide by a smooth background estimate so paper is ~255 everywhere.
 
@@ -127,8 +129,8 @@ def flatten_background(gray: np.ndarray, kernel_px: int) -> np.ndarray:
     bg = cv2.morphologyEx(small, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
     bg = cv2.GaussianBlur(bg, (k, k), 0)
     bg = cv2.resize(bg, (gray.shape[1], gray.shape[0]), interpolation=cv2.INTER_LINEAR)
-    norm = cv2.divide(gray.astype(np.float32), np.maximum(bg.astype(np.float32), 1.0), scale=255.0)
-    return np.clip(norm, 0, 255).astype(np.uint8)
+    norm = cv2.divide(gray, np.maximum(bg, 1), scale=255.0, dtype=cv2.CV_32F)
+    return np.minimum(norm, 255.0, out=norm).astype(np.uint8)
 
 
 def _find_marker_candidates(gray: np.ndarray, layout: dict) -> tuple[list[Marker], float]:
@@ -138,11 +140,27 @@ def _find_marker_candidates(gray: np.ndarray, layout: dict) -> tuple[list[Marker
     ppm = max(w, h) / max(W, H)
     side_mm = layout["fiducials"]["size"]
     exp_side = side_mm * ppm
+    # Markers are only accepted in the outer 30% towards each corner, so only
+    # the four corner windows (a bit larger, so edge markers are whole) are
+    # searched: about a third of the page.
+    cands: list[Marker] = []
+    fx, fy = int(np.ceil(w * CORNER_WINDOW)), int(np.ceil(h * CORNER_WINDOW))
+    if 2 * fx >= w or 2 * fy >= h:
+        windows = [(0, 0, gray)]
+    else:
+        windows = [(x0, y0, gray[y0 : y0 + fy, x0 : x0 + fx]) for y0 in (0, h - fy) for x0 in (0, w - fx)]
     # Adaptive binarisation: flatten uneven lighting first (background estimate
-    # with a kernel larger than a marker), then Otsu on the flattened page.
-    flat = flatten_background(gray, int(ppm * side_mm * 2.2))
-    blur = cv2.GaussianBlur(flat, (5, 5), 0)
-    _, binary = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    # with a kernel larger than a marker), then one Otsu threshold for all
+    # windows together.
+    blurs = [cv2.GaussianBlur(flatten_background(win, int(ppm * side_mm * 2.2)), (5, 5), 0) for _, _, win in windows]
+    thr, _ = cv2.threshold(np.concatenate([b.ravel() for b in blurs])[None, :], 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    for (x0, y0, _), blur in zip(windows, blurs):
+        _, binary = cv2.threshold(blur, thr, 255, cv2.THRESH_BINARY_INV)
+        cands.extend(_marker_blobs(binary, x0, y0, exp_side))
+    return cands, ppm
+
+
+def _marker_blobs(binary: np.ndarray, x0: int, y0: int, exp_side: float) -> list[Marker]:
     contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     cands: list[Marker] = []
     for c in contours:
@@ -156,12 +174,13 @@ def _find_marker_candidates(gray: np.ndarray, layout: dict) -> tuple[list[Marker
         if area / max(cv2.contourArea(hull), 1) < 0.9 or area / (rw * rh) < 0.85:
             continue
         side = (rw + rh) / 2
-        mask = np.zeros_like(binary)
-        cv2.drawContours(mask, [c], -1, 255, -1)
-        inside = binary[mask > 0]
+        bx, by, bw, bh = cv2.boundingRect(c)
+        mask = np.zeros((bh, bw), np.uint8)
+        cv2.drawContours(mask, [c], -1, 255, -1, offset=(-bx, -by))
+        inside = binary[by : by + bh, bx : bx + bw][mask > 0]
         fill = float(np.count_nonzero(inside)) / max(inside.size, 1)
-        cands.append(Marker(float(cx), float(cy), float(side), fill))
-    return cands, ppm
+        cands.append(Marker(float(cx) + x0, float(cy) + y0, float(side), fill))
+    return cands
 
 
 def find_markers(gray: np.ndarray, layout: dict) -> tuple[list[Marker], int]:
@@ -253,6 +272,19 @@ def _reference(layout: dict, ppm: float) -> dict:
     return ref
 
 
+QUICK_SCAN = 1500  # quick pass: strongest scan features ...
+QUICK_REF = 3000  # ... against the strongest features of the blank
+QUICK_OK = 0.55  # screen score a quick-pass alignment must reach (good ones: 0.6-0.8)
+QUICK_INLIERS = 40
+
+
+def _quick_reference(ref: dict) -> tuple[list, np.ndarray]:
+    if "quick" not in ref:
+        idx = np.argsort([-k.response for k in ref["kps"]], kind="stable")[:QUICK_REF]
+        ref["quick"] = ([ref["kps"][i] for i in idx], ref["des"][idx])
+    return ref["quick"]
+
+
 def _near(Ha: np.ndarray, Hb: np.ndarray, shape: tuple) -> bool:
     """Do two transforms map the page corners to nearly the same places?"""
     h, w = shape[:2]
@@ -294,30 +326,21 @@ def _ecc_refine(gray: np.ndarray, ref: dict, Hm: np.ndarray, size: tuple, ppm: f
 def align_reference(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> AlignResult:
     """Align a scan of an imported sheet to its blank reference copy.
 
-    1. ORB features + ratio test + RANSAC homography (rotation/scale/shift/
-       perspective, any orientation);
-    2. ECC (enhanced correlation coefficient) refinement for sub-pixel
-       accuracy on the aligned page.
+    1. ORB features + ratio test + RANSAC similarity/homography (rotation,
+       scale, shift, perspective, any orientation): first a quick pass on the
+       strongest features, then the full match if that does not clearly fit;
+    2. each candidate is screened against the blank at 2 px/mm;
+    3. residual shifts are measured later per region (``reference_offsets``).
     """
     ref = _reference(layout, ppm)
     if ref["des"] is None or len(ref["kps"]) < 50:
         raise SheetReadError("reference_featureless", "The blank sheet has too little printed detail to align scans")
     t = _WORK_PX / max(gray.shape)
-    small = _flat_small(cv2.resize(gray, None, fx=t, fy=t, interpolation=cv2.INTER_AREA), layout)
+    small_raw = cv2.resize(gray, None, fx=t, fy=t, interpolation=cv2.INTER_AREA)
+    small = _flat_small(small_raw, layout)
     kps, des = _orb(SCAN_FEATURES).detectAndCompute(small, None)
     if des is None or len(kps) < 30:
         raise SheetReadError("alignment_failed", "The scan is blank or unreadable")
-    pairs = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(des, ref["des"], k=2)
-    good = [m for m, *rest in pairs if rest and m.distance < 0.78 * rest[0].distance]
-    if len(good) < 25:
-        raise SheetReadError("alignment_failed", "This scan does not match the sheet layout (too few matching features)",
-                             {"matches": len(good)})
-    src = np.float32([kps[m.queryIdx].pt for m in good])
-    dst = np.float32([ref["kps"][m.trainIdx].pt for m in good])
-    # A flatbed scan is (nearly) a similarity transform of the sheet. Fitting
-    # that first is far more robust than a free homography, which can lock
-    # onto the repeated bubble pattern with a skewed, wrong solution.
-    A, amask = cv2.estimateAffinePartial2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=3.0, maxIters=5000, confidence=0.999)
     S_scan = np.diag([t, t, 1.0])
     S_ref = np.diag([1 / ref["s"], 1 / ref["s"], 1.0])
     W, H = layout["page"]["width"], layout["page"]["height"]
@@ -326,41 +349,65 @@ def align_reference(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> A
     size_lo = (int(round(W * lo)), int(round(H * lo)))
     S_lo = np.diag([lo / ppm, lo / ppm, 1.0])
 
-    def screen(H_small: np.ndarray) -> tuple[float, np.ndarray]:
+    def screen(H_small: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
         """Cheap check of one candidate at 2 px/mm: does the page match?"""
         Hm = ref["to_canon"] @ S_ref @ H_small @ S_scan
-        w = cv2.warpPerspective(small_raw, S_lo @ Hm @ np.linalg.inv(S_scan_raw), size_lo, flags=cv2.INTER_AREA, borderValue=255)
-        return region_match(normalise_illumination(w, lo), ref["canon_norm_lo"], layout, lo), Hm
+        w = cv2.warpPerspective(small_raw, S_lo @ Hm @ np.linalg.inv(S_scan), size_lo, flags=cv2.INTER_AREA, borderValue=255)
+        return region_match(normalise_illumination(w, lo), ref["canon_norm_lo"], layout, lo), Hm, H_small
 
-    # Screening input: the scan downsized once (warping the full image per
-    # candidate was most of the old cost).
-    small_raw = cv2.resize(gray, None, fx=t, fy=t, interpolation=cv2.INTER_AREA)
-    S_scan_raw = S_scan
-    inliers = 0
-    best: tuple[float, np.ndarray] | None = None
-    if A is not None and amask is not None and int(amask.sum()) >= 20:
-        inliers = int(amask.sum())
-        A3 = np.vstack([A, [0, 0, 1]])
-        keep = amask.ravel().astype(bool)
-        Hh, _ = cv2.findHomography(src[keep], dst[keep], cv2.RANSAC, 3.0, maxIters=2000, confidence=0.999)
-        for cand in ([Hh] if Hh is not None and _near(Hh, A3, small.shape) else []) + [A3]:
-            sc = screen(cand)
-            if best is None or sc[0] > best[0]:
-                best = sc
-    if best is None or best[0] < SCREEN_OK:
-        # Last resort: a free homography over all matches.
-        H_free, mask = cv2.findHomography(src, dst, cv2.RANSAC, 3.0, maxIters=5000, confidence=0.999)
-        if H_free is not None and mask is not None and int(mask.sum()) >= 20:
-            inliers = max(inliers, int(mask.sum()))
-            sc = screen(H_free)
-            if best is None or sc[0] > best[0]:
-                best = sc
+    def solve(s_kps, s_des, r_kps, r_des, free: bool) -> tuple[tuple | None, int, int]:
+        knn = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(s_des, r_des, k=2)
+        good = [(m.queryIdx, m.trainIdx) for m, *rest in knn if rest and m.distance < 0.78 * rest[0].distance]
+        if len(good) < 25:
+            return None, 0, len(good)
+        src = np.float32([s_kps[q].pt for q, _ in good])
+        dst = np.float32([r_kps[r].pt for _, r in good])
+        # A flatbed scan is (nearly) a similarity transform of the sheet.
+        # Fitting that first is far more robust than a free homography, which
+        # can lock onto the repeated bubble pattern with a skewed solution.
+        A, amask = cv2.estimateAffinePartial2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=3.0, maxIters=5000, confidence=0.999)
+        inliers = 0
+        best: tuple[float, np.ndarray] | None = None
+        if A is not None and amask is not None and int(amask.sum()) >= 20:
+            inliers = int(amask.sum())
+            A3 = np.vstack([A, [0, 0, 1]])
+            keep = amask.ravel().astype(bool)
+            Hh, _ = cv2.findHomography(src[keep], dst[keep], cv2.RANSAC, 3.0, maxIters=2000, confidence=0.999)
+            for cand in ([Hh] if Hh is not None and _near(Hh, A3, small.shape) else []) + [A3]:
+                sc = screen(cand)
+                if best is None or sc[0] > best[0]:
+                    best = sc
+        if free and (best is None or best[0] < SCREEN_OK):
+            # Last resort: a free homography over all matches.
+            H_free, mask = cv2.findHomography(src, dst, cv2.RANSAC, 3.0, maxIters=5000, confidence=0.999)
+            if H_free is not None and mask is not None and int(mask.sum()) >= 20:
+                inliers = max(inliers, int(mask.sum()))
+                sc = screen(H_free)
+                if best is None or sc[0] > best[0]:
+                    best = sc
+        return best, inliers, len(good)
+
+    # Quick pass: the strongest features of scan and blank only (~6x less
+    # matching work). Kept only when it clearly fits; otherwise (hard scans)
+    # the full match below runs exactly as before.
+    best = None
+    if len(kps) > QUICK_SCAN:
+        qi = np.argsort([-k.response for k in kps], kind="stable")[:QUICK_SCAN]
+        rk, rd = _quick_reference(ref)
+        quick, inliers, n_good = solve([kps[i] for i in qi], des[qi], rk, rd, free=False)
+        if quick is not None and quick[0] >= QUICK_OK and inliers >= QUICK_INLIERS:
+            best = quick
+    if best is None:
+        best, inliers, n_good = solve(kps, des, ref["kps"], ref["des"], free=True)
+        if best is None and n_good < 25:
+            raise SheetReadError("alignment_failed", "This scan does not match the sheet layout (too few matching features)",
+                                 {"matches": n_good})
     if best is None:
         raise SheetReadError("alignment_failed", "This scan does not match the sheet layout", {"inliers": inliers})
     warped, Hm = _ecc_refine(gray, ref, best[1], size, ppm)
     angle = float(np.degrees(np.arctan2(Hm[1, 0], Hm[0, 0])))
     rotation = int(round(-angle / 90.0)) % 4 * 90
-    return AlignResult(warped, Hm, rotation, 0.0, {"inliers": [inliers, len(good)]})
+    return AlignResult(warped, Hm, rotation, 0.0, {"inliers": [inliers, n_good]})
 
 
 def reference_offsets(norm: np.ndarray, ref_norm: np.ndarray, layout: dict, ppm: float = PX_PER_MM,
@@ -374,6 +421,7 @@ def reference_offsets(norm: np.ndarray, ref_norm: np.ndarray, layout: dict, ppm:
     worst = 1.0
     sm = (0, 0)
     blur = lambda im: cv2.GaussianBlur(im, sm, 1.2)  # noqa: E731
+    tblur = _template_blur(ref_norm, blur)
     H, W = norm.shape
     for b in layout["blocks"]:
         tx0, ty0 = int(max(0, (b["x"] - pad_mm) * ppm)), int(max(0, (b["y"] - pad_mm) * ppm))
@@ -381,7 +429,7 @@ def reference_offsets(norm: np.ndarray, ref_norm: np.ndarray, layout: dict, ppm:
         sr = int(search_mm * ppm)
         sx0, sy0 = max(0, tx0 - sr), max(0, ty0 - sr)
         sx1, sy1 = min(W, tx1 + sr), min(H, ty1 + sr)
-        tmpl = blur(ref_norm[ty0:ty1, tx0:tx1].astype(np.float32))
+        tmpl = tblur(ty0, ty1, tx0, tx1)
         area = blur(norm[sy0:sy1, sx0:sx1].astype(np.float32))
         if tmpl.shape[0] < 8 or tmpl.shape[1] < 8 or area.shape[0] < tmpl.shape[0] or area.shape[1] < tmpl.shape[1] or tmpl.std() < 1:
             continue
@@ -390,11 +438,32 @@ def reference_offsets(norm: np.ndarray, ref_norm: np.ndarray, layout: dict, ppm:
         offsets[b["id"]] = ((loc[0] + sx0 - tx0) / ppm, (loc[1] + sy0 - ty0) / ppm)
         worst = min(worst, float(peak))
         if b["h"] > TILE_MM * 1.4:
-            tiles[b["id"]] = _tile_offsets(norm, ref_norm, b, offsets[b["id"]], ppm, pad_mm, blur)
+            tiles[b["id"]] = _tile_offsets(norm, ref_norm, b, offsets[b["id"]], ppm, pad_mm, blur, tblur)
     return offsets, round(worst, 3), tiles
 
 
-def _tile_offsets(norm: np.ndarray, ref_norm: np.ndarray, b: dict, base: tuple[float, float], ppm: float, pad_mm: float, blur) -> list:
+_TMPL_CACHE: dict = {}
+
+
+def _template_blur(ref_norm: np.ndarray, blur):
+    """Blurred crops of the blank reference, computed once per crop."""
+    cache = _TMPL_CACHE.setdefault(id(ref_norm), {})
+    if len(_TMPL_CACHE) > 8:  # references are few; drop stale ones
+        for k in list(_TMPL_CACHE)[:-8]:
+            del _TMPL_CACHE[k]
+    cache.setdefault("_ref", ref_norm)  # keeps id() valid while cached
+
+    def get(y0: int, y1: int, x0: int, x1: int) -> np.ndarray:
+        k = (y0, y1, x0, x1)
+        if k not in cache:
+            cache[k] = blur(ref_norm[y0:y1, x0:x1].astype(np.float32))
+        return cache[k]
+
+    return get
+
+
+def _tile_offsets(norm: np.ndarray, ref_norm: np.ndarray, b: dict, base: tuple[float, float], ppm: float, pad_mm: float, blur,
+                  tblur=None) -> list:
     """Offsets of horizontal strips of a tall region, searched within ±1.5 mm
     of the whole region's offset: follows paper stretch or a scanner's uneven
     feed along the page. Returns [(strip centre y in mm, dx, dy), ...]."""
@@ -411,7 +480,7 @@ def _tile_offsets(norm: np.ndarray, ref_norm: np.ndarray, b: dict, base: tuple[f
         sr = int(1.5 * ppm)
         sx0, sy0 = max(0, tx0 + bx - sr), max(0, ty0 + by - sr)
         sx1, sy1 = min(W, tx1 + bx + sr), min(H, ty1 + by + sr)
-        tmpl = blur(ref_norm[ty0:ty1, tx0:tx1].astype(np.float32))
+        tmpl = tblur(ty0, ty1, tx0, tx1) if tblur else blur(ref_norm[ty0:ty1, tx0:tx1].astype(np.float32))
         area = blur(norm[sy0:sy1, sx0:sx1].astype(np.float32))
         if tmpl.std() < 1 or area.shape[0] < tmpl.shape[0] or area.shape[1] < tmpl.shape[1]:
             continue
@@ -420,6 +489,22 @@ def _tile_offsets(norm: np.ndarray, ref_norm: np.ndarray, b: dict, base: tuple[f
             continue
         out.append(((y0 + y1) / 2, (loc[0] + sx0 - tx0) / ppm, (loc[1] + sy0 - ty0) / ppm))
     return out
+
+
+def _bubble_offsets(offsets: dict, tiles: dict, blocks: list[str], cy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``offset_at`` for every bubble at once."""
+    dx, dy = np.zeros(len(blocks)), np.zeros(len(blocks))
+    b = np.array(blocks, dtype=object)
+    for block in set(blocks):
+        m = b == block
+        t = tiles.get(block)
+        if t and len(t) >= 2:
+            ys = [p[0] for p in t]
+            dx[m] = np.interp(cy[m], ys, [p[1] for p in t])
+            dy[m] = np.interp(cy[m], ys, [p[2] for p in t])
+        else:
+            dx[m], dy[m] = offsets.get(block, (0.0, 0.0))
+    return dx, dy
 
 
 def offset_at(offsets: dict, tiles: dict, block: str, cy: float) -> tuple[float, float]:
@@ -513,6 +598,45 @@ def fill_ratio(norm: np.ndarray, cx_mm: float, cy_mm: float, r_mm: float, inner:
     return float(np.count_nonzero(vals < dark_level)) / vals.size
 
 
+def _disk_groups(r_mm: np.ndarray, inner: float, ppm: float):
+    """Bubbles grouped by sampling-disk size: (indices, dy, dx) per group."""
+    rad = [round(float(x * inner * ppm), 2) for x in r_mm]
+    groups: dict[float, list[int]] = {}
+    for i, v in enumerate(rad):
+        groups.setdefault(v, []).append(i)
+    for v, idx in groups.items():
+        oy, ox = _disk_offsets_cached(v)
+        yield np.asarray(idx), oy, ox
+
+
+def fill_ratios(norm: np.ndarray, cx_mm: np.ndarray, cy_mm: np.ndarray, r_mm: np.ndarray, inner: float, dark_level: int,
+                ppm: float = PX_PER_MM) -> np.ndarray:
+    """``fill_ratio`` for many bubbles at once (identical values, one gather)."""
+    out = np.zeros(len(cx_mm), np.float64)
+    H, W = norm.shape
+    for idx, oy, ox in _disk_groups(r_mm, inner, ppm):
+        ys = np.clip(np.round(cy_mm[idx] * ppm).astype(int)[:, None] + oy[None, :], 0, H - 1)
+        xs = np.clip(np.round(cx_mm[idx] * ppm).astype(int)[:, None] + ox[None, :], 0, W - 1)
+        out[idx] = np.count_nonzero(norm[ys, xs] < dark_level, axis=1) / oy.size
+    return out
+
+
+def mean_darknesses(norm: np.ndarray, base: np.ndarray, cx_mm: np.ndarray, cy_mm: np.ndarray, r_mm: np.ndarray, inner: float,
+                    dx: np.ndarray, dy: np.ndarray, ppm: float = PX_PER_MM) -> np.ndarray:
+    """``mean_darkness`` for many bubbles at once."""
+    out = np.zeros(len(cx_mm), np.float64)
+    H, W = norm.shape
+    for idx, oy, ox in _disk_groups(r_mm, inner, ppm):
+        cy, cx = cy_mm[idx], cx_mm[idx]
+        ys = np.clip(np.round((cy + dy[idx]) * ppm).astype(int)[:, None] + oy[None, :], 0, H - 1)
+        xs = np.clip(np.round((cx + dx[idx]) * ppm).astype(int)[:, None] + ox[None, :], 0, W - 1)
+        by = np.clip(np.round(cy * ppm).astype(int)[:, None] + oy[None, :], 0, base.shape[0] - 1)
+        bx = np.clip(np.round(cx * ppm).astype(int)[:, None] + ox[None, :], 0, base.shape[1] - 1)
+        diff = np.clip(base[by, bx].astype(np.float32) - norm[ys, xs].astype(np.float32), 0, 255)
+        out[idx] = diff.mean(axis=1, dtype=np.float32) / 255.0
+    return out
+
+
 def refine_offsets(norm: np.ndarray, layout: dict, ppm: float = PX_PER_MM, search_mm: float = 1.5, step_mm: float = 0.25) -> dict[str, tuple[float, float]]:
     """Per-block residual offset after the global perspective transform.
 
@@ -539,12 +663,14 @@ def refine_offsets(norm: np.ndarray, layout: dict, ppm: float = PX_PER_MM, searc
             arr = arr[:: int(np.ceil(len(arr) / 400))]
         rx = (arr[:, 0:1] + arr[:, 2:3] * np.cos(ang)[None, :]).ravel()
         ry = (arr[:, 1:2] + arr[:, 2:3] * np.sin(ang)[None, :]).ravel()
+        # Every (dy, dx) shift in one gather: scores[i, j] for shifts[i], shifts[j].
+        ys = np.clip(np.round((ry[None, :] + shifts[:, None]) * ppm).astype(int), 0, H - 1)
+        xs = np.clip(np.round((rx[None, :] + shifts[:, None]) * ppm).astype(int), 0, W - 1)
+        scores = dark[ys[:, None, :], xs[None, :, :]].mean(axis=2).tolist()
         best = (-1.0, 0.0, 0.0)
-        for dy in shifts:
-            ys = np.clip(np.round((ry + dy) * ppm).astype(int), 0, H - 1)
-            for dx in shifts:
-                xs = np.clip(np.round((rx + dx) * ppm).astype(int), 0, W - 1)
-                score = float(dark[ys, xs].mean())
+        for a, dy in enumerate(shifts):
+            for b, dx in enumerate(shifts):
+                score = scores[a][b]
                 if score > best[0] + 1e-6 or (abs(score - best[0]) <= 1e-6 and abs(dx) + abs(dy) < abs(best[1]) + abs(best[2])):
                     best = (score, float(dx), float(dy))
         out[block] = (best[1], best[2])
@@ -641,18 +767,7 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
     inner = layout["sampling"]["inner_radius_ratio"]
     reference = (layout.get("registration") or {}).get("mode") == "reference"
 
-    def ratio(key: tuple, cx: float, cy: float, r: float, dx: float, dy: float) -> float:
-        v = fill_ratio(norm, cx + dx, cy + dy, r, inner, p.pixel_dark_level)
-        if reference:
-            # Subtract ink printed inside the empty bubble (letters, outline).
-            base = baseline_ratio(layout, key, cx, cy, r, inner, p.pixel_dark_level)
-            v = max(0.0, (v - base) / (1.0 - base)) if base < 0.9 else v
-            # Light pencil: the per-sheet adaptive score sees marks that stay
-            # below the fixed dark-pixel threshold.
-            v = max(v, min(1.0, adaptive.get(key, 0.0)))
-        return v
-
-    # Imported sheets are aligned to their reference copy precisely (ECC); the
+    # Imported sheets are aligned to their reference copy precisely; the
     # outline search assumes UniOMR's own circle geometry, so skip it there.
     match = None
     if reference:
@@ -661,29 +776,58 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
     else:
         offsets, tiles = refine_offsets(norm, layout), {}
 
-    def off(block: str, cy: float) -> tuple[float, float]:
-        return offset_at(offsets, tiles, block, cy)
+    # Every bubble of the sheet in one table, sampled in one vectorised pass.
+    keys: list[tuple] = []
+    rows: list[tuple[float, float, float]] = []
+    blocks: list[str] = []
 
-    # Per-sheet adaptive scores (handles light pencil): imported sheets.
-    adaptive: dict = {}
+    def add(key: tuple, o: dict, block: str) -> None:
+        keys.append(key)
+        rows.append((o["cx"], o["cy"], o["r"]))
+        blocks.append(block)
+
+    for q in layout["answers"]:
+        for o in q["options"]:
+            add(("q", q["question"], o["index"]), o, q["block"])
+    n_answers = len(keys)
+    for f in layout["id_fields"]:
+        for col in f["columns"]:
+            for o in col["options"]:
+                add(("id", f["kind"], col["position"], o["value"]), o, f["block"])
+    n_ids = len(keys)
+    vf = layout.get("version_field")
+    if vf:
+        for o in vf["options"]:
+            add(("v", o["value"]), o, vf["block"])
+    arr = np.array(rows, np.float64).reshape(-1, 3)
+    cx, cy, rr = arr[:, 0], arr[:, 1], arr[:, 2]
+    dx, dy = _bubble_offsets(offsets, tiles, blocks, cy)
+    fill = fill_ratios(norm, cx + dx, cy + dy, rr, inner, p.pixel_dark_level)
     if reference:
-        base_img = _reference(layout, PX_PER_MM)["canon_norm"]
-        dark_vals = {}
-        for q in layout["answers"]:
-            for o in q["options"]:
-                dark_vals[("q", q["question"], o["index"])] = mean_darkness(norm, base_img, o["cx"], o["cy"], o["r"], inner, *off(q["block"], o["cy"]))
-        adaptive = adaptive_scores(dark_vals)
-        id_vals = {}
-        for f in layout["id_fields"]:
-            for col in f["columns"]:
-                for o in col["options"]:
-                    id_vals[("id", f["kind"], col["position"], o["value"])] = mean_darkness(norm, base_img, o["cx"], o["cy"], o["r"], inner, *off(f["block"], o["cy"]))
-        adaptive.update(adaptive_scores(id_vals))
+        ref = _reference(layout, PX_PER_MM)
+        base_img = ref["canon_norm"]
+        # Ink printed inside each empty bubble (letters, outline) on the blank.
+        bkey = ("bubbles", arr.tobytes(), inner, p.pixel_dark_level)
+        if bkey not in ref["baseline"]:
+            ref["baseline"][bkey] = fill_ratios(base_img, cx, cy, rr, inner, p.pixel_dark_level)
+        base = ref["baseline"][bkey]
+        # Light pencil: per-sheet adaptive scores (answers and IDs separately)
+        # see marks that stay below the fixed dark-pixel threshold.
+        dark = mean_darknesses(norm, base_img, cx, cy, rr, inner, dx, dy)
+        adaptive = adaptive_scores({keys[i]: float(dark[i]) for i in range(n_answers)})
+        adaptive.update(adaptive_scores({keys[i]: float(dark[i]) for i in range(n_answers, n_ids)}))
+        adapt = np.array([min(1.0, adaptive.get(k, 0.0)) for k in keys], np.float64)
+        ok = base < 0.9
+        sub = np.where(ok, np.maximum(0.0, (fill - base) / np.where(ok, 1.0 - base, 1.0)), fill)
+        fill = np.maximum(sub, adapt)
+    values = fill.tolist()
     local_error = max((float(np.hypot(*v)) for v in offsets.values()), default=0.0)
 
     answers = []
+    i = 0
     for q in layout["answers"]:
-        ratios = [ratio(("q", q["question"], o["index"]), o["cx"], o["cy"], o["r"], *off(q["block"], o["cy"])) for o in q["options"]]
+        ratios = values[i : i + len(q["options"])]
+        i += len(q["options"])
         c = classify(ratios, p)
         if reference and c["flag"] == "ok" and max(ratios) < 0.8:
             # Much lighter than this student's other marks (scores are relative
@@ -711,7 +855,8 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
     for f in layout["id_fields"]:
         digits, flags, confs, ratios_all = [], [], [], []
         for col in f["columns"]:
-            ratios = [ratio(("id", f["kind"], col["position"], o["value"]), o["cx"], o["cy"], o["r"], *off(f["block"], o["cy"])) for o in col["options"]]
+            ratios = values[i : i + len(col["options"])]
+            i += len(col["options"])
             c = classify(ratios, p)
             ratios_all.append([round(r, 3) for r in ratios])
             flags.append(c["flag"])
@@ -730,9 +875,8 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         }
 
     version = None
-    vf = layout.get("version_field")
     if vf:
-        ratios = [ratio(("v", o["value"]), o["cx"], o["cy"], o["r"], *off(vf["block"], o["cy"])) for o in vf["options"]]
+        ratios = values[i : i + len(vf["options"])]
         c = classify(ratios, p)
         version = {"value": vf["options"][c["marked"][0]]["value"] if c["flag"] == "ok" else "", "flag": c["flag"],
                    "confidence": c["confidence"], "ratios": [round(r, 3) for r in ratios]}
@@ -808,10 +952,19 @@ def decode_qr(warped: np.ndarray, layout: dict, ppm: float = PX_PER_MM, gray: np
     detectors = [cv2.QRCodeDetector()]
     if hasattr(cv2, "QRCodeDetectorAruco"):
         detectors.append(cv2.QRCodeDetectorAruco())
-    imgs = list(candidates())
-    imgs.append(cv2.resize(crop, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_LINEAR))
-    for det in detectors:
-        for img in imgs:
+    imgs: list = []
+
+    def all_candidates():
+        yield from imgs
+        for img in candidates():
+            imgs.append(img)
+            yield img
+        extra = cv2.resize(crop, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_LINEAR)
+        imgs.append(extra)
+        yield extra
+
+    for n, det in enumerate(detectors):
+        for img in (all_candidates() if n == 0 else imgs):
             try:
                 text, _, _ = det.detectAndDecode(img)
             except cv2.error:
