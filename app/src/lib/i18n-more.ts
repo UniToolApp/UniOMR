@@ -1,6 +1,9 @@
 // Strings for phases 4-8 (students, examinations, scanning, results, reports).
 export const enMore = {
   "imp.button": "Use an existing sheet",
+  "imp.choiceNew": "Design a new sheet",
+  "imp.choiceNewHint": "UniOMR creates and prints the sheet for you.",
+  "imp.choiceExistingHint": "You already have printed sheets (old stock, another program, a print shop).",
   "imp.title": "Use an existing (old) answer sheet",
   "imp.intro": "For sheets not designed in UniOMR (old stock, other programs, print shops). Upload a BLANK, unfilled copy — scanned at 200–300 dpi, or the PDF.",
   "imp.file": "Blank sheet (image or PDF)",
@@ -345,6 +348,9 @@ export const enMore = {
 
 export const arMore: typeof enMore = {
   "imp.button": "استخدام ورقة جاهزة",
+  "imp.choiceNew": "تصميم ورقة جديدة",
+  "imp.choiceNewHint": "البرنامج يصمم الورقة ويطبعها لك.",
+  "imp.choiceExistingHint": "عندك أوراق مطبوعة مسبقاً (قديمة، من برنامج آخر، أو من مطبعة).",
   "imp.title": "استخدام ورقة إجابة جاهزة (قديمة)",
   "imp.intro": "للأوراق غير المصممة في UniOMR (أوراق قديمة، برامج أخرى، مطابع). ارفع نسخة فارغة غير مظللة — ممسوحة بدقة 200–300 نقطة/إنش، أو ملف PDF.",
   "imp.file": "الورقة الفارغة (صورة أو PDF)",

@@ -1,4 +1,4 @@
-import { ArrowUpRight, Building2, ClipboardList, FileStack, LayoutTemplate, PenTool, Percent, Printer, ScanLine, Users } from "lucide-react";
+import { FileImage, ArrowUpRight, Building2, ClipboardList, FileStack, LayoutTemplate, PenTool, Percent, Printer, ScanLine, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
@@ -73,6 +73,7 @@ export function DashboardPage() {
           <CardHeader title={t("dash.quick")} />
           <div className="grid gap-2 p-4 sm:grid-cols-2">
             <Button variant="primary" className="h-11 justify-start" onClick={() => navigate("/templates?new")}><PenTool />{t("dash.newTemplate")}</Button>
+            <Button className="h-11 justify-start" onClick={() => navigate("/templates?import")}><FileImage />{t("imp.button")}</Button>
             <Button className="h-11 justify-start" onClick={() => navigate("/profile")}><Building2 />{t("dash.editProfile")}</Button>
             <Button className="h-11 justify-start" onClick={() => navigate("/exams")}><ClipboardList />{t("dash.newExam")}</Button>
             <Button className="h-11 justify-start" onClick={() => navigate("/scan")}><ScanLine />{t("dash.scanPapers")}</Button>

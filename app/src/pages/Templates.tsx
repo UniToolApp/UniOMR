@@ -1,4 +1,4 @@
-import { FileImage, Copy, FileDown, LayoutTemplate, PenTool, Plus, Trash2 } from "lucide-react";
+import { FileImage, PenTool as PenToolIcon, Copy, FileDown, LayoutTemplate, PenTool, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ExportDialog } from "@/designer/ExportDialog";
 import { ErrorPanel } from "@/components/shell/EngineError";
@@ -16,7 +16,35 @@ import { formatDate } from "@/lib/utils";
 
 const COUNTS = [10, 20, 30, 50, 100, 150, 200];
 
-export function NewTemplateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function NewTemplateDialog({ open, onClose, initialMode = "new" }: { open: boolean; onClose: () => void; initialMode?: "new" | "existing" }) {
+  const [mode, setMode] = useState<"new" | "existing">(initialMode);
+  useEffect(() => {
+    if (open) setMode(initialMode);
+  }, [open, initialMode]);
+  if (mode === "existing") return <ImportSheetDialog open={open} onClose={onClose} onBack={() => setMode("new")} />;
+  return <NewSheetDialog open={open} onClose={onClose} onExisting={() => setMode("existing")} />;
+}
+
+/** Two big choices shown at the top of the "new template" window. */
+function KindChoice({ value, onNew, onExisting }: { value: "new" | "existing"; onNew: () => void; onExisting: () => void }) {
+  const { t } = useI18n();
+  const card = (active: boolean) =>
+    `flex flex-1 items-start gap-3 rounded-2xl border-2 p-3 text-start transition-colors ${active ? "border-accent bg-accent-soft/60" : "border-border hover:border-accent/60"}`;
+  return (
+    <div className="mb-4 flex flex-col gap-2 sm:flex-row">
+      <button type="button" className={card(value === "new")} onClick={onNew}>
+        <PenToolIcon className="mt-0.5 size-5 shrink-0 text-accent" />
+        <span><span className="block text-[14px] font-semibold">{t("imp.choiceNew")}</span><span className="text-[12px] text-muted">{t("imp.choiceNewHint")}</span></span>
+      </button>
+      <button type="button" className={card(value === "existing")} onClick={onExisting}>
+        <FileImage className="mt-0.5 size-5 shrink-0 text-accent" />
+        <span><span className="block text-[14px] font-semibold">{t("imp.button")}</span><span className="text-[12px] text-muted">{t("imp.choiceExistingHint")}</span></span>
+      </button>
+    </div>
+  );
+}
+
+function NewSheetDialog({ open, onClose, onExisting }: { open: boolean; onClose: () => void; onExisting: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const [name, setName] = useState("");
@@ -49,6 +77,7 @@ export function NewTemplateDialog({ open, onClose }: { open: boolean; onClose: (
       title={t("tpl.new")}
       footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button><Button variant="primary" onClick={create} disabled={busy || !name.trim()}>{busy && <Spinner />}{t("common.create")}</Button></>}
     >
+      <KindChoice value="new" onNew={() => {}} onExisting={onExisting} />
       <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void create(); }}>
         <Field label={t("tpl.name")} htmlFor="nt-name" error={err} className="sm:col-span-2">
           <Input id="nt-name" dir="auto" autoFocus value={name} aria-invalid={!!err} onChange={(e) => setName(e.target.value)} />
@@ -75,7 +104,7 @@ export function NewTemplateDialog({ open, onClose }: { open: boolean; onClose: (
   );
 }
 
-export function ImportSheetDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ImportSheetDialog({ open, onClose, onBack }: { open: boolean; onClose: () => void; onBack?: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const [name, setName] = useState("");
@@ -98,6 +127,7 @@ export function ImportSheetDialog({ open, onClose }: { open: boolean; onClose: (
     <Dialog open={open} onClose={onClose} title={t("imp.title")}
       footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button><Button variant="primary" disabled={busy || !name.trim() || !file} onClick={go}>{busy && <Spinner />}{t("imp.create")}</Button></>}>
       <div className="space-y-4">
+        {onBack && <KindChoice value="existing" onNew={onBack} onExisting={() => {}} />}
         <p className="text-[13px] text-muted">{t("imp.intro")}</p>
         <Field label={t("tpl.name")} htmlFor="is-name"><Input id="is-name" dir="auto" autoFocus value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label={t("imp.file")} htmlFor="is-file">
@@ -118,8 +148,12 @@ export function TemplatesPage() {
   const [exporting, setExporting] = useState<TemplateSummary>();
 
   useEffect(() => {
-    if (hashQuery().has("new")) {
+    const q = hashQuery();
+    if (q.has("new")) {
       setCreating(true);
+      history.replaceState(null, "", "#/templates");
+    } else if (q.has("import")) {
+      setImporting(true);
       history.replaceState(null, "", "#/templates");
     }
   }, []);
@@ -141,7 +175,7 @@ export function TemplatesPage() {
       {loading && !data ? (
         <div className="flex justify-center py-24 text-muted"><Spinner /></div>
       ) : !data?.length ? (
-        <Card><EmptyState icon={<LayoutTemplate />} title={t("tpl.empty")} body={t("tpl.emptyHint")} action={<Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("tpl.new")}</Button>} /></Card>
+        <Card><EmptyState icon={<LayoutTemplate />} title={t("tpl.empty")} body={t("tpl.emptyHint")} action={<div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("tpl.new")}</Button><Button onClick={() => setImporting(true)}><FileImage />{t("imp.button")}</Button></div>} /></Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.map((tp) => (

@@ -1,3 +1,5 @@
+import { FileImage } from "lucide-react";
+import { navigate } from "@/lib/router";
 import {
   ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, CheckCircle2, FileDown, Grid3x3, Hash,
   LayoutGrid, Maximize, Minus, Plus, QrCode, Redo2, ShieldCheck, TextCursorInput, Type, Undo2, XCircle,
@@ -48,7 +50,7 @@ function TemplatePicker() {
   if (error) return <ErrorPanel error={error} onRetry={reload} />;
   return (
     <>
-      <PageHeader title={t("des.title")} subtitle={t("des.pick")} actions={<Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("tpl.new")}</Button>} />
+      <PageHeader title={t("des.title")} subtitle={t("des.pick")} actions={<><Button onClick={() => navigate("/templates?import")}><FileImage />{t("imp.button")}</Button><Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("tpl.new")}</Button></>} />
       <Card>
         {!data ? <div className="flex justify-center py-16"><Spinner /></div> : data.length === 0 ? (
           <EmptyState icon={<LayoutGrid />} title={t("tpl.empty")} body={t("tpl.emptyHint")} action={<Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("tpl.new")}</Button>} />

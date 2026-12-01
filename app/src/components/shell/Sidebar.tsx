@@ -78,6 +78,7 @@ export function Sidebar({ active }: { active: string }) {
       <div className="border-t border-border px-4 py-3 text-[11.5px] leading-snug text-muted">
         <span className="me-1.5 inline-block size-1.5 rounded-full bg-success align-middle" />
         {t("app.offline")}
+        <div className="tabular mt-1 text-muted/80" dir="ltr">v{__APP_VERSION__}</div>
       </div>
     </aside>
   );
