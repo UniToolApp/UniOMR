@@ -18,6 +18,7 @@ export default defineConfig({
     strictPort: true,
     host: "127.0.0.1",
     proxy: { "/rpc": "http://127.0.0.1:8765" },
+    fs: { allow: [".."] }, // CHANGELOG.md at the repository root
   },
   build: { target: "es2022", chunkSizeWarningLimit: 1200 },
 });

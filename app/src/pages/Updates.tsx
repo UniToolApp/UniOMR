@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, CardHeader, PageHeader, Spinner, Switch } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/lib/i18n";
-import { autoCheckEnabled, rememberCheck, setAutoCheck, updatesApi, type DownloadState, type ReleaseInfo, type UpdateCheck } from "@/lib/updates";
+import { autoCheckEnabled, bundledNotes, rememberCheck, setAutoCheck, updatesApi, type DownloadState, type ReleaseInfo, type UpdateCheck } from "@/lib/updates";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 export function UpdatesPage() {
@@ -121,7 +121,7 @@ export function UpdatesPage() {
                       <span className="text-[12px] text-muted">{r.date ? formatDate(r.date, lang) : ""}</span>
                       <a href={r.url} target="_blank" rel="noreferrer" className="ms-auto text-[12px] text-accent-strong hover:underline">{t("upd.details")}</a>
                     </div>
-                    <Notes text={r.notes} empty={t("upd.noNotes")} />
+                    <Notes text={r.notes || bundledNotes(r.version)} empty={t("upd.noNotes")} />
                   </li>
                 ))}
               </ol>
