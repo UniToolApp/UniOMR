@@ -181,7 +181,9 @@ export interface IdRegion {
   id: string; type: "id_grid"; x: number; y: number; w: number; h: number; radius: number;
   kind: "student_id" | "exam_code"; digits: number; value_order: "0-9" | "1-0"; digit_order: "ltr" | "rtl";
 }
-export type Region = AnswerRegion | IdRegion;
+/** Bubble positions matched to the printed sheet by the engine (designer.snap). */
+export interface RegionSnap { key: string; centers: [number, number][]; radius: number; quality: number; moved_mm: number; method?: string }
+export type Region = (AnswerRegion | IdRegion) & { snap?: RegionSnap | null };
 export interface ImportedDesign {
   kind: "imported"; version: number; image: string; image_sha: string; img_w: number; img_h: number;
   page_w: number; page_h: number; regions: Region[];

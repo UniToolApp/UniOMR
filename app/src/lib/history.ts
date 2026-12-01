@@ -16,6 +16,8 @@ export function useHistory<T>(initial: T, limit = 100) {
     },
     [limit],
   );
+  /** Replace the current value without an undo step (server-side enrichment). */
+  const replace = useCallback((fn: (prev: T) => T) => setState((s) => ({ ...s, present: fn(s.present) })), []);
   const reset = useCallback((value: T) => setState({ past: [], present: value, future: [] }), []);
   const undo = useCallback(() => {
     setState((s) => (s.past.length ? { past: s.past.slice(0, -1), present: s.past[s.past.length - 1], future: [s.present, ...s.future] } : s));
@@ -24,7 +26,7 @@ export function useHistory<T>(initial: T, limit = 100) {
     setState((s) => (s.future.length ? { past: [...s.past, s.present], present: s.future[0], future: s.future.slice(1) } : s));
   }, []);
   return {
-    value: state.present, set, reset, undo, redo,
+    value: state.present, set, replace, reset, undo, redo,
     canUndo: state.past.length > 0, canRedo: state.future.length > 0,
   };
 }

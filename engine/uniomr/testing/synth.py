@@ -59,7 +59,8 @@ def apply_marks(img: np.ndarray, layout: dict, spec: MarkSpec, dpi: int, seed: i
     rng = np.random.default_rng(seed)
     out = img.copy()
     s = dpi / 25.4
-    level = 70 if spec.style == "pencil" else 25
+    # pencil ~70, pen ~25, light (a faint HB pencil or a weak scanner) ~165
+    level = {"pencil": 70, "pen": 25, "light": 165}.get(spec.style, 70)
     q_by_no = {q["question"]: q for q in layout["answers"]}
 
     def opt(q, letter):
@@ -156,7 +157,7 @@ def make_scan(design: dict, spec: MarkSpec, dpi: int = 200, profile: dict | None
 
 # ---------------------------------------------------------------------------
 # "Foreign" sheets (not made by UniOMR) for testing imported layouts.
-def make_foreign_sheet(dpi: int = 200, seed: int = 0) -> tuple[np.ndarray, dict]:
+def make_foreign_sheet(dpi: int = 200, seed: int = 0, uneven: bool = False, sloppy: float = 0.0) -> tuple[np.ndarray, dict]:
     """Draw a vendor-style answer sheet without UniOMR markers: text header,
     ruled boxes, 2 answer columns of 20 questions x 4 options with *dark*
     letters inside the bubbles, and an 8-digit ID grid. Returns the blank
@@ -182,12 +183,17 @@ def make_foreign_sheet(dpi: int = 200, seed: int = 0) -> tuple[np.ndarray, dict]
         x = (150 + rng.integers(0, 40)) * s
         dr.line([x, (12 + k * 2.5) * s, x + 8 * s, (12 + k * 2.5) * s], fill=60, width=2)
 
+    # uneven: an extra 2.6 mm gap after every 5 rows, as on many printed forms.
+    def row_y(y0, i, pitch_y, gaps=True):
+        return y0 + i * pitch_y + ((i // 5) * 2.6 if uneven and gaps else 0.0)
+
     def bubble_grid(x0, y0, rows, cols, pitch_x, pitch_y, labels, first=None):
+        gaps = first is not None  # ID grids stay evenly spaced
         for i in range(rows):
             if first is not None:
-                dr.text(((x0 - 9) * s, (y0 + i * pitch_y - 1.8) * s), f"{first + i:>2}", font=f_txt, fill=0)
+                dr.text(((x0 - 9) * s, (row_y(y0, i, pitch_y, gaps) - 1.8) * s), f"{first + i:>2}", font=f_txt, fill=0)
             for j in range(cols):
-                cx, cy = (x0 + j * pitch_x) * s, (y0 + i * pitch_y) * s
+                cx, cy = (x0 + j * pitch_x) * s, row_y(y0, i, pitch_y, gaps) * s
                 r = 2.0 * s
                 dr.ellipse([cx - r, cy - r, cx + r, cy + r], outline=40, width=max(1, int(0.25 * s)))
                 lab = labels[j] if first is not None else str(i)
@@ -202,15 +208,37 @@ def make_foreign_sheet(dpi: int = 200, seed: int = 0) -> tuple[np.ndarray, dict]
     bubble_grid(150, 60, 10, 8, 5.5, 6.0, "")
     dr.rectangle([145 * s, 55 * s, 197 * s, 119 * s], outline=0, width=int(0.4 * s))
     gray = np.array(img)
+    extra = (19 // 5) * 2.6 if uneven else 0.0  # added height of a 20-row block
     design = {
         "kind": "imported", "img_w": gray.shape[1], "img_h": gray.shape[0], "page_w": W, "page_h": H,
         "regions": [
-            {"type": "answers", "x": 27.0, "y": 56.75, "w": 24.0, "h": 130.0, "first_question": 1, "count": 20, "options": 4},
-            {"type": "answers", "x": 92.0, "y": 56.75, "w": 24.0, "h": 130.0, "first_question": 21, "count": 20, "options": 4},
+            {"type": "answers", "x": 27.0, "y": 56.75, "w": 24.0, "h": 130.0 + extra, "first_question": 1, "count": 20, "options": 4},
+            {"type": "answers", "x": 92.0, "y": 56.75, "w": 24.0, "h": 130.0 + extra, "first_question": 21, "count": 20, "options": 4},
             {"type": "id_grid", "x": 147.25, "y": 57.0, "w": 44.0, "h": 60.0, "digits": 8, "kind": "student_id"},
         ],
     }
+    if sloppy:
+        # Regions drawn by hand: shifted and slightly mis-sized.
+        r2 = np.random.default_rng(seed + 99)
+        for reg in design["regions"]:
+            reg["x"] += float(r2.uniform(-sloppy, sloppy))
+            reg["y"] += float(r2.uniform(-sloppy, sloppy))
+            reg["w"] *= float(r2.uniform(0.96, 1.04))
+            reg["h"] *= float(r2.uniform(0.97, 1.03))
     return gray, design
+
+
+def foreign_truth_layout(design_exact: dict, uneven: bool = False) -> dict:
+    """Layout with the true bubble positions (for marking synthetic scans)."""
+    from ..design.imported import compile_imported
+
+    layout = compile_imported({**design_exact, "image": design_exact.get("image") or "x"})[0]
+    if uneven:  # mirror make_foreign_sheet(uneven=True): extra gap every 5 rows
+        for q in layout["answers"]:
+            i = (q["question"] - 1) % 20
+            for o in q["options"]:
+                o["cy"] = 60 + i * 6.5 + (i // 5) * 2.6
+    return layout
 
 
 def make_foreign_scan(blank: np.ndarray, layout: dict, spec: MarkSpec, dpi: int = 200, seed: int = 0, **degrade_kw) -> np.ndarray:

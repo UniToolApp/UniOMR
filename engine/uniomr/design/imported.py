@@ -45,6 +45,31 @@ def _int(v: Any, default: int, lo: int, hi: int) -> int:
     return min(max(x, lo), hi)
 
 
+SNAP_MIN_QUALITY = 0.6
+
+
+def region_key(r: dict) -> str:
+    """Signature of everything that determines the drawn grid; a stored snap
+    is only valid for the geometry it was computed from."""
+    keys = ("type", "x", "y", "w", "h", "count", "options", "orientation", "option_order", "digits", "value_order", "digit_order")
+    return "|".join(str(r.get(k)) for k in keys)
+
+
+def _clean_snap(snap: Any, expected: int) -> dict | None:
+    if not isinstance(snap, dict):
+        return None
+    c = snap.get("centers")
+    if not isinstance(c, list) or len(c) != expected:
+        return None
+    try:
+        centers = [[round(float(a), 3), round(float(b), 3)] for a, b in c]
+        return {"key": str(snap.get("key", "")), "centers": centers, "radius": round(float(snap.get("radius", 0)), 3),
+                "quality": round(float(snap.get("quality", 0)), 3), "moved_mm": round(float(snap.get("moved_mm", 0)), 2),
+                "method": str(snap.get("method") or "")[:12]}
+    except (TypeError, ValueError):
+        return None
+
+
 def normalize_region(r: dict, page_w: float, page_h: float) -> dict | None:
     t = r.get("type")
     if t not in ("answers", "id_grid"):
@@ -77,6 +102,8 @@ def normalize_region(r: dict, page_w: float, page_h: float) -> dict | None:
             value_order=r.get("value_order") if r.get("value_order") in ("0-9", "1-0") else "0-9",
             digit_order=r.get("digit_order") if r.get("digit_order") in ("ltr", "rtl") else "ltr",
         )
+    expected = out["count"] * out["options"] if t == "answers" else out["digits"] * 10
+    out["snap"] = _clean_snap(r.get("snap"), expected)
     return out
 
 
@@ -106,8 +133,29 @@ def _r(v: float) -> float:
     return round(v, 3)
 
 
+def active_snap(r: dict) -> dict | None:
+    s = r.get("snap")
+    if s and s.get("key") == region_key(r) and s.get("quality", 0) >= SNAP_MIN_QUALITY:
+        return s
+    return None
+
+
 def region_bubbles(r: dict) -> dict:
-    """Bubble centres for one region (also used by the editor preview)."""
+    """Bubble centres for one region (also used by the editor preview).
+    Uses the positions matched to the printed bubbles when available."""
+    snap = active_snap(r)
+    if snap:
+        g = region_bubbles({**r, "snap": None})
+        it = iter(snap["centers"])
+        rad = r["radius"] or snap["radius"]
+        items = [o for q in g["questions"] for o in q["options"]] if r["type"] == "answers" else [o for c in g["columns"] for o in c["options"]]
+        for o in items:
+            cx, cy = next(it)
+            o["cx"], o["cy"], o["r"] = cx, cy, _r(rad)
+        if r["type"] == "answers":
+            for q in g["questions"]:
+                q["number_anchor"] = [q["options"][0]["cx"], q["options"][0]["cy"]]
+        return g
     if r["type"] == "answers":
         n, k = r["count"], r["options"]
         rows, cols = (n, k) if r["orientation"] == "rows" else (k, n)

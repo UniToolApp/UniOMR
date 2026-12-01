@@ -239,6 +239,38 @@ def _reference(layout: dict, ppm: float) -> dict:
     return ref
 
 
+def _near(Ha: np.ndarray, Hb: np.ndarray, shape: tuple) -> bool:
+    """Do two transforms map the page corners to nearly the same places?"""
+    h, w = shape[:2]
+    pts = np.float32([[0, 0], [w, 0], [w, h], [0, h]]).reshape(-1, 1, 2)
+    a = cv2.perspectiveTransform(pts, Ha.astype(np.float64))
+    b = cv2.perspectiveTransform(pts, Hb.astype(np.float64))
+    return float(np.abs(a - b).max()) < 0.02 * max(h, w)
+
+
+def _ecc_refine(gray: np.ndarray, ref: dict, Hm: np.ndarray, size: tuple, ppm: float) -> tuple[np.ndarray, np.ndarray]:
+    """Warp with ``Hm`` and refine by ECC on lighting-normalised images,
+    coarse to fine (sub-pixel accurate; full resolution is ~15x slower)."""
+    warped = cv2.warpPerspective(gray, Hm, size, flags=cv2.INTER_LINEAR, borderValue=255)
+    norm_w = normalise_illumination(warped, ppm)
+    warp = np.eye(3, dtype=np.float32)
+    try:
+        for f, iters in ((0.15, 50), (0.3, 30)):
+            tmpl = cv2.resize(ref["canon_norm"], None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
+            inp = cv2.resize(norm_w, None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
+            S = np.diag([f, f, 1.0]).astype(np.float32)
+            w0 = S @ warp @ np.linalg.inv(S)  # current estimate at this scale
+            _, w0 = cv2.findTransformECC(tmpl, inp, w0.astype(np.float32), cv2.MOTION_HOMOGRAPHY,
+                                         (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, iters, 1e-6), None, 3)
+            warp = np.linalg.inv(S) @ w0 @ S
+        if np.abs(warp[:2, 2]).max() < 4 * ppm:  # ignore implausible refinements
+            warped = cv2.warpPerspective(warped, warp, size, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=255)
+            Hm = np.linalg.inv(warp.astype(np.float64)) @ Hm
+    except cv2.error:
+        pass
+    return warped, Hm
+
+
 def align_reference(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> AlignResult:
     """Align a scan of an imported sheet to its blank reference copy.
 
@@ -262,34 +294,39 @@ def align_reference(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> A
                              {"matches": len(good)})
     src = np.float32([kps[m.queryIdx].pt for m in good])
     dst = np.float32([ref["kps"][m.trainIdx].pt for m in good])
-    H_small, mask = cv2.findHomography(src, dst, cv2.RANSAC, 3.0, maxIters=5000, confidence=0.999)
-    inliers = int(mask.sum()) if mask is not None else 0
-    if H_small is None or inliers < 20:
+    # A flatbed scan is (nearly) a similarity transform of the sheet. Fitting
+    # that first is far more robust than a free homography, which can lock
+    # onto the repeated bubble pattern with a skewed, wrong solution.
+    A, amask = cv2.estimateAffinePartial2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=3.0, maxIters=5000, confidence=0.999)
+    candidates: list[np.ndarray] = []
+    inliers = 0
+    if A is not None and amask is not None and int(amask.sum()) >= 20:
+        inliers = int(amask.sum())
+        A3 = np.vstack([A, [0, 0, 1]])
+        keep = amask.ravel().astype(bool)
+        Hh, hmask = cv2.findHomography(src[keep], dst[keep], cv2.RANSAC, 3.0, maxIters=2000, confidence=0.999)
+        if Hh is not None and _near(Hh, A3, small.shape):
+            candidates.append(Hh)
+        candidates.append(A3)
+    H_free, mask = cv2.findHomography(src, dst, cv2.RANSAC, 3.0, maxIters=5000, confidence=0.999)
+    if H_free is not None and mask is not None and int(mask.sum()) >= 20:
+        inliers = max(inliers, int(mask.sum()))
+        candidates.append(H_free)
+    if not candidates:
         raise SheetReadError("alignment_failed", "This scan does not match the sheet layout", {"inliers": inliers})
     S_scan = np.diag([t, t, 1.0])
     S_ref = np.diag([1 / ref["s"], 1 / ref["s"], 1.0])
-    Hm = ref["to_canon"] @ S_ref @ H_small @ S_scan
     W, H = layout["page"]["width"], layout["page"]["height"]
     size = (int(round(W * ppm)), int(round(H * ppm)))
-    warped = cv2.warpPerspective(gray, Hm, size, flags=cv2.INTER_LINEAR, borderValue=255)
-    # ECC refinement on lighting-normalised images, coarse to fine
-    # (sub-pixel accurate; full resolution would be ~15x slower).
-    norm_w = normalise_illumination(warped, ppm)
-    warp = np.eye(3, dtype=np.float32)
-    try:
-        for f, iters in ((0.15, 50), (0.3, 30)):
-            tmpl = cv2.resize(ref["canon_norm"], None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
-            inp = cv2.resize(norm_w, None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
-            S = np.diag([f, f, 1.0]).astype(np.float32)
-            w0 = S @ warp @ np.linalg.inv(S)  # current estimate at this scale
-            _, w0 = cv2.findTransformECC(tmpl, inp, w0.astype(np.float32), cv2.MOTION_HOMOGRAPHY,
-                                         (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, iters, 1e-6), None, 3)
-            warp = np.linalg.inv(S) @ w0 @ S
-        if np.abs(warp[:2, 2]).max() < 4 * ppm:  # ignore implausible refinements
-            warped = cv2.warpPerspective(warped, warp, size, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=255)
-            Hm = np.linalg.inv(warp.astype(np.float64)) @ Hm
-    except cv2.error:
-        pass
+    best = None
+    for H_small in candidates:
+        warped, Hm = _ecc_refine(gray, ref, ref["to_canon"] @ S_ref @ H_small @ S_scan, size, ppm)
+        score = region_match(normalise_illumination(warped, ppm), ref["canon_norm"], layout)
+        if best is None or score > best[0]:
+            best = (score, warped, Hm)
+        if score >= 0.5:  # verified: the page matches the blank sheet
+            break
+    _, warped, Hm = best
     angle = float(np.degrees(np.arctan2(Hm[1, 0], Hm[0, 0])))
     rotation = int(round(-angle / 90.0)) % 4 * 90
     return AlignResult(warped, Hm, rotation, 0.0, {"inliers": [inliers, len(good)]})
@@ -437,6 +474,55 @@ def refine_offsets(norm: np.ndarray, layout: dict, ppm: float = PX_PER_MM, searc
     return out
 
 
+def mean_darkness(norm: np.ndarray, base: np.ndarray | None, cx_mm: float, cy_mm: float, r_mm: float, inner: float,
+                  dx: float = 0.0, dy: float = 0.0, ppm: float = PX_PER_MM) -> float:
+    """Average added darkness (0..1) inside the bubble: how much darker the
+    scan is than the blank sheet at the same spot. Sensitive to light pencil,
+    unlike a fixed dark-pixel threshold."""
+    oy, ox = _disk_offsets(r_mm * inner * ppm)
+    ys = np.clip(np.round((cy_mm + dy) * ppm).astype(int) + oy, 0, norm.shape[0] - 1)
+    xs = np.clip(np.round((cx_mm + dx) * ppm).astype(int) + ox, 0, norm.shape[1] - 1)
+    scan = norm[ys, xs].astype(np.float32)
+    if base is None:
+        ref = np.float32(250.0)  # normalised paper level
+    else:
+        by = np.clip(np.round(cy_mm * ppm).astype(int) + oy, 0, base.shape[0] - 1)
+        bx = np.clip(np.round(cx_mm * ppm).astype(int) + ox, 0, base.shape[1] - 1)
+        ref = base[by, bx].astype(np.float32)
+    return float(np.clip(ref - scan, 0, 255).mean() / 255.0)
+
+
+def adaptive_scores(values: dict, min_sep: float = 0.10) -> dict:
+    """Per-sheet adaptive marking score.
+
+    The bubbles of one sheet are split into two groups (Otsu's method on the
+    1-D darkness values); each bubble's score is its position between the
+    "empty" and "marked" group means (0 = like the empty bubbles, 1 = like the
+    student's own marks). Without a clear separation (blank sheet, all marks
+    alike) an absolute scale is used instead."""
+    if not values:
+        return {}
+    keys = list(values)
+    v = np.array([values[k] for k in keys], np.float64)
+    order = np.sort(v)
+    best, thr = -1.0, None
+    for i in range(1, len(order)):
+        a, b = order[:i], order[i:]
+        between = len(a) * len(b) * (a.mean() - b.mean()) ** 2
+        if between > best:
+            best, thr = between, (order[i - 1] + order[i]) / 2
+    lo_vals, hi_vals = v[v <= thr], v[v > thr]
+    if len(hi_vals) and len(lo_vals):
+        lo, hi = float(np.median(lo_vals)), float(np.median(hi_vals))
+    else:
+        lo = hi = 0.0
+    if hi - lo >= min_sep and hi >= 0.12:
+        sc = np.clip((v - lo) / (hi - lo), 0, 1.2)
+    else:
+        sc = np.clip(v / 0.45, 0, 1.2)  # absolute fallback (typical full mark ~0.45)
+    return {k: float(x) for k, x in zip(keys, sc)}
+
+
 def classify(ratios: list[float], p: ReadParams) -> dict:
     """Decide which options of one row are marked. Never guesses silently."""
     marked = [i for i, f in enumerate(ratios) if f >= p.filled_threshold]
@@ -449,6 +535,12 @@ def classify(ratios: list[float], p: ReadParams) -> dict:
         conf = min(1.0, (p.empty_threshold - top) / p.empty_threshold + 0.5)
         return {"marked": [], "flag": "blank", "confidence": round(max(0.0, conf), 3)}
     if len(marked) >= 2:
+        weakest = min(ratios[i] for i in marked)
+        if weakest < 0.75 * top:
+            # One strong mark plus clearly weaker ones: an erasure left behind,
+            # or a real second answer? Not decidable automatically -> review.
+            return {"marked": [order[0]], "flag": "ambiguous", "confidence": round(min(0.5, (top - weakest) / span / 2), 3),
+                    "note": "uneven_multiple"}
         return {"marked": marked, "flag": "multiple", "confidence": round(min(1.0, (ratios[marked[1]] - p.empty_threshold) / span), 3)}
     if len(marked) == 1 and not uncertain:
         conf = min(1.0, (top - p.filled_threshold) / span + 0.6) * min(1.0, (top - second) / span)
@@ -478,6 +570,9 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
             # Subtract ink printed inside the empty bubble (letters, outline).
             base = baseline_ratio(layout, key, cx, cy, r, inner, p.pixel_dark_level)
             v = max(0.0, (v - base) / (1.0 - base)) if base < 0.9 else v
+            # Light pencil: the per-sheet adaptive score sees marks that stay
+            # below the fixed dark-pixel threshold.
+            v = max(v, min(1.0, adaptive.get(key, 0.0)))
         return v
 
     # Imported sheets are aligned to their reference copy precisely (ECC); the
@@ -488,6 +583,24 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         al.markers["match"] = match
     else:
         offsets = refine_offsets(norm, layout)
+
+    # Per-sheet adaptive scores (handles light pencil): imported sheets.
+    adaptive: dict = {}
+    if reference:
+        base_img = _reference(layout, PX_PER_MM)["canon_norm"]
+        dark_vals = {}
+        for q in layout["answers"]:
+            dx, dy = offsets.get(q["block"], (0.0, 0.0))
+            for o in q["options"]:
+                dark_vals[("q", q["question"], o["index"])] = mean_darkness(norm, base_img, o["cx"], o["cy"], o["r"], inner, dx, dy)
+        adaptive = adaptive_scores(dark_vals)
+        id_vals = {}
+        for f in layout["id_fields"]:
+            dx, dy = offsets.get(f["block"], (0.0, 0.0))
+            for col in f["columns"]:
+                for o in col["options"]:
+                    id_vals[("id", f["kind"], col["position"], o["value"])] = mean_darkness(norm, base_img, o["cx"], o["cy"], o["r"], inner, dx, dy)
+        adaptive.update(adaptive_scores(id_vals))
     local_error = max((float(np.hypot(*v)) for v in offsets.values()), default=0.0)
 
     answers = []
@@ -495,6 +608,11 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         dx, dy = offsets.get(q["block"], (0.0, 0.0))
         ratios = [ratio(("q", q["question"], o["index"]), o["cx"], o["cy"], o["r"], dx, dy) for o in q["options"]]
         c = classify(ratios, p)
+        if reference and c["flag"] == "ok" and max(ratios) < 0.8:
+            # Much lighter than this student's other marks (scores are relative
+            # to the sheet's own marks): possibly an erasure left behind.
+            c["confidence"] = min(c["confidence"], 0.4)
+            c.setdefault("note", "lighter_than_usual")
         # Answers are reported with canonical letters A-E (by option index),
         # independent of the printed label set (Latin, Arabic or numeric).
         labels = [CANONICAL[i] for i in c["marked"]]

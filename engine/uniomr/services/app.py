@@ -221,7 +221,7 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
         name = self._check_name(name)
         if design is None:
             design = default_design(int(question_count), int(options), orientation, language)
-        design = normalize_any(design)
+        design = self._snapped(normalize_any(design))
         now = utcnow()
         cur = self.db.execute(
             "INSERT INTO templates(name, description, design_json, created_at, updated_at) VALUES (?,?,?,?,?)",
@@ -233,7 +233,7 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
         row = self._template_row(id)
         new_name = self._check_name(name, row["id"]) if name is not None else row["name"]
         new_desc = str(description)[:500] if description is not None else row["description"]
-        new_design = json.dumps(normalize_any(design), ensure_ascii=False) if design is not None else row["design_json"]
+        new_design = json.dumps(self._snapped(normalize_any(design)), ensure_ascii=False) if design is not None else row["design_json"]
         self.db.execute(
             "UPDATE templates SET name = ?, description = ?, design_json = ?, updated_at = ? WHERE id = ?",
             (new_name, new_desc, new_design, utcnow(), row["id"]),
@@ -316,6 +316,29 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
                   "page_w": pw, "page_h": ph, "regions": []}
         self.db.log("info", "templates", "Imported existing sheet", {"file": fname})
         return self.templates_create(name, description, design)
+
+    def _snapped(self, design: dict) -> dict:
+        """Imported sheets: match drawn regions to the printed bubbles."""
+        if not is_imported(design) or not design.get("image"):
+            return design
+        from ..omr.snap import snap_design
+
+        p = self._sheet_image_path(design["image"])
+        return snap_design(design, str(p))[0] if p.exists() else design
+
+    def designer_snap(self, design: dict, force: bool = False) -> dict:
+        """Snap the regions of an imported sheet to its printed bubbles and
+        report per-region quality (editor preview)."""
+        from ..omr.snap import snap_design
+
+        d = normalize_any(design)
+        if not is_imported(d):
+            raise ServiceError("invalid", "Not an imported sheet")
+        p = self._sheet_image_path(d["image"])
+        if not p.exists():
+            raise ServiceError("not_found", "The blank sheet image is missing")
+        d, report = snap_design(d, str(p), force=bool(force))
+        return {"design": d, "regions": report}
 
     def templates_sheet_image(self, id: int) -> dict:
         row = self._template_row(id)
@@ -589,6 +612,7 @@ METHODS = {
     "templates.sheet_image": "templates_sheet_image",
     "designer.elements": "designer_elements",
     "designer.toggle": "designer_toggle",
+    "designer.snap": "designer_snap",
     "scan.grid": "scan_grid",
     "scan.set_cells": "scan_set_cells",
     "scan.approve": "scan_approve",

@@ -2,7 +2,19 @@
 // for a region, used for the live preview while drawing/dragging.
 import type { Region } from "@/lib/types";
 
+export const SNAP_MIN_QUALITY = 0.6;
+
+/** The engine's match to the printed bubbles, when present and good. */
+export function activeSnap(r: Region) {
+  return r.snap && r.snap.quality >= SNAP_MIN_QUALITY ? r.snap : null;
+}
+
 export function regionBubbles(r: Region): [number, number, number][] {
+  const snap = activeSnap(r);
+  if (snap) {
+    const rad = r.radius || snap.radius;
+    return snap.centers.map(([cx, cy]) => [cx, cy, rad] as [number, number, number]);
+  }
   const out: [number, number, number][] = [];
   if (r.type === "answers") {
     const [rows, cols] = r.orientation === "rows" ? [r.count, r.options] : [r.options, r.count];
@@ -17,8 +29,13 @@ export function regionBubbles(r: Region): [number, number, number][] {
   } else {
     const cw = r.w / r.digits, ch = r.h / 10;
     const rad = r.radius || 0.36 * Math.min(cw, ch);
-    for (let c = 0; c < r.digits; c++)
-      for (let v = 0; v < 10; v++) out.push([r.x + (c + 0.5) * cw, r.y + (v + 0.5) * ch, rad]);
+    for (let c = 0; c < r.digits; c++) {
+      const cc = r.digit_order === "rtl" ? r.digits - 1 - c : c;
+      for (let v = 0; v < 10; v++) {
+        const row = r.value_order === "0-9" ? v : (v + 9) % 10;
+        out.push([r.x + (cc + 0.5) * cw, r.y + (row + 0.5) * ch, rad]);
+      }
+    }
   }
   return out;
 }

@@ -167,12 +167,27 @@ discrimination) and report contents are documented in
 ## Existing (non-UniOMR) sheets
 
 `design/imported.py` describes a sheet by a blank reference image plus
-rectangular regions (answer blocks, ID grids); bubble centres are the centres
-of an even grid inside each region. The compiled layout carries
+rectangular regions (answer blocks, ID grids). A hand-drawn rectangle is never
+exact and many printed forms are unevenly spaced (extra gap every 5 rows), so
+`omr/snap.py` matches each region to the bubbles printed on the blank copy:
+ring-contrast filtering finds the bubble outlines (one radius per region,
+interior ignored so printed letters don't pull), the detections are clustered
+into exactly the expected rows and columns, and each bubble takes its row's y
+and column's x (fallback: windowed snapping with row/column medians). The snap
+is stored with a signature of the region's geometry and dropped as soon as the
+region changes; without a good snap the even grid inside the rectangle is used.
+Snapping runs whenever an imported template is saved (`designer.snap` for the
+editor preview). The compiled layout carries
 `registration = {"mode": "reference"}`. For such layouts the reader
 (`omr/reader.py: align_reference`) aligns each scan to the reference by ORB
 feature matching with RANSAC (any rotation, scale, shift, perspective), refines
-with ECC on lighting-normalised images, then refines each region by
+with ECC on lighting-normalised images (a similarity transform is fitted
+first, because a free homography can lock onto the repeated bubble pattern;
+each candidate is verified against the blank sheet and the best one kept), then refines each region by
 normalised template matching within ±3 mm. The weakest region match is a
 confidence score: scans below 0.30 are flagged `alignment_poor` for review.
-Fill ratios have the blank sheet's own ink (printed letters) subtracted.
+Fill ratios have the blank sheet's own ink (printed letters) subtracted, and
+are combined with a per-sheet adaptive score (Otsu split of each bubble's added
+darkness versus the blank sheet) so light pencil is read. A second mark much
+weaker than the first (erasure residue?) and a lone mark much lighter than the
+student's other marks go to review instead of being decided automatically.

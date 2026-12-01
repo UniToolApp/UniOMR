@@ -12,7 +12,7 @@ import type { AnswerRegion, IdRegion, ImportedDesign, Issue, Region, SelfTestRes
 import { cn } from "@/lib/utils";
 import { PX_PER_MM } from "./Canvas";
 import { IssuesList, Section } from "./Panels";
-import { newRegion, regionBubbles } from "./regions";
+import { activeSnap, newRegion, regionBubbles } from "./regions";
 import { useZoomPan } from "./useZoomPan";
 
 type Drag =
@@ -56,9 +56,20 @@ export function ImportedEditor({ tpl }: { tpl: Template }) {
     const h = setTimeout(async () => {
       setSave("saving");
       try {
-        await api.templates.update(tpl.id, { design: d as never });
+        const res = await api.templates.update(tpl.id, { design: d as never });
         saved.current = d;
         setSave("saved");
+        // The engine matched the regions to the printed bubbles while saving:
+        // take its snaps for regions that haven't changed since.
+        const snaps = new Map(((res.design as ImportedDesign).regions || []).map((r) => [r.id, r.snap ?? null]));
+        const sent = new Map(d.regions.map((r) => [r.id, r]));
+        if (alive && d.regions.some((r) => !r.snap && snaps.get(r.id))) {
+          hist.replace((cur) => {
+            const next = { ...cur, regions: cur.regions.map((r) => (sent.get(r.id) === r && !r.snap && snaps.get(r.id) ? { ...r, snap: snaps.get(r.id) } : r)) };
+            if (cur === d) saved.current = next;
+            return next;
+          });
+        }
       } catch (e) {
         setSave("failed");
         toast("error", (e as Error).message);
@@ -85,7 +96,7 @@ export function ImportedEditor({ tpl }: { tpl: Template }) {
     return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
   };
   const setRegion = (id: string, patch: Partial<Region>) =>
-    hist.set((cur) => ({ ...cur, regions: cur.regions.map((r) => (r.id === id ? ({ ...r, ...patch } as Region) : r)) }));
+    hist.set((cur) => ({ ...cur, regions: cur.regions.map((r) => (r.id === id ? ({ ...r, ...patch, snap: null } as Region) : r)) }));
   const removeRegion = (id: string) => {
     hist.set((cur) => ({ ...cur, regions: cur.regions.filter((r) => r.id !== id) }));
     setSel(undefined);
@@ -204,6 +215,7 @@ export function ImportedEditor({ tpl }: { tpl: Template }) {
                     <button type="button" onClick={() => setSel(r.id)} className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-start text-[13px]", sel === r.id ? "bg-accent-soft text-accent-strong" : "hover:bg-surface-2")}>
                       {r.type === "answers" ? <Grid3x3 className="size-4" /> : <Hash className="size-4" />}
                       <span className="flex-1">{r.type === "answers" ? `${t("imp.questions")} ${r.first_question}–${r.first_question + r.count - 1}` : t(`des.kind.${r.kind}` as TKey)}</span>
+                      <SnapBadge r={r} />
                     </button>
                   </li>
                 ))}
@@ -326,4 +338,12 @@ function RegionProps({ r, onChange, onDelete }: { r: Region; onChange: (p: Parti
       <Button variant="danger" size="sm" className="self-start" onClick={onDelete}><Trash2 />{t("des.delete")}</Button>
     </Section>
   );
+}
+
+function SnapBadge({ r }: { r: Region }) {
+  const { t } = useI18n();
+  if (!r.snap) return <span title={t("imp.snapPending")} className="size-2 rounded-full bg-border" />;
+  return activeSnap(r)
+    ? <span title={t("imp.snapOk")} className="rounded-full bg-accent-soft px-1.5 text-[10.5px] text-accent-strong">✓</span>
+    : <span title={t("imp.snapWeak")} className="rounded-full bg-warning/15 px-1.5 text-[10.5px] text-warning">!</span>;
 }
