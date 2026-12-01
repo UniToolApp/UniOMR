@@ -599,15 +599,22 @@ def decode_qr(warped: np.ndarray, layout: dict, ppm: float = PX_PER_MM, gray: np
             _, rb = cv2.threshold(re, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
             yield rb
 
-    det = cv2.QRCodeDetector()
-    for img in candidates():
-        try:
-            text, _, _ = det.detectAndDecode(img)
-        except cv2.error:
-            continue
-        if text:
-            parsed = parse_qr_payload(text)
-            return parsed or {"raw": text}
+    # Two independent detectors: the classic one and the ArUco-based one
+    # (different finder-pattern search), each on every candidate image.
+    detectors = [cv2.QRCodeDetector()]
+    if hasattr(cv2, "QRCodeDetectorAruco"):
+        detectors.append(cv2.QRCodeDetectorAruco())
+    imgs = list(candidates())
+    imgs.append(cv2.resize(crop, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_LINEAR))
+    for det in detectors:
+        for img in imgs:
+            try:
+                text, _, _ = det.detectAndDecode(img)
+            except cv2.error:
+                continue
+            if text:
+                parsed = parse_qr_payload(text)
+                return parsed or {"raw": text}
     return None
 
 

@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e "engine[dev]"
+      - run: pip install -c engine/constraints.txt -e "engine[dev]"
       - run: python -m pytest -q
         working-directory: engine
 
@@ -53,7 +53,7 @@ jobs:
       - name: Build engine sidecar
         shell: pwsh
         run: |
-          pip install -e engine pyinstaller
+          pip install -c engine/constraints.txt -e engine pyinstaller
           ./scripts/build-engine.ps1
       - name: Smoke-test the frozen engine
         shell: pwsh

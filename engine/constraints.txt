@@ -1,0 +1,13 @@
+# Exact versions the engine is tested and shipped with (used by CI for both the
+# tests and the Windows build). Update deliberately, then run the full tests.
+arabic-reshaper==3.1.0
+charset-normalizer==3.5.3
+et-xmlfile==2.0.0
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+openpyxl==3.1.5
+pillow==13.0.0
+pypdfium2==5.15.2
+python-bidi==0.6.12
+reportlab==5.1.2
+pyinstaller==6.22.3
