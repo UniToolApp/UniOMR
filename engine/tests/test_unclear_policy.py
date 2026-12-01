@@ -1,0 +1,65 @@
+"""Unclear marks: 'ask' keeps them for review; 'wrong' decides them as no
+answer without asking, and switching back reopens them."""
+
+import base64
+import json
+
+import cv2
+
+from uniomr.paths import DataDirs
+from uniomr.rpc.server import Dispatcher
+from uniomr.services.app import Services
+from uniomr.testing.synth import make_scan, random_spec
+
+
+def call(svc, method, **params):
+    r = Dispatcher(svc).handle({"id": 1, "method": method, "params": params})
+    assert "error" not in r, r["error"]
+    return r["result"]
+
+
+def test_unclear_policy_roundtrip(tmp_path):
+    svc = Services(DataDirs(tmp_path))
+    tpl = call(svc, "templates.create", name="Q10", question_count=10, options=4)
+    exam = call(svc, "exams.create", name="E", template_id=tpl["id"], marks_per_question=1)
+    call(svc, "exams.set_key", id=exam["id"], answers={str(i + 1): "A" for i in range(10)})
+    design = json.loads(svc.db.scalar("SELECT design_json FROM sheet_layouts WHERE layout_id = ?", (exam["layout_id"],)))
+    from uniomr.pdf.renderer import render_pdf
+    _, lay = render_pdf(design, {})
+    call(svc, "students.save", student={"student_number": "20230001", "full_name": "Test Student"})
+    spec = random_spec(lay, seed=1, blank_rate=0.0, student_id="20230001")
+    spec.answers = {q: "A" for q in range(1, 11)}
+    img, _ = make_scan(design, spec, dpi=200, serial=1)
+    ok, buf = cv2.imencode(".png", img)
+    pid = call(svc, "scan.import", exam_id=exam["id"], files=[{"name": "s.png", "data_base64": base64.b64encode(buf.tobytes()).decode()}])["added"][0]
+    call(svc, "scan.process", paper_id=pid)
+    # Make question 3 unclear, as the reader would for a light / X mark.
+    svc.db.execute("UPDATE recognized_answers SET flag = 'ambiguous', detected = '', final_answer = NULL WHERE paper_id = ? AND question_no = 3", (pid,))
+    svc.db.execute("UPDATE scanned_papers SET status = 'needs_review' WHERE id = ?", (pid,))
+
+    p = call(svc, "omr.params_get")["params"]
+    assert p["unclear_policy"] == "ask"
+    call(svc, "omr.params_set", params={**p, "unclear_policy": "wrong"})
+    assert call(svc, "scan.apply_unclear", exam_id=exam["id"])["papers_changed"] == 1
+    row = call(svc, "scan.grid", exam_id=exam["id"])["rows"][0]
+    assert row["status"] == "processed", row["flags"]
+    assert row["cells"][2] == {"v": "", "k": "blank", "u": 1, "c": "A"}
+    assert row["score"] == 9  # question 3 counts as no answer
+
+    call(svc, "omr.params_set", params={**p, "unclear_policy": "ask"})
+    call(svc, "scan.apply_unclear", exam_id=exam["id"])
+    row = call(svc, "scan.grid", exam_id=exam["id"])["rows"][0]
+    assert row["status"] == "needs_review" and row["cells"][2]["k"] == "unclear"
+
+    # A manual choice is kept whatever the policy.
+    call(svc, "scan.set_cells", paper_id=pid, answers={"3": "A"})
+    call(svc, "omr.params_set", params={**p, "unclear_policy": "wrong"})
+    call(svc, "scan.apply_unclear", exam_id=exam["id"])
+    assert call(svc, "scan.grid", exam_id=exam["id"])["rows"][0]["cells"][2]["v"] == "A"
+
+
+def test_bad_policy_rejected(tmp_path):
+    svc = Services(DataDirs(tmp_path))
+    p = call(svc, "omr.params_get")["params"]
+    r = Dispatcher(svc).handle({"id": 1, "method": "omr.params_set", "params": {"params": {**p, "unclear_policy": "maybe"}}})
+    assert "error" in r

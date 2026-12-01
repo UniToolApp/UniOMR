@@ -156,7 +156,7 @@ export interface StudentResult {
 }
 export interface OmrParams {
   filled_threshold: number; empty_threshold: number; pixel_dark_level: number; dominance_margin: number;
-  review_confidence: number; max_alignment_error_mm: number;
+  review_confidence: number; max_alignment_error_mm: number; unclear_policy: "ask" | "wrong";
 }
 export interface Calibration {
   marked: { count: number; p1: number; median: number }; empty: { count: number; p99: number; median: number };
@@ -167,7 +167,7 @@ export interface Calibration {
 export interface FileOut { path: string; file_name: string; bytes: number; data_base64?: string }
 
 export type CellKind = "ok" | "blank" | "multiple" | "unclear" | "edited" | "none";
-export interface GridCell { v: string | null; k: CellKind; c?: string }
+export interface GridCell { v: string | null; k: CellKind; c?: string; u?: number }
 export interface GridRow {
   id: number; status: PaperRow["status"]; flags: string[]; file_name: string; page_index: number;
   student_number_read: string | null; student_id: number | null; full_name: string | null; student_number: string | null;

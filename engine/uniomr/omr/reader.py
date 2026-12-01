@@ -52,6 +52,9 @@ class ReadParams:
     review_confidence: float = 0.60
     # Maximum tolerated registration residual (mm) before the page is flagged.
     max_alignment_error_mm: float = 1.5
+    # Unclear marks (light, X, tick, partly shaded, ...): "ask" sends them to
+    # review; "wrong" decides them as no answer (zero marks) without asking.
+    unclear_policy: str = "ask"
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ReadParams":

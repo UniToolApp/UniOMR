@@ -96,6 +96,8 @@ class ScanningMixin:
             raise ServiceError("validation", "Thresholds must satisfy 0 < empty < filled < 1")
         if not 40 <= p.pixel_dark_level <= 230:
             raise ServiceError("validation", "Dark level must be between 40 and 230")
+        if p.unclear_policy not in ("ask", "wrong"):
+            raise ServiceError("validation", "Unclear-mark policy must be 'ask' or 'wrong'")
         from dataclasses import asdict
 
         self.db.execute("INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -226,13 +228,16 @@ class ScanningMixin:
                 flags.append("student_unknown")
             elif student.get("_not_enrolled"):
                 flags.append("student_not_enrolled")
+        # "Count unclear marks as wrong": decide them as no answer now, so they
+        # neither score nor send the paper to review (still editable later).
+        auto_wrong = (result.get("params") or {}).get("unclear_policy") == "wrong"
         with self.db.transaction() as c:
             c.execute("DELETE FROM recognized_answers WHERE paper_id = ?", (paper["id"],))
             for a in result["answers"]:
                 c.execute(
                     "INSERT INTO recognized_answers(paper_id, question_no, detected, fill_ratios_json, confidence, flag, final_answer, corrected) VALUES (?,?,?,?,?,?,?,0)",
                     (paper["id"], a["question"], a["detected"], json.dumps(a["ratios"]), a["confidence"], a["flag"],
-                     None),
+                     "" if auto_wrong and a["needs_review"] else None),
                 )
             c.execute(
                 """UPDATE scanned_papers SET status = 'pending', layout_ref = ?, sheet_serial = ?, student_number_read = ?,
@@ -246,7 +251,7 @@ class ScanningMixin:
                  utcnow(), exam_version, (result.get("version") or {}).get("value") or None, paper["id"]),
             )
         flags += self._duplicate_flags(paper["id"], exam["id"], serial, student["id"] if student else None)
-        needs_review = any(a["needs_review"] for a in result["answers"]) or bool(flags)
+        needs_review = (not auto_wrong and any(a["needs_review"] for a in result["answers"])) or bool(flags)
         self.db.execute("UPDATE scanned_papers SET status = ?, flags_json = ? WHERE id = ?",
                         ("needs_review" if needs_review else "processed", json.dumps(sorted(set(flags))), paper["id"]))
         self.grade_paper(paper["id"])  # type: ignore[attr-defined]
@@ -523,9 +528,13 @@ class GridMixin:
                 if r is None:
                     cells.append({"v": None, "k": "none"})
                     continue
+                unclear_read = r["flag"] == "ambiguous" or (r["flag"] == "ok" and r["confidence"] < params.review_confidence)
                 if r["final_answer"] is not None:
                     v = r["final_answer"]
                     kind = "edited" if r["corrected"] else ("blank" if v == "" else "multiple" if len(v) > 1 else "ok")
+                    if kind == "blank" and unclear_read:  # decided automatically ("count unclear as wrong")
+                        cells.append({"v": "", "k": "blank", "u": 1, "c": (r["detected"] or "ABCDE"[int(np.argmax(json.loads(r["fill_ratios_json"]) or [0]))])})
+                        continue
                 elif r["flag"] == "ambiguous":
                     v, kind = None, "unclear"
                 else:
@@ -545,6 +554,31 @@ class GridMixin:
                          "id_problem": id_problem, "cells": cells})
         return {"exam_id": exam["id"], "questions": questions, "rows": rows, "versions": letters, "key_by": key_by(exam),
                 "keys": {v: {str(q): k[0] for q, k in m.items()} for v, m in vkeys.items()}}
+
+    def scan_apply_unclear(self, exam_id: int) -> dict:
+        """Apply the current unclear-mark policy to papers already read (not
+        approved ones): "wrong" decides open unclear answers as no answer;
+        "ask" reopens the ones that were decided automatically."""
+        exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
+        params = self._params()  # type: ignore[attr-defined]
+        unclear = "(flag = 'ambiguous' OR (flag = 'ok' AND confidence < ?))"
+        changed = 0
+        for p in self.db.all("SELECT * FROM scanned_papers WHERE exam_id = ? AND status IN ('processed', 'needs_review')", (exam["id"],)):
+            with self.db.transaction() as c:
+                if params.unclear_policy == "wrong":
+                    n = c.execute(f"UPDATE recognized_answers SET final_answer = '' WHERE paper_id = ? AND final_answer IS NULL AND {unclear}",
+                                  (p["id"], params.review_confidence)).rowcount
+                else:
+                    n = c.execute(f"UPDATE recognized_answers SET final_answer = NULL WHERE paper_id = ? AND final_answer = '' AND corrected = 0 AND {unclear}",
+                                  (p["id"], params.review_confidence)).rowcount
+                open_ = c.execute(f"SELECT COUNT(*) FROM recognized_answers WHERE paper_id = ? AND final_answer IS NULL AND {unclear}",
+                                  (p["id"], params.review_confidence)).fetchone()[0]
+                flags = json.loads(p["flags_json"] or "[]")
+                c.execute("UPDATE scanned_papers SET status = ? WHERE id = ?", ("needs_review" if open_ or flags else "processed", p["id"]))
+            if n:
+                changed += 1
+                self.grade_paper(p["id"])  # type: ignore[attr-defined]
+        return {"papers_changed": changed, "policy": params.unclear_policy}
 
     def scan_set_cells(self, paper_id: int, answers: dict[str, str] | None = None, student_number: str | None = None,
                        version: str | None = None) -> dict:

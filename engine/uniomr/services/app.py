@@ -784,6 +784,7 @@ METHODS = {
     "scan.import": "scan_import",
     "scan.process": "scan_process",
     "scan.process_many": "scan_process_many",
+    "scan.apply_unclear": "scan_apply_unclear",
     "scan.warm_up": "scan_warm_up",
     "scan.list": "scan_list",
     "scan.paper": "scan_paper",

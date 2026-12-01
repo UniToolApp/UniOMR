@@ -2,14 +2,14 @@ import { Gauge, RotateCcw, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { NumberInput, Select } from "@/components/ui/input";
-import { Card, CardHeader, Spinner } from "@/components/ui/misc";
+import { Card, CardHeader, Segmented, Spinner } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import type { Calibration, OmrParams } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
 
-const KEYS: { k: keyof OmrParams; step: number; min: number; max: number }[] = [
+const KEYS: { k: Exclude<keyof OmrParams, "unclear_policy">; step: number; min: number; max: number }[] = [
   { k: "filled_threshold", step: 0.01, min: 0.05, max: 0.95 },
   { k: "empty_threshold", step: 0.01, min: 0.01, max: 0.9 },
   { k: "pixel_dark_level", step: 1, min: 40, max: 230 },
@@ -40,6 +40,13 @@ export function RecognitionSettings() {
         </>} />
       {!p ? <div className="p-5"><Spinner /></div> : (
         <div className="grid gap-6 p-5 lg:grid-cols-2">
+          <div className="space-y-2 rounded-lg border border-border bg-surface-2/50 p-4 lg:col-span-2">
+            <div className="text-[13.5px] font-semibold">{t("set.unclear")}</div>
+            <p className="text-[12.5px] text-muted">{t("set.unclearHint")}</p>
+            <Segmented value={p.unclear_policy ?? "ask"} onChange={(v) => void save({ ...p, unclear_policy: v })} options={[
+              { value: "ask", label: t("set.unclear.ask") }, { value: "wrong", label: t("set.unclear.wrong") },
+            ]} />
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {KEYS.map(({ k, step, min, max }) => (
               <label key={k} className="flex flex-col gap-1 text-[13px]">

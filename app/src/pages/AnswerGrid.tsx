@@ -3,14 +3,16 @@ import { groupLabel, groupTitle } from "@/lib/groups";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Input, Select } from "@/components/ui/input";
+import { Select } from "@/components/ui/input";
 import { Badge, Card, Segmented, Spinner, Switch } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { api, fileToBase64, isTauri, pickOpenPaths } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
-import type { AnswerGridData, CellKind, GridRow, KeyRead } from "@/lib/types";
+import type { AnswerGridData, CellKind, GridRow, KeyRead, OmrParams } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { SheetPeek } from "./SheetPeek";
+import { StudentPicker } from "./StudentPicker";
 
 const LETTERS = "ABCDE";
 // Arabic keyboard letters that sit on the same keys / mean the same option.
@@ -35,6 +37,21 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
   const [data, setData] = useState<AnswerGridData>();
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [showCorrect, setShowCorrect] = useState(false);
+  const [omr, setOmr] = useState<OmrParams>();
+  useEffect(() => { api.omr.params().then((r) => setOmr(r.params)).catch(() => {}); }, []);
+  const setUnclear = async (wrong: boolean) => {
+    if (!omr) return;
+    try {
+      const r = await api.omr.setParams({ ...omr, unclear_policy: wrong ? "wrong" : "ask" });
+      setOmr(r.params);
+      const a = await api.scan.applyUnclear(examId);
+      toast("success", t(wrong ? "grid.unclearOn" : "grid.unclearOff", { n: a.papers_changed }));
+      await load();
+      onChanged();
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  };
   const [sel, setSel] = useState<Sel>(null);
   const [idDraft, setIdDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -90,7 +107,10 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
   };
   const saveId = async (row: GridRow, number: string) => {
     try {
-      replaceRow(await api.scan.setCells(row.id, { student_number: number.trim() }));
+      const r = await api.scan.setCells(row.id, { student_number: number.trim() });
+      replaceRow(r);
+      setIdDraft(r.student_number ?? number.trim());
+      toast("success", t("pick.saved", { name: r.full_name ?? number }));
       onChanged();
     } catch (e) {
       toast("error", (e as Error).message);
@@ -157,19 +177,28 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
         <span className="flex-1" />
         <Switch label={t("grid.onlyProblems")} checked={onlyProblems} onChange={setOnlyProblems} />
         <Switch label={t("grid.showCorrect")} checked={showCorrect} onChange={setShowCorrect} />
+        {omr && <Switch label={t("grid.unclearSwitch")} checked={omr.unclear_policy === "wrong"} onChange={(v) => void setUnclear(v)} />}
         <Button variant="primary" disabled={busy} onClick={() => approveAll()}><CheckCheck />{t("grid.approveReady")}</Button>
       </div>
 
-      {/* Editing bar: big rounded buttons for the selected cell */}
-      <div className="flex min-h-14 flex-wrap items-center gap-3 border-b border-border bg-accent-soft/40 px-4 py-2 text-[13px]">
+      {/* Editing bar: the student's own sheet zoomed to the selected cell, and
+          big buttons to decide the answer (or who the sheet belongs to). */}
+      <div className={cn("flex min-h-14 flex-col gap-3 border-b border-border bg-accent-soft/40 px-4 py-3 text-[13px] lg:flex-row lg:items-start", !sel && "py-2")}>
+        {sel && selRow && selRow.status !== "failed" && selRow.status !== "pending" && (
+          <div key={selRow.id} className="u-scale-in w-full shrink-0 lg:order-last lg:w-[min(46%,600px)]">
+            <SheetPeek paperId={selRow.id} focus={sel.col === "id" ? { kind: "id" } : { kind: "q", q: data.questions[sel.col].q }}
+              value={sel.col === "id" ? undefined : selCell?.v ?? (selCell?.k === "unclear" ? null : undefined)}
+              keyLetters={sel.col === "id" ? undefined : (multiV ? data.keys?.[selRow.exam_version ?? ""]?.[String(selQ?.q)] : selQ?.key)} />
+          </div>
+        )}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
         {!sel || !selRow ? <span className="text-muted">{t("grid.hint")}</span> : sel.col === "id" ? (
           <>
-            <span className="font-medium" dir="auto">{selRow.full_name ?? t("rs.unknownStudent")}</span>
-            <span className="text-muted">{t("rv.studentId")}:</span>
-            <Input dir="ltr" inputMode="numeric" className="w-40" value={idDraft} onChange={(e) => setIdDraft(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void saveId(selRow, idDraft)} autoFocus />
-            <Button size="sm" variant="primary" onClick={() => saveId(selRow, idDraft)}>{t("common.save")}</Button>
-            {selRow.student_number_read && <span className="text-[12px] text-muted">{t("rv.read")}: <span className="tabular">{selRow.student_number_read}</span></span>}
+            <div className="w-full">
+              <div className="font-medium" dir="auto">{selRow.full_name ?? t("rs.unknownStudent")}</div>
+              {selRow.id_problem && <div className="text-[12px] text-violet-700 dark:text-violet-300">{t(`flag.${selRow.id_problem}` as TKey)}</div>}
+            </div>
+            <StudentPicker initial={idDraft} read={selRow.student_number_read} onPick={(n) => saveId(selRow, n)} />
           </>
         ) : (
           <>
@@ -193,10 +222,13 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
               })}
             </div>
             <Button size="sm" onClick={() => saveCell(selRow, sel.col as number, "")}>{t("rv.blankAnswer")}</Button>
-            {selCell?.k === "unclear" && selCell.c && <span className="text-[12px] text-muted">{t("grid.probably")} <b>{selCell.c}</b></span>}
-            <span className="text-[12px] text-muted">{t("grid.keysHint")}</span>
+            {(selCell?.k === "unclear" || selCell?.u) && selCell.c && <span className="text-[12px] text-muted">{t("grid.probably")} <b>{selCell.c}</b></span>}
+            {selCell?.u ? <span className="w-full text-[12px] text-warning">{t("grid.autoWrong")}</span> : null}
+            {selCell?.k === "multiple" && <span className="w-full text-[12px] text-rose-600">{t("grid.multipleWrong")}</span>}
+            <span className="w-full text-[12px] text-muted">{t("grid.keysHint")}</span>
           </>
         )}
+        </div>
       </div>
 
       <div ref={gridRef} tabIndex={0} onKeyDown={onKey} className="max-h-[calc(100vh-380px)] overflow-auto outline-none">
@@ -226,7 +258,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
                         className={cn("min-w-0 flex-1 rounded-lg px-2 py-1 text-start", r.id_problem ? KIND_STYLE.noid : "hover:bg-surface-2")}
                         title={r.id_problem ? t(`flag.${r.id_problem}` as TKey) : undefined}>
                         <div className="truncate font-medium" dir="auto">{r.full_name ?? (r.id_problem ? t(`flag.${r.id_problem}` as TKey) : "—")}</div>
-                        <div className="tabular text-[11px] text-muted">{r.student_number ?? r.student_number_read ?? "—"}</div>
+                        <div className="tabular text-[11px] text-muted"><span dir="ltr">{r.student_number ?? r.student_number_read ?? "—"}</span></div>
                       </button>
                       {r.status === "needs_review" && (
                         <button type="button" title={t("grid.approveRow")} aria-label={t("grid.approveRow")} onClick={() => approveAll([r.id])}
@@ -257,9 +289,11 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
                     return (
                       <td key={ci} className="border-b border-border p-0.5">
                         <button type="button" dir="ltr" onClick={() => { setSel({ row: ri, col: ci }); gridRef.current?.focus(); }}
-                          className={cn("flex h-8 w-full min-w-[30px] items-center justify-center rounded-lg font-semibold", KIND_STYLE[c.k], right,
+                          title={c.u ? t("grid.autoWrong") : undefined}
+                          className={cn("relative flex h-8 w-full min-w-[30px] items-center justify-center rounded-lg font-semibold transition-[outline-color,background-color] duration-150", KIND_STYLE[c.k], right,
                             isSel && "outline outline-2 outline-offset-0 outline-accent")}>
                           {cellText(c)}
+                          {c.u ? <span className="absolute end-0.5 top-0.5 size-1.5 rounded-full bg-amber-500" /> : null}
                         </button>
                       </td>
                     );
