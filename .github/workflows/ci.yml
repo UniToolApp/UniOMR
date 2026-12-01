@@ -37,6 +37,7 @@ jobs:
         working-directory: app
 
   windows-installer:
+    timeout-minutes: 45
     needs: [engine-tests, frontend]
     runs-on: windows-latest
     steps:

@@ -84,9 +84,24 @@ def serve_stdio(dispatcher: Dispatcher) -> None:
     process default to the ANSI code page (e.g. cp1252/cp1256), which would
     corrupt or fail on Arabic text.
     """
-    out = sys.stdout.buffer
-    inp = sys.stdin.buffer
-    # Keep stdout exclusively for protocol messages; stray prints go to stderr.
+    import os
+
+    # The protocol uses private copies of the stdin/stdout pipes; fd 0 becomes
+    # NUL and fd 1 goes to stderr. Worker processes started later therefore
+    # never touch the protocol pipes: on Windows a child process that inspects
+    # an inherited pipe while this process is blocked reading it hangs at
+    # start-up (the grading run used to stall there), and stray prints can
+    # never corrupt the protocol.
+    inp = os.fdopen(os.dup(0), "rb")
+    out = os.fdopen(os.dup(1), "wb")
+    try:
+        null = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(null, 0)
+        os.close(null)
+        os.dup2(2, 1)
+    except OSError:
+        pass
+    sys.stdin = open(os.devnull, encoding="utf-8")  # noqa: SIM115
     sys.stdout = sys.stderr
     lock = threading.Lock()
 

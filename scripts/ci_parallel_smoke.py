@@ -17,6 +17,20 @@ exe = sys.argv[1]
 data = tempfile.mkdtemp()
 p = subprocess.Popen([exe, "--stdio", "--data-dir", data], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8",
                      env={**__import__("os").environ, "UNIOMR_WORKERS": "2"})
+# Watchdog: a hang must fail this step quickly, not run until the job limit.
+import threading  # noqa: E402
+
+
+def _watchdog():
+    import os
+    import time
+    time.sleep(600)
+    print("TIMEOUT: the frozen engine did not answer within 10 minutes", flush=True)
+    p.kill()
+    os._exit(3)
+
+
+threading.Thread(target=_watchdog, daemon=True).start()
 assert json.loads(p.stdout.readline()) == {"event": "ready"}
 n = 0
 
@@ -49,6 +63,18 @@ for pid, spec in zip(ids, specs):
     ans = {a["question_no"]: a["detected"] for a in call("scan.paper", paper_id=pid, include_image=False)["answers"]}
     assert all(ans[q] == spec.answers.get(q, "") for q in ans), pid
 print("parallel recognition in frozen engine: OK")
+# Background grading run (worker processes started while the engine is
+# waiting on its input pipe: this hung on Windows before 0.16.1).
+import time  # noqa: E402
+ids2 = call("scan.import", exam_id=exam["id"], files=[{**f, "name": "again-" + f["name"]} for f in files[:1]])["added"]
+st = call("scan.job_start", exam_id=exam["id"], paper_ids=ids + ids2)
+for _ in range(600):
+    st = call("scan.job_status")
+    if not st["running"]:
+        break
+    time.sleep(0.1)
+assert not st["running"] and st["done"] == len(ids + ids2) and st["failed"] == 0, st
+print("background grading in frozen engine: OK")
 # Excel report (openpyxl in the frozen build).
 assert call("reports.excel", exam_id=exam["id"], lang="ar")["bytes"] > 5000
 # Update check over HTTPS (frozen ssl + Windows certificate store).
