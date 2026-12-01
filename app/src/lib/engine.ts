@@ -80,6 +80,8 @@ export const api = {
     arrange: (design: Design, position: string) => call<{ design: Design; notes: string[] }>("designer.arrange", { design, position }),
     addBlock: (design: Design, block_type: string, attrs: Record<string, unknown> = {}) => call<Design>("designer.add_block", { design, block_type, attrs }),
     selfTest: (design: Design) => call<SelfTestResult>("designer.self_test", { design }),
+    detectRegion: (design: unknown, region_id: string) =>
+      call<{ detected: { rows: number; cols: number; radius: number } | null; patch: Record<string, unknown> }>("designer.detect_region", { design, region_id }),
   },
   sheets: {
     export: (p: { template_id: number; copies: number; numbered: boolean; out_path?: string; return_data?: boolean }) =>
@@ -94,6 +96,7 @@ export const api = {
   students: {
     list: (p: { search?: string; department?: string; exam_id?: number } = {}) => call<Student[]>("students.list", p),
     facets: () => call<StudentFacets>("students.facets"),
+    idLength: () => call<{ digits: number | null; students: number; lengths: { digits: number; count: number }[] }>("students.id_length"),
     save: (student: Partial<Student>) => call<Student>("students.save", { student }),
     remove: (ids: number[]) => call<{ deleted: number }>("students.delete", { ids }),
     import: (p: { filename: string; data_base64: string; mode: "preview" | "commit"; update_existing?: boolean; enrol_exam_id?: number }) =>

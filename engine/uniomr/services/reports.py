@@ -98,67 +98,12 @@ class ReportsMixin:
 
     # ---------------------------------------------------------------- Excel
     def reports_excel(self, exam_id: int, lang: str = "ar", out_path: str | None = None, return_data: bool = False) -> dict:
-        from openpyxl import Workbook
-        from openpyxl.styles import Alignment, Font, PatternFill
-        from openpyxl.utils import get_column_letter
+        """Results workbook in the layout of Remark Office OMR's reports
+        (see ``excel_report.py``)."""
+        from .excel_report import build_workbook
 
-        ctx = self._report_ctx(exam_id)
-        exam = ctx["exam"]
-        rows = self.results_list(exam_id)  # type: ignore[attr-defined]
-        qstats = self.results_question_stats(exam_id)  # type: ignore[attr-defined]
-        summary = self.results_summary(exam_id)  # type: ignore[attr-defined]
-        wb = Workbook()
-        head_font = Font(bold=True, color="FFFFFF")
-        head_fill = PatternFill("solid", fgColor="3F8A5F")
-
-        def sheet(ws, header, data, widths):
-            ws.sheet_view.rightToLeft = lang == "ar"
-            ws.append(header)
-            for c in ws[1]:
-                c.font, c.fill, c.alignment = head_font, head_fill, Alignment(horizontal="center", vertical="center", wrap_text=True)
-            for r in data:
-                ws.append(r)
-            for i, w in enumerate(widths, start=1):
-                ws.column_dimensions[get_column_letter(i)].width = w
-            ws.freeze_panes = "A2"
-            ws.auto_filter.ref = ws.dimensions
-
-        ws = wb.active
-        ws.title = "Results" if lang == "en" else "النتائج"
-        sheet(ws, [tr(k, lang) for k in ("rank", "number", "name", "department", "stage", "section", "correct", "incorrect", "blank", "score", "max", "pct", "grade", "serial")],
-              [[r["rank"], r["student_number"] or r["student_number_read"] or "", r["full_name"] or tr("unknown", lang), r["department"] or "",
-                r["stage"] or "", r["section"] or "", r["correct"], r["incorrect"], r["unanswered"], r["score"], r["max_score"],
-                r["percentage"], r["grade"], r["sheet_serial"] or ""] for r in rows],
-              [7, 14, 28, 16, 10, 10, 9, 9, 9, 9, 9, 8, 18, 9])
-
-        ws = wb.create_sheet("Questions" if lang == "en" else "الأسئلة")
-        letters = "ABCDE"[: max((len(q["options"]) for q in qstats), default=4)]
-        sheet(ws, [tr("question", lang), tr("key", lang), tr("p", lang), tr("difficulty", lang), tr("disc", lang)]
-              + [f"{x} %" for x in letters] + [tr("blank_pct", lang), tr("multi", lang), tr("wrong_top", lang)],
-              [[q["question"], q["key"], None if q["p"] is None else round(100 * q["p"], 1), tr(q["difficulty"], lang) if q["difficulty"] else "",
-                q["discrimination"]] + [next((o["pct"] for o in q["options"] if o["letter"] == x), None) for x in letters]
-               + [q["blank_pct"], q["multiple_pct"], (q["most_common_wrong"] or {}).get("letter", "")] for q in qstats],
-              [6, 8, 11, 12, 13] + [8] * len(letters) + [9, 10, 10])
-
-        ws = wb.create_sheet("Summary" if lang == "en" else "الملخص")
-        ws.sheet_view.rightToLeft = lang == "ar"
-        info = [(tr("results_title", lang), exam["name"]), (tr("date", lang), exam["exam_date"] or ""),
-                (tr("enrolled", lang), summary["enrolled"]), (tr("graded", lang), summary["graded"]), (tr("absent", lang), summary["absent"]),
-                (tr("mean", lang), summary["mean"]), (tr("median", lang), summary["median"]), (tr("stdev", lang), summary["stdev"]),
-                (tr("highest", lang), summary["highest"]), (tr("lowest", lang), summary["lowest"]), (tr("pass_rate", lang), summary["pass_rate"])]
-        for k, v in info:
-            ws.append([k, v])
-        ws.append([])
-        ws.append([tr("grades", lang), tr("count", lang)])
-        for g in summary["grade_distribution"]:
-            ws.append([g["grade"], g["count"]])
-        for row in ws.iter_rows(min_col=1, max_col=1):
-            for c in row:
-                c.font = Font(bold=True)
-        ws.column_dimensions["A"].width, ws.column_dimensions["B"].width = 28, 30
-        buf = io.BytesIO()
-        wb.save(buf)
-        return self._deliver(buf.getvalue(), exam, "results", "xlsx", out_path, return_data)
+        exam = self._report_ctx(exam_id)["exam"]
+        return self._deliver(build_workbook(self, exam_id, lang), exam, "results", "xlsx", out_path, return_data)
 
     # ---------------------------------------------------------------- PDF
     def reports_pdf(self, exam_id: int, kind: str = "results", lang: str = "ar", paper_ids: list[int] | None = None,

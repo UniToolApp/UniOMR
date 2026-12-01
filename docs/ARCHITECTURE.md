@@ -28,8 +28,16 @@
           ▼  %APPDATA%\edu.uniomr.desktop\  (uniomr.sqlite3, assets/, exports/, backups/, scans/)
 ```
 
-* **Offline by construction.** The engine contains no network code. The Tauri
-  UI talks to it only through process stdio. The development HTTP bridge
+* **Offline by construction.** All grading works without a network. The only
+  network code is the optional update check (`services/updates.py`): when the
+  user opens the Updates page, or leaves "check automatically" on (at most every
+  6 hours), it fetches the public release list from the GitHub API. A chosen
+  installer is downloaded to `<data>/updates/`, verified against the release's
+  `SHA256SUMS.txt`, and started by the shell (`install_update`), which then
+  quits so the installer can replace the program files. No exam, student or
+  result data is ever sent. Release notes come from `CHANGELOG.md` (CI copies
+  the version's section into the GitHub release). The Tauri
+  UI talks to the engine only through process stdio. The development HTTP bridge
   (`--http`) binds to 127.0.0.1, rejects non-localhost origins, and isn't used
   in the packaged app. The CSP allows only `self`, `data:`/`blob:` images and
   the Tauri IPC origin.

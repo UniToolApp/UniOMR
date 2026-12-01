@@ -1,9 +1,10 @@
 import {
   BarChart3, Building2, ClipboardList, FileText, LayoutDashboard, LayoutTemplate,
-  PenTool, ScanLine, Settings, Users,
+  PenTool, RefreshCw, ScanLine, Settings, Sparkles, Users,
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { useI18n, type TKey } from "@/lib/i18n";
+import { useAvailableUpdate } from "@/lib/updates";
 import { cn } from "@/lib/utils";
 
 export interface NavItem { key: string; label: TKey; icon: ComponentType<{ className?: string }>; phase?: number }
@@ -28,11 +29,12 @@ export const NAV: { group: TKey; items: NavItem[] }[] = [
       { key: "reports", label: "nav.reports", icon: FileText },
     ],
   },
-  { group: "nav.group.system", items: [{ key: "settings", label: "nav.settings", icon: Settings }] },
+  { group: "nav.group.system", items: [{ key: "settings", label: "nav.settings", icon: Settings }, { key: "updates", label: "nav.updates", icon: RefreshCw }] },
 ];
 
 export function Sidebar({ active }: { active: string }) {
   const { t } = useI18n();
+  const update = useAvailableUpdate();
   return (
     <aside className="flex w-60 shrink-0 flex-col border-e border-border bg-sidebar">
       <div className="flex items-center gap-2.5 px-4 pb-4 pt-5">
@@ -75,6 +77,11 @@ export function Sidebar({ active }: { active: string }) {
           </div>
         ))}
       </nav>
+      {update && (
+        <a href="#/updates" className="mx-2.5 mb-2 flex items-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-[12.5px] font-medium text-accent-strong hover:bg-accent/15">
+          <Sparkles className="size-4 shrink-0" />{t("upd.banner", { v: update })}
+        </a>
+      )}
       <div className="border-t border-border px-4 py-3 text-[11.5px] leading-snug text-muted">
         <span className="me-1.5 inline-block size-1.5 rounded-full bg-success align-middle" />
         {t("app.offline")}

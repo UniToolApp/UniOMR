@@ -215,3 +215,53 @@ def snap_design(design: dict, image_path: str, ppm: float | None = None, force: 
                        "quality": s.get("quality") if s else 0, "moved_mm": s.get("moved_mm") if s else 0,
                        "method": s.get("method") if s else None})
     return design, report
+
+
+def detect_grid(ref_norm: np.ndarray, rect: dict, ppm: float) -> dict | None:
+    """Count the printed bubbles inside a drawn rectangle: returns
+    {"rows", "cols", "radius"} or None when no clear bubble grid is found.
+    Used to fill in the number of questions / options / ID digits
+    automatically when the user draws a region."""
+    m = 2.0  # mm of margin: hand-drawn rectangles often cut the edge bubbles
+    x0, y0 = max(0, int((rect["x"] - m) * ppm)), max(0, int((rect["y"] - m) * ppm))
+    x1 = min(ref_norm.shape[1], int((rect["x"] + rect["w"] + m) * ppm))
+    y1 = min(ref_norm.shape[0], int((rect["y"] + rect["h"] + m) * ppm))
+    if x1 - x0 < 10 or y1 - y0 < 10:
+        return None
+    dark = 255.0 - ref_norm[y0:y1, x0:x1].astype(np.float32)
+    best = None
+    for rad in np.arange(0.9, 4.01, 0.15):
+        if rad * ppm < 2.5:
+            continue
+        resp = cv2.filter2D(dark, cv2.CV_32F, _ring_kernel(rad * ppm, 0.55, 1.45), borderType=cv2.BORDER_REPLICATE)
+        k = max(3, int(rad * ppm * 1.6) | 1)
+        peak = (resp == cv2.dilate(resp, np.ones((k, k), np.uint8))) & (resp > 0)
+        ys, xs = np.nonzero(peak)
+        if len(xs) < 4:
+            continue
+        vals = resp[ys, xs]
+        ref = float(np.percentile(vals, 95))
+        keep = vals > 0.5 * ref
+        px, py = (xs[keep] + x0) / ppm, (ys[keep] + y0) / ppm
+        # Only centres inside the drawn rectangle (with a little tolerance).
+        inside = (px >= rect["x"] - 0.6 * rad) & (px <= rect["x"] + rect["w"] + 0.6 * rad) & \
+                 (py >= rect["y"] - 0.6 * rad) & (py <= rect["y"] + rect["h"] + 0.6 * rad)
+        px, py, v = px[inside], py[inside], vals[keep][inside]
+        if len(px) < 4:
+            continue
+        gap = rad * 1.2
+        rg = [g for g in _clusters_1d(list(py), gap) if len(g) >= 2]
+        cg = [g for g in _clusters_1d(list(px), gap) if len(g) >= 2]
+        if not rg or not cg:
+            continue
+        rows, cols = len(rg), len(cg)
+        # A real grid: nearly every row x column crossing holds a bubble.
+        fill = len(px) / (rows * cols)
+        if fill < 0.85 or fill > 1.15:
+            continue
+        score = float(np.median(v)) * min(1.0, fill)
+        if best is None or score > best[0]:
+            best = (score, rows, cols, rad)
+    if best is None:
+        return None
+    return {"rows": best[1], "cols": best[2], "radius": round(float(best[3]), 2)}

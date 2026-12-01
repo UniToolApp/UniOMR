@@ -48,6 +48,12 @@ assert [x["status"] for x in out] and all(x["status"] != "failed" for x in out),
 for pid, spec in zip(ids, specs):
     ans = {a["question_no"]: a["detected"] for a in call("scan.paper", paper_id=pid, include_image=False)["answers"]}
     assert all(ans[q] == spec.answers.get(q, "") for q in ans), pid
+print("parallel recognition in frozen engine: OK")
+# Excel report (openpyxl in the frozen build).
+assert call("reports.excel", exam_id=exam["id"], lang="ar")["bytes"] > 5000
+# Update check over HTTPS (frozen ssl + Windows certificate store).
+upd = call("updates.check")
+assert upd["releases"] and upd["current"], upd
+print("update check in frozen engine: OK, latest", upd["latest"])
 p.stdin.close()
 p.wait(timeout=30)
-print("parallel recognition in frozen engine: OK")

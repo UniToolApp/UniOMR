@@ -295,7 +295,8 @@ def arrange(design: dict, info_position: str = "top") -> tuple[dict, list[str]]:
     return best[1], notes
 
 
-def default_design(question_count: int = 50, options: int = 4, orientation: str = "portrait", language: str = "bilingual") -> dict:
+def default_design(question_count: int = 50, options: int = 4, orientation: str = "portrait", language: str = "bilingual",
+                   id_digits: int | None = None) -> dict:
     instructions = (
         DEFAULT_INSTRUCTIONS["en"] if language == "en" else DEFAULT_INSTRUCTIONS["ar"] if language == "ar"
         else DEFAULT_INSTRUCTIONS["ar"] + "\n" + DEFAULT_INSTRUCTIONS["en"]
@@ -307,7 +308,7 @@ def default_design(question_count: int = 50, options: int = 4, orientation: str 
         {"type": "info_field", "key": "section"},
         {"type": "info_field", "key": "subject"},
         {"type": "info_field", "key": "signature"},
-        {"type": "id_grid", "kind": "student_id", "digits": 8},
+        {"type": "id_grid", "kind": "student_id", "digits": id_digits or 8},
         {"type": "qr", "size": 20},
         {"type": "text", "h": 34, "text": instructions, "font_size": 7},
         {"type": "answers", "question_count": question_count, "options": options},
@@ -365,7 +366,7 @@ def element_state(design: dict) -> dict[str, bool]:
     return out
 
 
-def toggle_element(design: dict, element: str, on: bool) -> tuple[dict, list[str]]:
+def toggle_element(design: dict, element: str, on: bool, id_digits: int | None = None) -> tuple[dict, list[str]]:
     """Switch one sheet element on/off. Adding or removing a block re-runs
     the design's auto-arrange preset so the sheet stays valid."""
     d = normalize_design(design)
@@ -390,6 +391,8 @@ def toggle_element(design: dict, element: str, on: bool) -> tuple[dict, list[str
     present = any(match(b) for b in d["blocks"])
     if on and not present:
         attrs = dict(spec)
+        if element == "student_id" and id_digits:
+            attrs["digits"] = id_digits
         if element == "instructions":
             from .model import DEFAULT_INSTRUCTIONS
 

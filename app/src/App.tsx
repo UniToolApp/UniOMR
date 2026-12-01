@@ -5,6 +5,7 @@ import { ProfilePage } from "./pages/Profile";
 import { TemplatesPage } from "./pages/Templates";
 import { DesignerPage } from "./designer/DesignerPage";
 import { SettingsPage } from "./pages/Settings";
+import { UpdatesPage } from "./pages/Updates";
 import { StudentsPage } from "./pages/Students";
 import { ExamsPage } from "./pages/Exams";
 import { ScanPage } from "./pages/Scan";
@@ -22,6 +23,7 @@ export function App() {
   else if (page === "templates") content = <TemplatesPage />;
   else if (page === "designer") content = <DesignerPage templateId={route[1] ? Number(route[1]) : undefined} />;
   else if (page === "settings") content = <SettingsPage />;
+  else if (page === "updates") content = <UpdatesPage />;
   else if (page === "students") content = <StudentsPage />;
   else if (page === "exams") content = <ExamsPage examId={num(1)} />;
   else if (page === "scan") content = <ScanPage examId={num(1)} reviewId={route[2] === "review" ? num(3) : undefined} />;

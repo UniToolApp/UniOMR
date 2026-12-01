@@ -1,8 +1,9 @@
 import { AlertCircle, AlertTriangle, CheckCircle2, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, NumberInput, Select, Textarea } from "@/components/ui/input";
 import { Segmented, Switch } from "@/components/ui/misc";
+import { api } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import type { AnswersBlock, Block, Design, IdGridBlock, InfoFieldBlock, InfoKey, Issue, QrBlock, TextBlock } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -211,6 +212,7 @@ export function Inspector({ block, page, onChange, onDelete }: { block?: Block; 
             <Segmented value={block.kind} onChange={(v) => set<IdGridBlock>({ kind: v })} options={[{ value: "student_id", label: t("des.kind.student_id") }, { value: "exam_code", label: t("des.kind.exam_code") }]} />
           </Field2>
           <Num label={t("des.digits")} value={block.digits} min={1} max={14} step={1} onChange={(v) => set<IdGridBlock>({ digits: Math.round(v) })} />
+          {block.kind === "student_id" && <AutoDigits current={block.digits} onSet={(n) => set<IdGridBlock>({ digits: n })} />}
           <Num label={t("des.bubbleD")} value={block.bubble_d} min={2.6} max={8} onChange={(v) => set<IdGridBlock>({ bubble_d: v })} />
           <Num label={t("des.colPitch")} value={block.col_pitch} min={3} max={15} onChange={(v) => set<IdGridBlock>({ col_pitch: v })} />
           <Num label={t("des.rowPitch")} value={block.row_pitch} min={2.5} max={15} onChange={(v) => set<IdGridBlock>({ row_pitch: v })} />
@@ -309,5 +311,21 @@ export function IssuesList({ issues, onSelect }: { issues: Issue[]; onSelect: (i
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Student-ID digits from the student list (longest student number). */
+function AutoDigits({ current, onSet }: { current: number; onSet: (n: number) => void }) {
+  const { t } = useI18n();
+  const [digits, setDigits] = useState<number | null>(null);
+  useEffect(() => {
+    api.students.idLength().then((r) => setDigits(r.digits)).catch(() => setDigits(null));
+  }, []);
+  if (!digits) return <p className="text-[12px] text-muted">{t("des.digitsHint")}</p>;
+  if (digits === current) return <p className="text-[12px] text-accent-strong">{t("des.digitsMatch").replace("{n}", String(digits))}</p>;
+  return (
+    <Button size="sm" variant="secondary" className="w-full" onClick={() => onSet(digits)}>
+      {t("des.digitsAuto").replace("{n}", String(digits))}
+    </Button>
   );
 }

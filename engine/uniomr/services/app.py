@@ -27,6 +27,7 @@ from ..pdf.renderer import SheetRenderError, render_pdf, render_preview_png
 from .base import ServiceError, b64, safe_filename
 from .exams import ExamsMixin
 from .grading import GradingMixin
+from .updates import UpdatesMixin
 from .reports import ReportsMixin
 from .scanning import GridMixin, ScanningMixin
 from .students import StudentsMixin
@@ -52,7 +53,7 @@ def _safe_filename(name: str) -> str:
     return safe_filename(name)
 
 
-class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin, ReportsMixin):
+class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin, ReportsMixin, UpdatesMixin):
     def __init__(self, dirs: DataDirs | None = None) -> None:
         self.dirs = (dirs or DataDirs()).ensure()
         self.db = Database(self.dirs.db_file)
@@ -220,7 +221,7 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
                          language: str = "bilingual") -> dict:
         name = self._check_name(name)
         if design is None:
-            design = default_design(int(question_count), int(options), orientation, language)
+            design = default_design(int(question_count), int(options), orientation, language, self._student_id_digits())
         design = self._snapped(normalize_any(design))
         now = utcnow()
         cur = self.db.execute(
@@ -384,8 +385,52 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
 
     # ================================================================ designer
     def designer_default_design(self, question_count: int = 50, options: int = 4, orientation: str = "portrait", language: str = "bilingual") -> dict:
-        return default_design(int(question_count), int(options), orientation, language)
+        return default_design(int(question_count), int(options), orientation, language, self._student_id_digits())
 
+    def _student_id_digits(self) -> int | None:
+        """Digits of the student-ID grid, from the student list: the length of
+        the longest student number (most universities use one fixed length)."""
+        lens = [len(r["n"]) for r in self.db.all("SELECT TRIM(student_number) AS n FROM students") if r["n"] and r["n"].isdigit()]
+        return min(14, max(lens)) if lens else None
+
+    def students_id_length(self) -> dict:
+        lens = [len(r["n"]) for r in self.db.all("SELECT TRIM(student_number) AS n FROM students") if r["n"] and r["n"].isdigit()]
+        counts: dict[int, int] = {}
+        for n in lens:
+            counts[n] = counts.get(n, 0) + 1
+        return {"digits": self._student_id_digits(), "students": len(lens),
+                "lengths": [{"digits": k, "count": v} for k, v in sorted(counts.items())]}
+
+    def designer_detect_region(self, design: dict, region_id: str) -> dict:
+        """Imported sheet: count the printed bubbles inside a drawn region and
+        set its number of questions / options / ID digits accordingly."""
+        from ..omr.reader import PX_PER_MM, SheetReadError, _reference
+        from ..omr.snap import detect_grid
+
+        d = normalize_any(design)
+        if not is_imported(d):
+            raise ServiceError("invalid", "Not an imported sheet")
+        r = next((x for x in d["regions"] if x["id"] == region_id), None)
+        if r is None:
+            raise ServiceError("not_found", "Region not found")
+        p = self._sheet_image_path(d["image"])
+        try:
+            ref = _reference({"registration": {"image_path": str(p), "image": d["image"]},
+                              "page": {"width": d["page_w"], "height": d["page_h"]}}, PX_PER_MM)["canon_norm"]
+        except SheetReadError as exc:
+            raise ServiceError("not_found", "The blank sheet image is missing") from exc
+        g = detect_grid(ref, r, PX_PER_MM)
+        patch: dict = {}
+        if g:
+            rows, cols = g["rows"], g["cols"]
+            if r["type"] == "answers":
+                if 2 <= cols <= 5 and rows >= cols:
+                    patch = {"orientation": "rows", "count": rows, "options": cols}
+                elif 2 <= rows <= 5 and cols > rows:
+                    patch = {"orientation": "columns", "count": cols, "options": rows}
+            elif rows == 10 and 1 <= cols <= 14:
+                patch = {"digits": cols}
+        return {"detected": g, "patch": patch}
     def designer_compile(self, design: dict) -> dict:
         layout, issues = compile_any(design)
         return {"layout": layout, "issues": issues, "design": normalize_any(design)}
@@ -410,7 +455,7 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
 
     def designer_toggle(self, design: dict, element: str, on: bool) -> dict:
         try:
-            d, notes = toggle_element(design, element, bool(on))
+            d, notes = toggle_element(design, element, bool(on), self._student_id_digits())
         except ValueError as exc:
             raise ServiceError("invalid", str(exc)) from exc
         return {"design": d, "notes": notes, "elements": element_state(d)}
@@ -613,6 +658,11 @@ METHODS = {
     "designer.elements": "designer_elements",
     "designer.toggle": "designer_toggle",
     "designer.snap": "designer_snap",
+    "updates.check": "updates_check",
+    "updates.download": "updates_download",
+    "updates.status": "updates_status",
+    "designer.detect_region": "designer_detect_region",
+    "students.id_length": "students_id_length",
     "scan.grid": "scan_grid",
     "scan.set_cells": "scan_set_cells",
     "scan.approve": "scan_approve",

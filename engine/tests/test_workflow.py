@@ -162,7 +162,13 @@ def test_full_scan_workflow(env):
     from openpyxl import load_workbook
 
     wb = load_workbook(io.BytesIO(base64.b64decode(x["data_base64"])))
-    assert len(wb.worksheets) == 3 and wb.worksheets[0].max_row == 5
+    assert [w.title for w in wb.worksheets] == ["درجات الطلاب", "إجابات الطلاب", "تحليل الأسئلة", "إحصاءات الاختبار", "توزيع التقديرات"]
+    grades, resp = wb.worksheets[0], wb.worksheets[1]
+    assert grades.max_row == 4 + 4 + 1  # title, info, blank, header, 4 students, class average
+    assert resp.cell(5, 1).value == "مفتاح الإجابة" and resp.cell(5, 6).value
+    en = load_workbook(io.BytesIO(base64.b64decode(call(svc, "reports.excel", exam_id=exam["id"], lang="en", return_data=True)["data_base64"])))
+    stats = {en["Test Statistics"].cell(r, 1).value: en["Test Statistics"].cell(r, 2).value for r in range(5, 24)}
+    assert stats["Number of graded papers"] == 4 and stats["Kuder-Richardson 20 (reliability)"] is not None
     for kind in ("results", "students", "questions", "statistics"):
         for lang in ("ar", "en"):
             p = call(svc, "reports.pdf", exam_id=exam["id"], kind=kind, lang=lang)

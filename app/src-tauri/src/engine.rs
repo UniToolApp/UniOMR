@@ -81,6 +81,13 @@ impl Engine {
         result
     }
 
+    /// Stop the engine process (before the app exits for an update).
+    pub fn stop(&self) {
+        if let Some(child) = self.child.lock().unwrap().take() {
+            let _ = child.kill();
+        }
+    }
+
     fn spawn(&self, app: &AppHandle) -> Result<(), String> {
         if let Some(old) = self.child.lock().unwrap().take() {
             let _ = old.kill();

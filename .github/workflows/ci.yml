@@ -139,6 +139,14 @@ jobs:
           find dist -type f \( -name '*.exe' -o -name '*.msi' \) -exec cp {} out/ \;
           ls -la out
           (cd out && sha256sum * > SHA256SUMS.txt)
+      - name: Release notes from CHANGELOG.md
+        if: steps.ver.outputs.publish == 'true'
+        run: |
+          v="${{ steps.ver.outputs.tag }}"
+          awk -v h="## $v" '$0==h{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "UniOMR $v" > notes.md
+          { cat notes.md; echo; echo "<!-- install -->"; echo "---"; echo; cat .github/release-install.md; } > release_body.md
+          cat release_body.md
       - uses: softprops/action-gh-release@v2
         if: steps.ver.outputs.publish == 'true'
         with:
@@ -146,18 +154,4 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: UniOMR ${{ steps.ver.outputs.tag }}
           files: out/*
-          body: |
-            UniOMR — offline university OMR answer sheets (Arabic / English).
-
-            **Install (Windows 10/11):** download the `.exe` installer below and run it.
-            The `.msi` is for IT departments deploying to many computers.
-
-            The installer is not code-signed yet: Windows SmartScreen warns on first run —
-            choose "More info" → "Run anyway". Verify downloads with `SHA256SUMS.txt`.
-
-            Recognition has been validated on synthetic scans only; test with real printed,
-            pencil-filled and scanned sheets before operational use.
-
-            ---
-            برنامج UniOMR لتصحيح أوراق الامتحانات الجامعية دون إنترنت. نزّل ملف ‎.exe‎ وشغّله.
-            المثبّت غير موقّع رقمياً بعد: اختر "More info" ثم "Run anyway".
+          body_path: release_body.md

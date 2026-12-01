@@ -119,6 +119,14 @@ export function ImportedEditor({ tpl }: { tpl: Template }) {
             const r = newRegion(g.type, +x.toFixed(2), +y.toFixed(2), +w.toFixed(2), +h.toFixed(2), nextQuestion());
             hist.set((cur) => ({ ...cur, regions: [...cur.regions, r] }));
             setSel(r.id);
+            // Count the printed bubbles inside the rectangle and fill in the
+            // number of questions / options / digits automatically.
+            api.designer.detectRegion({ ...d, regions: [...d.regions, r] }, r.id).then((res) => {
+              if (!Object.keys(res.patch).length) return;
+              hist.replace((cur) => ({ ...cur, regions: cur.regions.map((x) => (x.id === r.id && x.x === r.x && x.y === r.y && x.w === r.w && x.h === r.h ? ({ ...x, ...res.patch, snap: null } as Region) : x)) }));
+              const p = res.patch as { count?: number; options?: number; digits?: number };
+              toast("success", p.digits ? t("imp.detectedId").replace("{n}", String(p.digits)) : t("imp.detectedAnswers").replace("{q}", String(p.count)).replace("{o}", String(p.options)));
+            }).catch(() => {});
           }
           setDrawType(null);
         } else {
