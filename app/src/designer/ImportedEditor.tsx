@@ -15,6 +15,13 @@ import { IssuesList, Section } from "./Panels";
 import { activeSnap, newRegion, regionBubbles } from "./regions";
 import { useZoomPan } from "./useZoomPan";
 
+/** Fixed colours per kind of area, so answers and IDs are told apart at a
+ * glance whatever the app's colour theme: green for answers, violet for IDs. */
+const KIND = {
+  answers: { stroke: "#1f7a4d", fill: "rgba(31,122,77,.16)", soft: "rgba(31,122,77,.10)", text: "#1f7a4d" },
+  id_grid: { stroke: "#7c3aed", fill: "rgba(124,58,237,.15)", soft: "rgba(124,58,237,.10)", text: "#6d28d9" },
+} as const;
+
 type Drag =
   | { mode: "draw"; type: Region["type"]; x0: number; y0: number; x1: number; y1: number }
   | { mode: "move" | "resize"; id: string; sx: number; sy: number; dx: number; dy: number };
@@ -34,6 +41,7 @@ export function ImportedEditor({ tpl }: { tpl: Template }) {
   const [zoom, setZoom] = useState(1);
   const [sel, setSel] = useState<string>();
   const [drawType, setDrawType] = useState<Region["type"] | null>(null);
+  const [showIssues, setShowIssues] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [save, setSave] = useState<"saved" | "saving" | "dirty" | "failed">("saved");
@@ -210,9 +218,18 @@ export function ImportedEditor({ tpl }: { tpl: Template }) {
               <li>{t("imp.step4")}</li>
             </ol>
             <div className="grid gap-2">
-              <Button variant={drawType === "answers" ? "primary" : "secondary"} onClick={() => setDrawType(drawType === "answers" ? null : "answers")}><Grid3x3 />{t("imp.addAnswers")}</Button>
-              <Button variant={drawType === "id_grid" ? "primary" : "secondary"} onClick={() => setDrawType(drawType === "id_grid" ? null : "id_grid")}><Hash />{t("imp.addId")}</Button>
-              {drawType && <p className="rounded-xl bg-accent-soft px-3 py-2 text-[12.5px] text-accent-strong">{t("imp.drawNow")}</p>}
+              {(["answers", "id_grid"] as const).map((k) => {
+                const on = drawType === k;
+                const c = KIND[k];
+                return (
+                  <button key={k} type="button" aria-pressed={on} onClick={() => setDrawType(on ? null : k)}
+                    className="flex h-10 items-center justify-center gap-2 rounded-md border text-[13.5px] font-medium transition-colors [&_svg]:size-4"
+                    style={on ? { background: c.stroke, borderColor: c.stroke, color: "#fff" } : { borderColor: c.stroke, color: c.text, background: c.soft }}>
+                    {k === "answers" ? <Grid3x3 /> : <Hash />}{t(k === "answers" ? "imp.addAnswers" : "imp.addId")}
+                  </button>
+                );
+              })}
+              {drawType && <p className="rounded-md px-3 py-2 text-[12.5px]" style={{ background: KIND[drawType].soft, color: KIND[drawType].text }}>{t("imp.drawNow")}</p>}
             </div>
           </Section>
           <Section title={t("imp.regions")}>
@@ -221,7 +238,7 @@ export function ImportedEditor({ tpl }: { tpl: Template }) {
                 {d.regions.map((r) => (
                   <li key={r.id}>
                     <button type="button" onClick={() => setSel(r.id)} className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-start text-[13px]", sel === r.id ? "bg-accent-soft text-accent-strong" : "hover:bg-surface-2")}>
-                      {r.type === "answers" ? <Grid3x3 className="size-4" /> : <Hash className="size-4" />}
+                      {r.type === "answers" ? <Grid3x3 className="size-4" style={{ color: KIND.answers.stroke }} /> : <Hash className="size-4" style={{ color: KIND.id_grid.stroke }} />}
                       <span className="flex-1">{r.type === "answers" ? `${t("imp.questions")} ${r.first_question}–${r.first_question + r.count - 1}` : t(`des.kind.${r.kind}` as TKey)}</span>
                       <SnapBadge r={r} />
                     </button>
@@ -231,9 +248,12 @@ export function ImportedEditor({ tpl }: { tpl: Template }) {
             )}
           </Section>
           {selected && <RegionProps r={selected} onChange={(p) => setRegion(selected.id, p)} onDelete={() => removeRegion(selected.id)} />}
+          <p className="px-4 pb-1 pt-3 text-[12px] leading-relaxed text-muted">{t("imp.alignHint")}</p>
+          <p className="px-4 pb-4 text-[11.5px] text-muted">{t("sd.guidesHint")}</p>
         </aside>
 
-        <div ref={scrollRef} className="flex min-w-0 flex-1 overflow-auto bg-canvas">
+        <div className="relative flex min-w-0 flex-1">
+        <div ref={scrollRef} className="designer-desk flex min-w-0 flex-1 overflow-auto">
           <div data-pan-area="1" className="m-auto p-6">
             <div ref={pageRef} dir="ltr" onPointerDown={onPageDown}
               className={cn("relative bg-white shadow-[0_1px_3px_rgba(0,0,0,.12),0_8px_30px_rgba(0,0,0,.10)]", drawType && "cursor-crosshair")}
@@ -241,23 +261,24 @@ export function ImportedEditor({ tpl }: { tpl: Template }) {
               {img ? <img src={`data:image/png;base64,${img}`} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full select-none" /> : <div className="flex size-full items-center justify-center"><Spinner /></div>}
               <svg className="pointer-events-none absolute inset-0 size-full" viewBox={`0 0 ${d.page_w} ${d.page_h}`} preserveAspectRatio="none">
                 {shown.map((r) => regionBubbles(r).map(([cx, cy, rad], i) => (
-                  <circle key={`${r.id}-${i}`} cx={cx} cy={cy} r={rad} fill="rgba(63,138,95,.18)" stroke={r.type === "answers" ? "#2f7d4f" : "#7c3aed"} strokeWidth={0.25} />
+                  <circle key={`${r.id}-${i}`} cx={cx} cy={cy} r={rad} fill={KIND[r.type].fill} stroke={KIND[r.type].stroke} strokeWidth={0.25} />
                 )))}
                 {drag?.mode === "draw" && (
                   <rect x={Math.min(drag.x0, drag.x1)} y={Math.min(drag.y0, drag.y1)} width={Math.abs(drag.x1 - drag.x0)} height={Math.abs(drag.y1 - drag.y0)}
-                    fill="rgba(63,138,95,.08)" stroke="#2f7d4f" strokeWidth={0.4} strokeDasharray="1.5 1" />
+                    fill={KIND[drag.type].soft} stroke={KIND[drag.type].stroke} strokeWidth={0.4} strokeDasharray="1.5 1" />
                 )}
               </svg>
               {shown.map((r) => (
                 <div key={r.id} onPointerDown={(e) => startRegion(e, r.id, "move")}
-                  className={cn("absolute cursor-move rounded-md", sel === r.id ? "ring-2 ring-accent" : "ring-1 ring-accent/60 hover:ring-2", r.type === "id_grid" && sel !== r.id && "ring-violet-500/60")}
-                  style={{ left: r.x * scale, top: r.y * scale, width: r.w * scale, height: r.h * scale, pointerEvents: drawType ? "none" : "auto" }}>
-                  <span className="pointer-events-none absolute -top-5 left-0 whitespace-nowrap rounded bg-accent-strong px-1.5 text-[10px] text-white">
+                  className="absolute cursor-move rounded-md transition-shadow"
+                  style={{ left: r.x * scale, top: r.y * scale, width: r.w * scale, height: r.h * scale, pointerEvents: drawType ? "none" : "auto",
+                    boxShadow: `0 0 0 ${sel === r.id ? 2.5 : 1.5}px ${KIND[r.type].stroke}${sel === r.id ? "" : "b3"}`, background: sel === r.id ? KIND[r.type].soft : undefined }}>
+                  <span className="pointer-events-none absolute -top-5 left-0 whitespace-nowrap rounded px-1.5 text-[10px] text-white" style={{ background: KIND[r.type].stroke }}>
                     {r.type === "answers" ? `${r.first_question}–${r.first_question + r.count - 1} · ${r.options}` : `ID · ${r.digits}`}
                   </span>
                   {sel === r.id && (
                     <div onPointerDown={(e) => startRegion(e, r.id, "resize")} aria-label="Resize"
-                      className="absolute -bottom-2 -right-2 size-4 cursor-nwse-resize rounded-full border-2 border-white bg-accent shadow" />
+                      className="absolute -bottom-2 -right-2 size-4 cursor-nwse-resize rounded-full border-2 border-white shadow" style={{ background: KIND[r.type].stroke }} />
                   )}
                 </div>
               ))}
@@ -265,13 +286,25 @@ export function ImportedEditor({ tpl }: { tpl: Template }) {
           </div>
         </div>
 
-        <aside className="w-72 shrink-0 overflow-y-auto border-s border-border bg-surface">
-          <Section title={<span className="flex items-center gap-2">{t("des.issues")}{errors > 0 && <span className="rounded-full bg-danger px-1.5 text-[10px] text-white">{errors}</span>}</span>}>
-            <div className="-mx-4 -mb-4"><IssuesList issues={issues} onSelect={setSel} /></div>
-          </Section>
-          <p className="px-4 py-3 text-[12px] leading-relaxed text-muted">{t("imp.alignHint")}</p>
-          <p className="px-4 pb-3 text-[11.5px] text-muted">{t("sd.guidesHint")}</p>
-        </aside>
+        {/* Layout check: hidden until asked for. */}
+        <div className="pointer-events-none absolute bottom-4 end-5 flex flex-col items-end gap-2">
+          {showIssues && (
+            <div role="dialog" aria-label={t("des.issues")} className="pointer-events-auto w-[360px] overflow-hidden rounded-xl border border-border bg-surface shadow-[0_18px_48px_-12px_rgb(15_23_42/0.35)]">
+              <div className="border-b border-border px-4 py-2.5 text-[13px] font-semibold">{t("des.issues")}</div>
+              <div className="max-h-72 overflow-y-auto">
+                {issues.length ? <IssuesList issues={issues} onSelect={(id) => { setSel(id); setShowIssues(false); }} />
+                  : <p className="flex items-center gap-2 px-4 py-4 text-[13px] text-success"><CheckCircle2 className="size-4" />{t("sd.statusOk")}</p>}
+              </div>
+            </div>
+          )}
+          <button type="button" onClick={() => setShowIssues((v) => !v)} aria-expanded={showIssues}
+            className={cn("pointer-events-auto flex items-center gap-2 rounded-full border bg-surface/95 px-3.5 py-2 text-[12.5px] font-medium shadow-[0_6px_20px_-6px_rgb(15_23_42/0.35)] backdrop-blur transition-colors hover:bg-surface",
+              errors ? "border-danger/40 text-danger" : issues.length ? "border-warning/40 text-warning" : "border-border text-success")}>
+            {errors ? <XCircle className="size-4" /> : <CheckCircle2 className="size-4" />}
+            {errors ? t("sd.statusErrors", { n: errors }) : issues.length ? t("sd.statusWarnings", { n: issues.length }) : t("sd.checkOk")}
+          </button>
+        </div>
+        </div>
       </div>
 
       <Dialog open={!!check} onClose={() => setCheck(undefined)} title={t("des.check")} footer={<Button onClick={() => setCheck(undefined)}>{t("common.close")}</Button>}>
