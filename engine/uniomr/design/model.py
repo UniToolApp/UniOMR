@@ -35,7 +35,11 @@ LABEL_SETS: dict[str, list[str]] = {
     "latin": ["A", "B", "C", "D", "E"],
     "arabic": ["أ", "ب", "ج", "د", "هـ"],
     "numeric": ["1", "2", "3", "4", "5"],
+    # True / false questions: two bubbles.
+    "truefalse_ar": ["ص", "خ"],
+    "truefalse_en": ["T", "F"],
 }
+TRUE_FALSE_SETS = ("truefalse_ar", "truefalse_en")
 
 QUESTION_COUNT_PRESETS = (10, 20, 30, 50, 100, 150, 200)
 
@@ -124,6 +128,8 @@ def normalize_block(b: dict) -> dict | None:
         "x": _num(b.get("x"), 20, -50, 500),
         "y": _num(b.get("y"), 60, -50, 500),
     }
+    if b.get("locked"):  # editor-only: a locked element can't be dragged (no effect on the layout)
+        out["locked"] = True
     if t == "info_field":
         key = _choice(b.get("key"), tuple(INFO_FIELD_LABELS), "custom")
         out.update(
@@ -133,8 +139,8 @@ def normalize_block(b: dict) -> dict | None:
             h=_num(b.get("h"), 9, 6, 40),
         )
     elif t == "answers":
-        options = _int(b.get("options"), 4, 2, 5)
         label_set = _choice(b.get("label_set"), tuple(LABEL_SETS), "latin")
+        options = 2 if label_set in TRUE_FALSE_SETS else _int(b.get("options"), 4, 2, 5)
         out.update(
             question_start=_int(b.get("question_start"), 1, 1, 999),
             question_count=_int(b.get("question_count"), 50, 1, 300),
@@ -150,6 +156,9 @@ def normalize_block(b: dict) -> dict | None:
             # Reading direction of a row: question number then options.
             # "auto" = right-to-left when Arabic option labels are used.
             direction=_choice(b.get("direction"), ("auto", "ltr", "rtl"), "auto"),
+            # Optional section heading printed above the block, e.g.
+            # "القسم الأول: صح أو خطأ".
+            title=_str(b.get("title"), "", 80).strip(),
         )
     elif t == "id_grid":
         kind = _choice(b.get("kind"), tuple(ID_GRID_TITLES), "student_id")

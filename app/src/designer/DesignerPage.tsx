@@ -1,7 +1,7 @@
 import { FileImage } from "lucide-react";
 import { navigate } from "@/lib/router";
 import {
-  ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, CheckCircle2, FileDown, Grid3x3, Hash,
+  ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, BookOpen, CheckCircle2, Eye, FileDown, Grid3x3, Hash,
   Layers, LayoutGrid, Maximize, Minus, Plus, QrCode, Redo2, ShieldCheck, Stamp, TextCursorInput, Type, Undo2, XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -22,6 +22,8 @@ import { ExportDialog } from "./ExportDialog";
 import { Menu } from "./Menu";
 import { BlockList, Inspector, IssuesList, PageSettings } from "./Panels";
 import { ElementsPanel, LookPanel } from "./SimplePanels";
+import { DesignGuideDialog, FilledPreviewDialog } from "./DesignHelp";
+import { ArrangeBar, type AlignMode } from "./ArrangeBar";
 import { useZoomPan } from "./useZoomPan";
 import { ImportedEditor } from "./ImportedEditor";
 import { Segmented } from "@/components/ui/misc";
@@ -89,7 +91,13 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
   const hist = useHistory<Design>(tpl.design as Design);
   const design = hist.value;
   const [name, setName] = useState(tpl.name);
-  const [selected, setSelected] = useState<string>();
+  const [selection, setSelection] = useState<string[]>([]);
+  const selected = selection[selection.length - 1];
+  const setSelected = useCallback((id?: string, additive?: boolean) => {
+    if (!id) return setSelection([]);
+    setSelection((s) => (additive ? (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]) : [id]));
+  }, []);
+  const clipboard = useRef<Block[]>([]);
   const [zoom, setZoom] = useState(1);
   const [preview, setPreview] = useState<{ png: string; layout: Layout; issues: Issue[] }>();
   const [rendering, setRendering] = useState(false);
@@ -99,6 +107,8 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
   const scrollRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<"elements" | "look" | "block" | "advanced">("elements");
   const [showIssues, setShowIssues] = useState(false);
+  const [filledOpen, setFilledOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   // Selecting something on the page opens its settings.
   useEffect(() => {
     if (selected) setTab("block");
@@ -165,6 +175,11 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
       hist.set((d) => ({ ...d, blocks: d.blocks.filter((b) => b.id !== id) }));
       setSelected(undefined);
     },
+    [hist, setSelected],
+  );
+  const moveGroup = useCallback(
+    (ids: string[], dx: number, dy: number) =>
+      hist.set((d) => ({ ...d, blocks: d.blocks.map((b) => (ids.includes(b.id) && !b.locked ? ({ ...b, x: +(b.x + dx).toFixed(2), y: +(b.y + dy).toFixed(2) } as Block) : b)) })),
     [hist],
   );
   const addBlock = async (type: string, attrs: Record<string, unknown> = {}) => {
@@ -242,23 +257,108 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
         hist.redo();
         return;
       }
-      if (!selected) return;
-      const b = design.blocks.find((x) => x.id === selected);
-      if (!b) return;
+      if (mod && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setSelection(design.blocks.map((b) => b.id));
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "v" && clipboard.current.length) {
+        e.preventDefault();
+        paste(clipboard.current);
+        return;
+      }
+      if (!selection.length) return;
+      const sel = design.blocks.filter((x) => selection.includes(x.id));
+      if (!sel.length) return;
+      if (mod && e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        clipboard.current = sel.map((b) => ({ ...b }));
+        toast("success", t("ed.copied", { n: sel.length }));
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        paste(sel);
+        return;
+      }
       const step = e.shiftKey ? 5 : 0.5;
       const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
       if (moves[e.key]) {
         e.preventDefault();
-        const [dx, dy] = moves[e.key];
-        changeBlock(b.id, { x: +(b.x + dx).toFixed(2), y: +(b.y + dy).toFixed(2) });
+        moveGroup(selection, ...moves[e.key]);
       } else if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
-        deleteBlock(b.id);
+        hist.set((d) => ({ ...d, blocks: d.blocks.filter((b) => !selection.includes(b.id) || b.locked) }));
+        setSelected(undefined);
       } else if (e.key === "Escape") setSelected(undefined);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [design, selected, hist, changeBlock, deleteBlock]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [design, selection, hist, changeBlock, deleteBlock, moveGroup]);
+
+  /** Paste copies 5 mm down-right with new ids; answer copies continue the numbering. */
+  const paste = (src: Block[]) => {
+    let next = nextQuestion(design);
+    const copies = src.map((b) => {
+      const c = { ...b, id: `${b.type}_${Math.random().toString(36).slice(2, 8)}`, x: +(b.x + 5).toFixed(2), y: +(b.y + 5).toFixed(2), locked: undefined } as Block;
+      if (c.type === "answers") { c.question_start = next; next += c.question_count; }
+      return c;
+    });
+    hist.set((d) => ({ ...d, blocks: [...d.blocks, ...copies] }));
+    setSelection(copies.map((c) => c.id));
+  };
+
+  /** Rectangle of an element in mm (real size from the compiled layout). */
+  const rectOf = (b: Block) => {
+    const r = preview?.layout.blocks.find((x) => x.id === b.id);
+    return { x: b.x, y: b.y, w: "w" in b ? b.w : r?.w ?? 10, h: "h" in b ? b.h : r?.h ?? 10 };
+  };
+  const pageW = design.page.orientation === "landscape" ? 297 : 210;
+  const pageH = design.page.orientation === "landscape" ? 210 : 297;
+  const align = (mode: AlignMode) => {
+    const sel = design.blocks.filter((b) => selection.includes(b.id) && !b.locked);
+    if (!sel.length) return;
+    const rs = sel.map(rectOf);
+    const m = design.page.margin;
+    // One element: align on the page (inside the margins); several: on their common box.
+    const box = sel.length === 1 ? { x0: m, y0: m, x1: pageW - m, y1: pageH - m }
+      : { x0: Math.min(...rs.map((r) => r.x)), y0: Math.min(...rs.map((r) => r.y)), x1: Math.max(...rs.map((r) => r.x + r.w)), y1: Math.max(...rs.map((r) => r.y + r.h)) };
+    const pos = new Map<string, { x?: number; y?: number; w?: number; h?: number }>();
+    if (mode === "dist-h" || mode === "dist-v") {
+      const horiz = mode === "dist-h";
+      const order = sel.map((b, i) => ({ b, r: rs[i] })).sort((a, c) => (horiz ? a.r.x - c.r.x : a.r.y - c.r.y));
+      const span = horiz ? box.x1 - box.x0 : box.y1 - box.y0;
+      const gap = (span - order.reduce((t2, o) => t2 + (horiz ? o.r.w : o.r.h), 0)) / Math.max(1, order.length - 1);
+      let cur = horiz ? box.x0 : box.y0;
+      for (const o of order) { pos.set(o.b.id, horiz ? { x: cur } : { y: cur }); cur += (horiz ? o.r.w : o.r.h) + gap; }
+    } else if (mode === "same-w" || mode === "same-h") {
+      const lead = design.blocks.find((b) => b.id === selected);
+      if (!lead || !("w" in lead)) return;
+      for (const b of sel) if (b.id !== lead.id && "w" in b) pos.set(b.id, mode === "same-w" ? { w: lead.w } : { h: lead.h });
+    } else {
+      sel.forEach((b, i) => {
+        const r = rs[i];
+        const p = {
+          left: { x: box.x0 }, hcenter: { x: (box.x0 + box.x1) / 2 - r.w / 2 }, right: { x: box.x1 - r.w },
+          top: { y: box.y0 }, vcenter: { y: (box.y0 + box.y1) / 2 - r.h / 2 }, bottom: { y: box.y1 - r.h },
+        }[mode];
+        pos.set(b.id, p);
+      });
+    }
+    hist.set((d) => ({ ...d, blocks: d.blocks.map((b) => {
+      const p = pos.get(b.id);
+      if (!p) return b;
+      const out = { ...b } as Record<string, unknown>;
+      for (const [k, v] of Object.entries(p)) out[k] = +(v as number).toFixed(2);
+      return out as unknown as Block;
+    }) }));
+  };
+  const toggleLock = () => {
+    const sel = design.blocks.filter((b) => selection.includes(b.id));
+    const lock = !sel.every((b) => b.locked);
+    hist.set((d) => ({ ...d, blocks: d.blocks.map((b) => (selection.includes(b.id) ? ({ ...b, locked: lock || undefined } as Block) : b)) }));
+  };
 
   const fit = () => {
     const el = scrollRef.current;
@@ -330,6 +430,8 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
         <Segmented value={design.language} onChange={(v) => hist.set({ ...design, language: v })}
           options={[{ value: "ar", label: "عربي" }, { value: "en", label: "EN" }, { value: "bilingual", label: t("sd.bilingual") }]} />
         <span className="flex-1" />
+        <Button size="sm" variant="ghost" onClick={() => setGuideOpen(true)}><BookOpen />{t("guide.button")}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setFilledOpen(true)}><Eye />{t("fp.button")}</Button>
         <Button size="sm" variant="ghost" onClick={runCheck} disabled={errors > 0}><ShieldCheck />{t("des.check")}</Button>
         <Button size="sm" variant="primary" onClick={() => setExportOpen(true)} disabled={errors > 0 || save === "saving" || save === "dirty"} title={errors ? t("des.fixErrors") : undefined}><FileDown />{t("des.export")}</Button>
       </div>
@@ -347,10 +449,18 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
               ]} />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {tab === "elements" && <ElementsPanel design={design} onToggle={toggle} onChange={hist.set} />}
+            {tab === "elements" && <ElementsPanel design={design} onToggle={toggle} onChange={hist.set} onChangeArrange={arrangeDesign} />}
             {tab === "look" && <LookPanel design={design} onChange={hist.set} onArrange={arrange} onChangeArrange={arrangeDesign} />}
+            {tab === "block" && selection.length > 0 && (
+              <ArrangeBar count={selection.length} locked={design.blocks.filter((b) => selection.includes(b.id)).every((b) => b.locked)}
+                canSize={design.blocks.filter((b) => selection.includes(b.id) && "w" in b).length > 1}
+                onAlign={align} onLock={toggleLock} onCopy={() => paste(design.blocks.filter((b) => selection.includes(b.id)))}
+                onDelete={() => { hist.set((d) => ({ ...d, blocks: d.blocks.filter((b) => !selection.includes(b.id) || b.locked) })); setSelected(undefined); }} />
+            )}
             {tab === "block" && (
-              selBlock ? (
+              selection.length > 1 ? (
+                <p className="px-4 py-3 text-[12.5px] text-muted">{t("ed.multiHint")}</p>
+              ) : selBlock ? (
                 <Inspector key={selBlock.id} block={selBlock} page={{ W: design.page.orientation === "landscape" ? 297 : 210, margin: design.page.margin, width: preview?.layout.blocks.find((r) => r.id === selBlock.id)?.w }}
                   onChange={(p) => changeBlock(selBlock.id, p)} onDelete={() => deleteBlock(selBlock.id)} />
               ) : (
@@ -386,10 +496,12 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
           </div>
         </aside>
         <div ref={scrollRef} className="flex min-w-0 flex-1 overflow-auto bg-canvas" onPointerDown={(e) => e.target === e.currentTarget && setSelected(undefined)}>
-          <Canvas design={design} layout={preview?.layout} png={preview?.png} issues={issues} zoom={zoom} selected={selected} rendering={rendering} onSelect={setSelected} onChangeBlock={changeBlock} sameSizeLabel={{ w: t("sd.sameW"), h: t("sd.sameH") }} />
+          <Canvas design={design} layout={preview?.layout} png={preview?.png} issues={issues} zoom={zoom} selection={selection} rendering={rendering} onSelect={setSelected} onChangeBlock={changeBlock} onMoveGroup={moveGroup} sameSizeLabel={{ w: t("sd.sameW"), h: t("sd.sameH") }} />
         </div>
       </div>
 
+      <FilledPreviewDialog design={design} open={filledOpen} onClose={() => setFilledOpen(false)} />
+      <DesignGuideDialog open={guideOpen} onClose={() => setGuideOpen(false)} />
       <ExportDialog open={exportOpen} templateId={tpl.id} templateName={name} onClose={() => setExportOpen(false)}
         versions={(() => { const v = design.blocks.find((b) => b.type === "version_grid"); return v && v.type === "version_grid" ? "ABCD".slice(0, v.versions).split("") : []; })()} />
       <Dialog open={!!check} onClose={() => setCheck(undefined)} title={t("des.check")} footer={<Button onClick={() => setCheck(undefined)}>{t("common.close")}</Button>}>

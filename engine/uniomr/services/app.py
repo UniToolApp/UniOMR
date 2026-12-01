@@ -446,6 +446,42 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
             raise ServiceError("render", str(exc)) from exc
         return {"png_base64": _b64(png), "dpi": dpi, "layout": layout, "issues": issues}
 
+    def designer_preview_filled(self, design: dict, dpi: int = 130, seed: int = 7) -> dict:
+        """The sheet as a student would hand it in: answers, student ID and
+        exam version shaded with a pencil-like mark (for checking the design
+        before printing hundreds of copies)."""
+        import cv2
+        import numpy as np
+
+        from ..testing.synth import MarkSpec, apply_marks
+
+        dpi = max(60, min(int(dpi), 200))
+        try:
+            png, layout, issues = render_preview_png(design, self.profile_get(include_logo=False), self._logo_path(), dpi)
+        except SheetRenderError as exc:
+            raise ServiceError("render", str(exc)) from exc
+        img = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)
+        rng = np.random.default_rng(seed)
+        spec = MarkSpec(style="pencil")
+        for q in layout["answers"]:
+            if rng.random() > 0.06:  # a few questions left blank, as in real papers
+                spec.answers[q["question"]] = "ABCDE"[int(rng.integers(len(q["options"])))]
+        for f in layout["id_fields"]:
+            spec.ids[f["kind"]] = "".join(str(int(rng.integers(10))) for _ in range(f["digits"]))
+        if layout.get("version_field"):
+            spec.version = layout["version_field"]["options"][0]["value"]
+        marked = apply_marks(img, layout, spec, dpi, seed)
+        s = dpi / 25.4
+        for f in layout["id_fields"]:  # handwritten digits in the write-in boxes
+            for col, ch in zip(f["columns"], spec.ids.get(f["kind"], "")):
+                if "write_box" in col:
+                    bx, by, bw, bh = col["write_box"]
+                    cv2.putText(marked, ch, (int((bx + bw * 0.22) * s), int((by + bh * 0.8) * s)), cv2.FONT_HERSHEY_SCRIPT_SIMPLEX,
+                                bh * s / 34, 60, max(1, int(s * 0.25)), cv2.LINE_AA)
+        ok, buf = cv2.imencode(".png", marked)
+        return {"png_base64": _b64(buf.tobytes()), "dpi": dpi, "layout_id": layout["layout_id"],
+                "answered": len(spec.answers), "questions": len(layout["answers"])}
+
     def designer_arrange(self, design: dict, position: str = "top") -> dict:
         try:
             d, notes = arrange(design, position)
@@ -695,9 +731,11 @@ METHODS = {
     "designer.elements": "designer_elements",
     "designer.toggle": "designer_toggle",
     "designer.snap": "designer_snap",
+    "designer.preview_filled": "designer_preview_filled",
     "updates.check": "updates_check",
     "backup.auto": "backup_auto",
     "results.similarity": "results_similarity",
+    "exams.years": "exams_years",
     "results.groups": "results_groups",
     "reports.export": "reports_export",
     "reports.export_columns": "reports_export_columns",

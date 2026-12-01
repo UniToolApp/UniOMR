@@ -239,6 +239,13 @@ def _answers(p: _Page, layout: dict, block: dict, design: dict) -> None:
     _frame(p, design, rect["x"], rect["y"], rect["w"], rect["h"])
     meta = next(a for a in layout["answer_blocks"] if a["id"] == block["id"])
     inside = meta["label_style"] == "inside"
+    if meta.get("title"):
+        c.setFillColor(INK)
+        tx, ty = meta["title_anchor"]
+        size = 8.5 * _fs(design)
+        while size > 5.5 and width(meta["title"], FONT_BOLD, size) > (rect["w"] - 4) * mm:
+            size -= 0.25
+        p.text_mid(meta["title"], tx, ty, FONT_BOLD, size, "center")
     for q in layout["answers"]:
         if q["block"] != block["id"]:
             continue

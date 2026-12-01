@@ -1,6 +1,7 @@
-import { ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Input, NumberInput, Select } from "@/components/ui/input";
 import { Segmented, Switch } from "@/components/ui/misc";
 import { useI18n, type TKey } from "@/lib/i18n";
 import type { AnswersBlock, Design } from "@/lib/types";
@@ -37,12 +38,13 @@ const GROUPS: { title: TKey; items: string[] }[] = [
   { title: "sd.group.other", items: ["instructions", "stamp_committee", "stamp_department", "footer"] },
 ];
 
-export function ElementsPanel({ design, onToggle, onChange }: { design: Design; onToggle: (el: string, on: boolean) => void; onChange: (d: Design) => void }) {
+export function ElementsPanel({ design, onToggle, onChange, onChangeArrange }: { design: Design; onToggle: (el: string, on: boolean) => void; onChange: (d: Design) => void; onChangeArrange: (d: Design) => void }) {
   const { t } = useI18n();
   const st = elementState(design);
   const setHeader = (p: Partial<Design["header"]>) => onChange({ ...design, header: { ...design.header, ...p } });
   return (
     <>
+      <SectionsPanel design={design} onChange={onChange} onChangeArrange={onChangeArrange} />
       {GROUPS.map((g) => (
         <Section key={g.title} title={t(g.title)}>
           {g.items.map((el) => (
@@ -144,4 +146,67 @@ export function LookPanel({ design, onChange, onArrange, onChangeArrange }: { de
 
 function Row({ label, children }: { label: ReactNode; children: ReactNode }) {
   return <div className="flex flex-col gap-1.5 text-[13px]"><span className="text-fg/85">{label}</span>{children}</div>;
+}
+
+/** Question sections: each is an answer block with its own type, count and
+ * title. Numbering stays consecutive; geometry changes re-run auto-arrange. */
+function SectionsPanel({ design, onChange, onChangeArrange }: { design: Design; onChange: (d: Design) => void; onChangeArrange: (d: Design) => void }) {
+  const { t } = useI18n();
+  const secs = design.blocks.filter((b): b is AnswersBlock => b.type === "answers").sort((a, b) => a.question_start - b.question_start);
+  const isTF = (b: AnswersBlock) => b.label_set === "truefalse_ar" || b.label_set === "truefalse_en";
+  const tfSet = design.language === "en" ? "truefalse_en" : "truefalse_ar";
+  const mcSet = design.language === "ar" && secs.some((b) => b.label_set === "arabic") ? "arabic" : "latin";
+  const renumber = (list: AnswersBlock[]) => {
+    let next = 1;
+    const byId = new Map(list.map((b) => { const nb = { ...b, question_start: next }; next += b.question_count; return [b.id, nb]; }));
+    return { ...design, blocks: [...design.blocks.filter((b) => b.type !== "answers"), ...list.map((b) => byId.get(b.id)!)] };
+  };
+  const patch = (id: string, p: Partial<AnswersBlock>, arrange = true) => {
+    const next = renumber(secs.map((b) => (b.id === id ? { ...b, ...p } : b)));
+    if (arrange) onChangeArrange(next);
+    else onChange(next);
+  };
+  const add = (tf: boolean) => {
+    const b: AnswersBlock = {
+      ...secs[secs.length - 1], id: `answers_${Date.now().toString(36)}`, question_count: tf ? 10 : 20, options: tf ? 2 : 4,
+      label_set: tf ? tfSet : mcSet, title: "", columns: 2,
+    };
+    onChangeArrange(renumber([...secs, b]));
+  };
+  const remove = (id: string) => secs.length > 1 && onChangeArrange(renumber(secs.filter((b) => b.id !== id)));
+  return (
+    <Section title={t("sec.group")}>
+      <p className="text-[12px] text-muted">{t("sec.hint")}</p>
+      <ol className="space-y-2">
+        {secs.map((b, i) => (
+          <li key={b.id} className="space-y-2 rounded-lg border border-border p-2.5">
+            <div className="flex items-center gap-2 text-[12px] text-muted">
+              <span className="tabular font-semibold text-fg">{t("sec.n", { n: i + 1 })}</span>
+              <span className="tabular">{b.question_start}–{b.question_start + b.question_count - 1}</span>
+              <span className="flex-1" />
+              {secs.length > 1 && <button type="button" onClick={() => remove(b.id)} className="rounded px-1.5 text-muted hover:text-danger" aria-label={t("common.delete")}>×</button>}
+            </div>
+            <Input dir="auto" className="h-8 text-[13px]" placeholder={t("sec.titlePlaceholder")} value={b.title ?? ""}
+              onChange={(e) => patch(b.id, { title: e.target.value }, false)} onBlur={() => patch(b.id, {}, true)} />
+            <Segmented className="w-full" value={isTF(b) ? "tf" : "mc"} onChange={(v) => patch(b.id, v === "tf" ? { label_set: tfSet, options: 2 } : { label_set: mcSet, options: 4 })}
+              options={[{ value: "mc", label: t("sec.mc") }, { value: "tf", label: t("sec.tf") }]} />
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-[12px] text-muted">{t("sec.count")}
+                <NumberInput className="h-8" value={b.question_count} min={1} max={300} step={1} onChange={(v) => patch(b.id, { question_count: Math.max(1, Math.min(300, Math.round(v))) })} /></label>
+              {!isTF(b) && (
+                <label className="flex flex-col gap-1 text-[12px] text-muted">{t("des.options")}
+                  <Select compact className="h-8" value={b.options} onChange={(e) => patch(b.id, { options: Number(e.target.value) })}>
+                    {[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} ({"ABCDE".slice(0, n).split("").join(" ")})</option>)}
+                  </Select></label>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div className="grid grid-cols-2 gap-2">
+        <Button size="sm" variant="secondary" onClick={() => add(false)}><Plus />{t("sec.addMc")}</Button>
+        <Button size="sm" variant="secondary" onClick={() => add(true)}><Plus />{t("sec.addTf")}</Button>
+      </div>
+    </Section>
+  );
 }

@@ -1,3 +1,4 @@
+import { Lock } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { Block, Design, Issue, Layout } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -7,7 +8,7 @@ export const PX_PER_MM = 96 / 25.4; // CSS pixels per millimetre at 100% zoom
 const SNAP = 0.5;
 const snap = (v: number) => Math.round(v / SNAP) * SNAP;
 
-type Drag = { id: string; mode: "move" | "resize"; startX: number; startY: number; dx: number; dy: number; moved: boolean; free: boolean };
+type Drag = { id: string; group: string[]; mode: "move" | "resize"; startX: number; startY: number; dx: number; dy: number; moved: boolean; free: boolean };
 type Rect = { x: number; y: number; w: number; h: number };
 type Guides = { xs: number[]; ys: number[]; sameW?: boolean; sameH?: boolean };
 
@@ -62,10 +63,13 @@ export interface CanvasProps {
   png?: string;
   issues: Issue[];
   zoom: number;
-  selected?: string;
+  /** Selected element ids; the last one is the primary selection. */
+  selection: string[];
   rendering: boolean;
-  onSelect: (id?: string) => void;
+  /** ``additive``: Shift/Ctrl+click toggles the element in the selection. */
+  onSelect: (id?: string, additive?: boolean) => void;
   onChangeBlock: (id: string, patch: Partial<Block>) => void;
+  onMoveGroup: (ids: string[], dx: number, dy: number) => void;
   sameSizeLabel?: { w: string; h: string };
 }
 
@@ -75,7 +79,8 @@ export interface CanvasProps {
  * The background is the engine's real PDF render; the overlay only provides
  * selection, drag handles and alignment guides (hold Alt to move freely).
  */
-export function Canvas({ design, layout, png, issues, zoom, selected, rendering, onSelect, onChangeBlock, sameSizeLabel }: CanvasProps) {
+export function Canvas({ design, layout, png, issues, zoom, selection, rendering, onSelect, onChangeBlock, onMoveGroup, sameSizeLabel }: CanvasProps) {
+  const selected = selection[selection.length - 1];
   const [drag, setDrag] = useState<Drag>();
   const dragRef = useRef<Drag | undefined>(undefined);
   dragRef.current = drag;
@@ -105,7 +110,7 @@ export function Canvas({ design, layout, png, issues, zoom, selected, rendering,
       ? { ...base, x: base.x + d.dx, y: base.y + d.dy }
       : { ...base, w: Math.max(10, base.w + d.dx), h: Math.max(5, base.h + d.dy) };
     if (d.free) return { r: raw, g: { xs: [], ys: [] } };
-    const others = design.blocks.filter((x) => x.id !== d.id).map(rectOf);
+    const others = design.blocks.filter((x) => !d.group.includes(x.id)).map(rectOf);
     return applyGuides(raw, d.mode, others, { W, H, m: design.page.margin });
   };
 
@@ -125,7 +130,9 @@ export function Canvas({ design, layout, png, issues, zoom, selected, rendering,
       const res = live(d);
       if (!res) return;
       const r = res.r;
-      if (d.mode === "move") onChangeBlock(d.id, { x: +r.x.toFixed(2), y: +r.y.toFixed(2) });
+      const b = design.blocks.find((x) => x.id === d.id);
+      if (d.mode === "move" && d.group.length > 1 && b) onMoveGroup(d.group, +(r.x - b.x).toFixed(2), +(r.y - b.y).toFixed(2));
+      else if (d.mode === "move") onChangeBlock(d.id, { x: +r.x.toFixed(2), y: +r.y.toFixed(2) });
       else onChangeBlock(d.id, { w: +r.w.toFixed(2), h: +r.h.toFixed(2) } as Partial<Block>);
     };
     window.addEventListener("pointermove", move);
@@ -143,8 +150,15 @@ export function Canvas({ design, layout, png, issues, zoom, selected, rendering,
     if (e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
-    onSelect(id);
-    setDrag({ id, mode, startX: e.clientX, startY: e.clientY, dx: 0, dy: 0, moved: false, free: e.altKey });
+    if (mode === "move" && (e.shiftKey || e.ctrlKey || e.metaKey)) {
+      onSelect(id, true);
+      return;
+    }
+    const inSel = selection.includes(id);
+    if (!inSel) onSelect(id);
+    const group = (inSel && mode === "move" ? selection : [id]).filter((x) => !design.blocks.find((b) => b.id === x)?.locked);
+    if (!group.includes(id)) return; // locked: select only
+    setDrag({ id, group, mode, startX: e.clientX, startY: e.clientY, dx: 0, dy: 0, moved: false, free: e.altKey });
   };
 
   return (
@@ -156,7 +170,13 @@ export function Canvas({ design, layout, png, issues, zoom, selected, rendering,
       {design.blocks.map((b) => {
         let { x, y, w, h } = rectOf(b);
         if (drag?.id === b.id && liveDrag) ({ x, y, w, h } = liveDrag.r);
-        const sel = selected === b.id;
+        else if (liveDrag && drag && drag.mode === "move" && drag.group.includes(b.id)) {
+          // Other selected elements follow the dragged one.
+          const lead = design.blocks.find((z) => z.id === drag.id);
+          if (lead) { x += liveDrag.r.x - lead.x; y += liveDrag.r.y - lead.y; }
+        }
+        const sel = selection.includes(b.id);
+        const primary = selected === b.id;
         const err = errorBlocks.has(b.id);
         return (
           <div
@@ -164,7 +184,7 @@ export function Canvas({ design, layout, png, issues, zoom, selected, rendering,
             data-block={b.id}
             onPointerDown={(e) => start(e, b.id, "move")}
             className={cn(
-              "absolute cursor-move rounded-[3px] transition-[box-shadow,background-color]",
+              "absolute rounded-[3px] transition-[box-shadow,background-color]", b.locked ? "cursor-default" : "cursor-move",
               sel ? "bg-accent/5 ring-2 ring-accent" : "hover:bg-accent/5 hover:ring-1 hover:ring-accent/60",
               err && !sel && "bg-red-500/10 ring-2 ring-red-500/80",
               err && sel && "ring-red-500",
@@ -172,12 +192,17 @@ export function Canvas({ design, layout, png, issues, zoom, selected, rendering,
             )}
             style={{ left: x * scale, top: y * scale, width: w * scale, height: h * scale }}
           >
-            {sel && (
+            {primary && selection.length === 1 && (
               <div className="pointer-events-none absolute -top-5 left-0 whitespace-nowrap rounded bg-accent-strong px-1.5 py-px font-mono text-[10px] text-white">
                 {x.toFixed(1)}, {y.toFixed(1)} · {w.toFixed(1)}×{h.toFixed(1)} mm
               </div>
             )}
-            {sel && isResizable(b) && (
+            {b.locked && (
+              <div className="pointer-events-none absolute right-0.5 top-0.5 rounded bg-fg/70 p-0.5 text-white" aria-hidden>
+                <Lock className="size-2.5" />
+              </div>
+            )}
+            {primary && selection.length === 1 && !b.locked && isResizable(b) && (
               <div
                 onPointerDown={(e) => start(e, b.id, "resize")}
                 className="absolute -bottom-1.5 -right-1.5 size-3 cursor-nwse-resize rounded-sm border-2 border-white bg-accent shadow"

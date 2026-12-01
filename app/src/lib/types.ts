@@ -7,11 +7,11 @@ export type InfoKey =
   | "student_name" | "student_id" | "exam_code" | "department" | "stage"
   | "section" | "date" | "subject" | "signature" | "custom";
 
-interface BlockBase { id: string; type: BlockType; x: number; y: number }
+interface BlockBase { id: string; type: BlockType; x: number; y: number; locked?: boolean }
 export interface InfoFieldBlock extends BlockBase { type: "info_field"; key: InfoKey; label: string; w: number; h: number }
 export interface AnswersBlock extends BlockBase {
   type: "answers"; question_start: number; question_count: number; options: number;
-  label_set: "latin" | "arabic" | "numeric"; columns: number; bubble_d: number; bubble_gap: number;
+  label_set: "latin" | "arabic" | "numeric" | "truefalse_ar" | "truefalse_en"; columns: number; bubble_d: number; bubble_gap: number; title: string;
   row_pitch: number; column_gap: number; number_w: number; label_style: "inside" | "header";
   direction: "auto" | "ltr" | "rtl";
 }
@@ -107,7 +107,7 @@ export interface Exam {
   allow_negative_total: number; status: string; created_at: string; updated_at: string;
   keyed_questions: number; enrolled: number; papers: number; review: number; failed: number; graded: number;
   average_percentage: number | null;
-  versions: number; bonus_marks: number; version_letters: string[]; sheet_versions: string[]; keyed_by_version: Record<string, number>; corrections: number;
+  versions: number; bonus_marks: number; version_letters: string[]; sheet_versions: string[]; academic_year: string; term: string; keyed_by_version: Record<string, number>; corrections: number;
 }
 export type KeyPolicy = "normal" | "everyone" | "dropped";
 export interface KeyQuestion { question: number; options: number; labels: string[]; correct: string; marks: number | null; policy: KeyPolicy }

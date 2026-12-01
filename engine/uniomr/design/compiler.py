@@ -29,6 +29,7 @@ ID_TITLE_H = 5.0
 ID_BOX_H = 6.0
 ID_BOX_GAP = 1.5
 ANSWER_HEADER_H = 4.5
+SECTION_TITLE_H = 5.5
 FOOTER_H = 6.0
 FIDUCIAL_CLEARANCE = 1.5
 QR_SERIAL_H = 4.0
@@ -52,7 +53,8 @@ def answers_geometry(b: dict) -> dict:
     columns = math.ceil(count / rows)  # drop columns that would be empty
     n, d, gap = b["options"], b["bubble_d"], b["bubble_gap"]
     pitch, cg, nw = b["row_pitch"], b["column_gap"], b["number_w"]
-    header_h = ANSWER_HEADER_H if b["label_style"] == "header" else 0.0
+    title_h = SECTION_TITLE_H if b.get("title") else 0.0
+    header_h = (ANSWER_HEADER_H if b["label_style"] == "header" else 0.0) + title_h
     colw = nw + n * d + (n - 1) * gap
     w = 2 * BLOCK_PADDING + columns * colw + (columns - 1) * cg
     h = 2 * BLOCK_PADDING + header_h + rows * pitch
@@ -85,9 +87,9 @@ def answers_geometry(b: dict) -> dict:
             col_x = b["x"] + BLOCK_PADDING + col * (colw + cg)
             for k in range(n):
                 header_labels.append(
-                    {"label": labels[k], "x": _r(col_x + nw + d / 2 + k * (d + gap)), "y": _r(b["y"] + BLOCK_PADDING + header_h / 2)}
+                    {"label": labels[k], "x": _r(col_x + nw + d / 2 + k * (d + gap)), "y": _r(b["y"] + BLOCK_PADDING + title_h + (header_h - title_h) / 2)}
                 )
-    rtl = b["direction"] == "rtl" or (b["direction"] == "auto" and b["label_set"] == "arabic")
+    rtl = b["direction"] == "rtl" or (b["direction"] == "auto" and b["label_set"] in ("arabic", "truefalse_ar"))
     if rtl:
         # Mirror horizontally inside the block: numbers on the right, option
         # index 0 right-most, first column right-most.
@@ -109,6 +111,8 @@ def answers_geometry(b: dict) -> dict:
         "columns": columns,
         "questions": questions,
         "header_labels": header_labels,
+        "title": b.get("title") or "",
+        "title_anchor": [_r(b["x"] + w / 2), _r(b["y"] + BLOCK_PADDING + title_h / 2)] if title_h else None,
     }
 
 
@@ -324,7 +328,7 @@ def compile_layout(design: dict, template: dict | None = None) -> tuple[dict, li
                 {
                     "id": b["id"], "rows": g["rows"], "columns": g["columns"], "options": b["options"],
                     "label_set": b["label_set"], "label_style": b["label_style"], "direction": g["direction"],
-                    "header_labels": g["header_labels"],
+                    "header_labels": g["header_labels"], **({"title": g["title"], "title_anchor": g["title_anchor"]} if g["title"] else {}),
                 }
             )
         elif b["type"] == "id_grid":

@@ -282,6 +282,7 @@ function AnswersInspector({ block, set }: { block: AnswersBlock; set: <K extends
   const s = (p: Partial<AnswersBlock>) => set<AnswersBlock>(p);
   return (
     <>
+      <Field2 label={t("sec.title")}><Input dir="auto" className="h-9" placeholder={t("sec.titlePlaceholder")} value={block.title ?? ""} onChange={(e) => s({ title: e.target.value })} /></Field2>
       <Num label={t("des.questionStart")} value={block.question_start} min={1} max={999} step={1} onChange={(v) => s({ question_start: Math.round(v) })} />
       <Num label={t("des.questionCount")} value={block.question_count} min={1} max={300} step={1} onChange={(v) => s({ question_count: Math.round(v) })} />
       <Row label={t("des.options")}>
@@ -289,7 +290,7 @@ function AnswersInspector({ block, set }: { block: AnswersBlock; set: <K extends
       </Row>
       <Row label={t("des.labelSet")}>
         <Select className="h-9" value={block.label_set} onChange={(e) => s({ label_set: e.target.value as AnswersBlock["label_set"] })}>
-          {(["latin", "arabic", "numeric"] as const).map((k) => <option key={k} value={k}>{t(`des.labelSet.${k}` as TKey)}</option>)}
+          {(["latin", "arabic", "numeric", "truefalse_ar", "truefalse_en"] as const).map((k) => <option key={k} value={k}>{t(`des.labelSet.${k}` as TKey)}</option>)}
         </Select>
       </Row>
       <Num label={t("des.columns")} value={block.columns} min={1} max={8} step={1} onChange={(v) => s({ columns: Math.round(v) })} />

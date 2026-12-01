@@ -232,6 +232,45 @@ def _transform(blocks: list[dict], body, flip_x: bool, flip_y: bool) -> None:
         b["x"], b["y"] = round(b["x"], 2), round(b["y"], 2)
 
 
+def _fit_sections(secs: list[dict], region: tuple, max_d: float) -> bool:
+    """Fit one or more answer blocks (sections) stacked in ``region`` with the
+    same bubble size; each section gets height in proportion to its rows."""
+    rx, ry, rw, rh = region
+    if len(secs) == 1:
+        fitted = autofit_answers(secs[0], rw, rh, max_d)
+        if fitted is None:
+            return False
+        secs[0].update({k: v for k, v in fitted.items() if k not in ("id", "type", "x", "y")})
+        aw, _ = _size(secs[0])
+        _place(secs[0], rx + max(0.0, (rw - aw) / 2), ry)
+        return True
+    gap = GAP
+    avail = rh - gap * (len(secs) - 1)
+    weight = [s["question_count"] + (2.5 if s["title"] else 0) for s in secs]
+    total = sum(weight)
+    d = max_d
+    while d >= 2.6 - 1e-9:
+        fits = []
+        for s, w in zip(secs, weight):
+            f = autofit_answers(s, rw, avail * w / total, d)
+            if f is None:
+                break
+            fits.append(f)
+        if len(fits) == len(secs):
+            common = min(f["bubble_d"] for f in fits)
+            fits = [autofit_answers(s, rw, avail * w / total, common) for s, w in zip(secs, weight)]
+            if all(fits):
+                y = ry
+                for s, f in zip(secs, fits):
+                    s.update({k: v for k, v in f.items() if k not in ("id", "type", "x", "y")})
+                    aw, ah = _size(s)
+                    _place(s, rx + max(0.0, (rw - aw) / 2), y)
+                    y += ah + gap
+                return True
+        d -= 0.3
+    return False
+
+
 def arrange(design: dict, info_position: str = "top") -> tuple[dict, list[str]]:
     """Rearrange every block of ``design`` for the given info position.
 
@@ -249,7 +288,10 @@ def arrange(design: dict, info_position: str = "top") -> tuple[dict, list[str]]:
     answers = [b for b in base["blocks"] if b["type"] == "answers"]
     if not answers:
         return base, ["No answer block to arrange."]
-    if len(answers) > 1:
+    sections = len(answers) > 1 and any(a["title"] or a["options"] != answers[0]["options"] or a["label_set"] != answers[0]["label_set"]
+                                        for a in answers)
+    if len(answers) > 1 and not sections:
+        # Plain split blocks of the same kind: one block reads best.
         start = min(a["question_start"] for a in answers)
         end = max(a["question_start"] + a["question_count"] - 1 for a in answers)
         keep = answers[0]
@@ -269,18 +311,14 @@ def arrange(design: dict, info_position: str = "top") -> tuple[dict, list[str]]:
         side += [b for b in blocks if b["type"] in ("version_grid", "qr")]
         side += [b for b in blocks if b["type"] == "stamp"]
         texts = [b for b in blocks if b["type"] == "text"]
-        ans = next(b for b in blocks if b["type"] == "answers")
+        secs = sorted((b for b in blocks if b["type"] == "answers"), key=lambda b: b["question_start"])
+        ans = secs[0]
         place = dict(_candidates(info_position, body, infos, side, texts))[name]
         region = place()
         if region is None:
             continue
-        rx, ry, rw, rh = region
-        fitted = autofit_answers(ans, rw, rh, BUBBLE_MAX[base["style"]["bubble_size"]])
-        if fitted is None:
+        if not _fit_sections(secs, region, BUBBLE_MAX[base["style"]["bubble_size"]]):
             continue
-        ans.update({k: v for k, v in fitted.items() if k not in ("id", "type", "x", "y")})
-        aw, _ = _size(ans)
-        _place(ans, rx + max(0.0, (rw - aw) / 2), ry)
         others = [b for b in blocks]
         flip_x = (info_position == "right") or (rtl and info_position in ("top", "bottom"))
         _transform(others, body, flip_x=flip_x, flip_y=info_position == "bottom")

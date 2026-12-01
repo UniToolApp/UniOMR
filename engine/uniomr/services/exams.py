@@ -95,7 +95,7 @@ class ExamsMixin:
             out["name"] = clean_str(p["name"], 160)
             if not out["name"]:
                 errors["name"] = "Required"
-        for k, n in (("description", 1000), ("exam_code", 40), ("exam_date", 40)):
+        for k, n in (("description", 1000), ("exam_code", 40), ("exam_date", 40), ("academic_year", 20), ("term", 40)):
             if k in p:
                 out[k] = clean_str(p[k], n)
         if "versions" in p:
@@ -145,7 +145,14 @@ class ExamsMixin:
 
     # ---------------------------------------------------------------- CRUD
     def exams_list(self) -> list[dict]:
-        return [self._exam_out(r) for r in self.db.all("SELECT * FROM exams ORDER BY created_at DESC, id DESC")]
+        return [self._exam_out(r) for r in self.db.all(
+            "SELECT * FROM exams ORDER BY academic_year DESC, term, created_at DESC, id DESC")]
+
+    def exams_years(self) -> dict:
+        """Academic years and terms in use (newest first) for the archive filter."""
+        rows = self.db.all("SELECT academic_year, term, COUNT(*) AS n, SUM(status = 'closed') AS archived FROM exams "
+                           "GROUP BY academic_year, term ORDER BY academic_year DESC, term")
+        return {"groups": rows, "years": sorted({r["academic_year"] for r in rows if r["academic_year"]}, reverse=True)}
 
     def exams_get(self, id: int) -> dict:
         return self._exam_out(self._exam_row(id))
@@ -188,7 +195,8 @@ class ExamsMixin:
         new_name = clean_str(name, 160) or f"{row['name']} (copy)"
         cols = {k: row[k] for k in ("description", "exam_code", "exam_date", "template_id", "layout_ref", "question_count",
                                     "marks_per_question", "negative_marking", "unanswered_policy", "multi_mark_policy",
-                                    "grading_scale_json", "pass_percentage", "allow_negative_total", "versions", "bonus_marks")}
+                                    "grading_scale_json", "pass_percentage", "allow_negative_total", "versions", "bonus_marks",
+                                    "academic_year", "term")}
         cols.update(name=new_name, status="draft", created_at=now, updated_at=now)
         with self.db.transaction() as c:
             new_id = c.execute(f"INSERT INTO exams({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",

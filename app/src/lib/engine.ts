@@ -80,6 +80,7 @@ export const api = {
     arrange: (design: Design, position: string) => call<{ design: Design; notes: string[] }>("designer.arrange", { design, position }),
     addBlock: (design: Design, block_type: string, attrs: Record<string, unknown> = {}) => call<Design>("designer.add_block", { design, block_type, attrs }),
     selfTest: (design: Design) => call<SelfTestResult>("designer.self_test", { design }),
+    previewFilled: (design: Design, seed = 7) => call<{ png_base64: string; answered: number; questions: number }>("designer.preview_filled", { design, seed, dpi: 130 }),
     detectRegion: (design: unknown, region_id: string) =>
       call<{ detected: { rows: number; cols: number; radius: number } | null; patch: Record<string, unknown> }>("designer.detect_region", { design, region_id }),
   },

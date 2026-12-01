@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardList, Copy, FileDown, Plus, ScanLine, Trash2, UserPlus, Wrench, X } from "lucide-react";
+import { Archive, ArchiveRestore, BarChart3, ClipboardList, Copy, FileDown, Plus, ScanLine, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
@@ -22,15 +22,54 @@ export function ExamsPage({ examId }: { examId?: number }) {
   return <ExamList />;
 }
 
+export const TERMS = ["first", "second", "summer", "resit"] as const;
+/** Academic year that contains today, e.g. "2026-2027" from September. */
+export function currentAcademicYear(d = new Date()) {
+  const y = d.getFullYear();
+  return d.getMonth() >= 8 ? `${y}-${y + 1}` : `${y - 1}-${y}`;
+}
+export function yearChoices(extra: string[] = []) {
+  const now = Number(currentAcademicYear().slice(0, 4));
+  return [...new Set([...extra.filter(Boolean), ...[now + 1, now, now - 1, now - 2].map((y) => `${y}-${y + 1}`)])].sort().reverse();
+}
+
 function ExamList() {
   const { t, lang } = useI18n();
-  const { data, error, loading, reload } = useAsync(() => api.exams.list(), []);
+  const { data: all, error, loading, reload } = useAsync(() => api.exams.list(), []);
   const [creating, setCreating] = useState(false);
+  const [year, setYear] = useState("");
+  const [term, setTerm] = useState("");
+  const [archived, setArchived] = useState(false);
   if (error) return <ErrorPanel error={error} onRetry={reload} />;
+  const years = [...new Set((all ?? []).map((e) => e.academic_year).filter(Boolean))].sort().reverse();
+  const data = all?.filter((e) => (archived || e.status !== "closed") && (!year || e.academic_year === year) && (!term || e.term === term));
+  const groups: { key: string; label: string; items: typeof data }[] = [];
+  for (const e of data ?? []) {
+    const key = `${e.academic_year}|${e.term}`;
+    let g = groups.find((x) => x.key === key);
+    if (!g) {
+      g = { key, label: [e.academic_year || t("arc.noYear"), e.term ? t(`arc.term.${e.term}` as TKey) : ""].filter(Boolean).join(" · "), items: [] };
+      groups.push(g);
+    }
+    g.items!.push(e);
+  }
   return (
     <>
       <PageHeader title={t("ex.title")} subtitle={t("ex.subtitle")} actions={<Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("ex.new")}</Button>} />
-      {loading && !data ? <div className="flex justify-center py-20"><Spinner /></div> : !data?.length ? (
+      {!!all?.length && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 text-[13px]">
+          <Select className="w-44" aria-label={t("arc.year")} value={year} onChange={(e) => setYear(e.target.value)}>
+            <option value="">{t("arc.allYears")}</option>
+            {years.map((y) => <option key={y} value={y}>{y}</option>)}
+          </Select>
+          <Select className="w-44" aria-label={t("arc.term")} value={term} onChange={(e) => setTerm(e.target.value)}>
+            <option value="">{t("arc.allTerms")}</option>
+            {TERMS.map((k) => <option key={k} value={k}>{t(`arc.term.${k}` as TKey)}</option>)}
+          </Select>
+          <Switch label={t("arc.showArchived")} checked={archived} onChange={setArchived} />
+        </div>
+      )}
+      {loading && !all ? <div className="flex justify-center py-20"><Spinner /></div> : !all?.length ? (
         <Card><EmptyState icon={<ClipboardList />} title={t("ex.empty")} body={t("ex.emptyHint")} action={<Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("ex.new")}</Button>} /></Card>
       ) : (
         <Card className="overflow-hidden">
@@ -38,10 +77,13 @@ function ExamList() {
             <thead className="bg-surface-2 text-[12px] text-muted">
               <tr>{["ex.name", "ex.date", "ex.questions", "ex.keyed", "ex.enrolled", "ex.papers", "ex.toReview", "ex.avg"].map((k) => <th key={k} className="px-3 py-2 text-start font-medium">{t(k as TKey)}</th>)}</tr>
             </thead>
-            <tbody className="divide-y divide-border">
-              {data.map((e) => (
-                <tr key={e.id} className="cursor-pointer hover:bg-surface-2/60" onClick={() => navigate(`/exams/${e.id}`)}>
-                  <td className="px-3 py-2.5 font-medium" dir="auto">{e.name}<div className="text-[11.5px] font-normal text-muted">{e.template_name}</div></td>
+            {!data?.length && <tbody><tr><td colSpan={8} className="px-3 py-8 text-center text-muted">{t("arc.none")}</td></tr></tbody>}
+            {groups.map((g) => (
+            <tbody key={g.key} className="divide-y divide-border">
+              <tr className="bg-surface-2/50"><td colSpan={8} className="px-3 py-1.5 text-[12px] font-semibold text-muted">{g.label} <span className="tabular font-normal">({g.items!.length})</span></td></tr>
+              {g.items!.map((e) => (
+                <tr key={e.id} className={cn("cursor-pointer hover:bg-surface-2/60", e.status === "closed" && "opacity-60")} onClick={() => navigate(`/exams/${e.id}`)}>
+                  <td className="px-3 py-2.5 font-medium" dir="auto">{e.name}{e.status === "closed" && <Badge className="ms-2">{t("arc.archived")}</Badge>}<div className="text-[11.5px] font-normal text-muted">{e.template_name}</div></td>
                   <td className="px-3 py-2.5 text-muted">{e.exam_date || formatDate(e.created_at, lang)}</td>
                   <td className="tabular px-3 py-2.5">{e.question_count}</td>
                   <td className="px-3 py-2.5">{e.keyed_questions === e.question_count ? <Badge tone="success">✓</Badge> : <Badge tone="warning">{e.keyed_questions}/{e.question_count}</Badge>}</td>
@@ -52,6 +94,7 @@ function ExamList() {
                 </tr>
               ))}
             </tbody>
+            ))}
           </table>
         </Card>
       )}
@@ -63,7 +106,7 @@ function ExamList() {
 export function NewExamDialog({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const templates = useAsync(() => api.templates.list(), []);
-  const [form, setForm] = useState({ name: "", template_id: 0, exam_date: "", exam_code: "", description: "" });
+  const [form, setForm] = useState({ name: "", template_id: 0, exam_date: "", exam_code: "", description: "", academic_year: currentAcademicYear(), term: "first" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -101,6 +144,16 @@ export function NewExamDialog({ onClose }: { onClose: () => void }) {
           </Field>
           <Field label={t("ex.date")} htmlFor="ne-date"><Input id="ne-date" type="date" value={form.exam_date} onChange={(e) => setForm({ ...form, exam_date: e.target.value })} /></Field>
           <Field label={t("ex.code")} htmlFor="ne-code"><Input id="ne-code" dir="auto" value={form.exam_code} onChange={(e) => setForm({ ...form, exam_code: e.target.value })} /></Field>
+          <Field label={t("arc.year")}>
+            <Select value={form.academic_year} onChange={(e) => setForm({ ...form, academic_year: e.target.value })}>
+              {yearChoices().map((y) => <option key={y} value={y}>{y}</option>)}
+            </Select>
+          </Field>
+          <Field label={t("arc.term")}>
+            <Select value={form.term} onChange={(e) => setForm({ ...form, term: e.target.value })}>
+              {TERMS.map((k) => <option key={k} value={k}>{t(`arc.term.${k}` as TKey)}</option>)}
+            </Select>
+          </Field>
           <Field label={t("ex.description")} htmlFor="ne-desc" className="sm:col-span-2"><Textarea id="ne-desc" dir="auto" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
           {msg && <p className="text-[12.5px] text-danger sm:col-span-2">{msg}</p>}
           <button type="submit" className="hidden" />
@@ -126,6 +179,10 @@ function ExamDetail({ id }: { id: number }) {
         subtitle={<span>{exam.template_name} · {exam.question_count} {t("ex.questions")} · <span className="mono">{exam.layout_id}</span>{exam.exam_date ? ` · ${exam.exam_date}` : ""}</span>}
         actions={
           <>
+            <Button size="sm" variant="ghost" onClick={async () => {
+              try { setData(await api.exams.update(id, { status: exam.status === "closed" ? "active" : "closed" })); toast("success", t(exam.status === "closed" ? "arc.restored" : "arc.done")); }
+              catch (e) { toast("error", (e as Error).message); }
+            }}>{exam.status === "closed" ? <ArchiveRestore /> : <Archive />}{t(exam.status === "closed" ? "arc.restore" : "arc.archive")}</Button>
             <Button size="icon" variant="ghost" title={t("ex.duplicate")} aria-label={t("ex.duplicate")} onClick={async () => { const d = await api.exams.duplicate(id); navigate(`/exams/${d.id}`); }}><Copy /></Button>
             <Button size="icon" variant="ghost" title={t("common.delete")} aria-label={t("common.delete")} onClick={async () => {
               if (!confirm(t("ex.deleteConfirm", { name: exam.name }))) return;
@@ -289,7 +346,7 @@ function MarkingForm({ exam, onSaved }: { exam: Exam; onSaved: (e: Exam) => void
         name: f.name, exam_date: f.exam_date ?? "", exam_code: f.exam_code, description: f.description,
         marks_per_question: f.marks_per_question, negative_marking: f.negative_marking, unanswered_policy: f.unanswered_policy,
         multi_mark_policy: f.multi_mark_policy, allow_negative_total: !!f.allow_negative_total, pass_percentage: f.pass_percentage,
-        grading_scale: f.grading_scale, bonus_marks: f.bonus_marks, versions: f.versions,
+        grading_scale: f.grading_scale, bonus_marks: f.bonus_marks, versions: f.versions, academic_year: f.academic_year, term: f.term,
       });
       onSaved(e);
       toast("success", t("ex.saved"));
@@ -308,6 +365,18 @@ function MarkingForm({ exam, onSaved }: { exam: Exam; onSaved: (e: Exam) => void
           <Field label={t("ex.name")} className="sm:col-span-2"><Input dir="auto" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label={t("ex.date")}><Input type="date" value={f.exam_date ?? ""} onChange={(e) => setF({ ...f, exam_date: e.target.value })} /></Field>
           <Field label={t("ex.code")}><Input dir="auto" value={f.exam_code} onChange={(e) => setF({ ...f, exam_code: e.target.value })} /></Field>
+          <Field label={t("arc.year")}>
+            <Select value={f.academic_year} onChange={(e) => setF({ ...f, academic_year: e.target.value })}>
+              <option value="">—</option>
+              {yearChoices([f.academic_year]).map((y) => <option key={y} value={y}>{y}</option>)}
+            </Select>
+          </Field>
+          <Field label={t("arc.term")}>
+            <Select value={f.term} onChange={(e) => setF({ ...f, term: e.target.value })}>
+              <option value="">—</option>
+              {TERMS.map((k) => <option key={k} value={k}>{t(`arc.term.${k}` as TKey)}</option>)}
+            </Select>
+          </Field>
           <Field label={t("ex.marksPerQuestion")}><NumberInput className="h-9" value={f.marks_per_question} min={0} step={0.25} onChange={(v) => setF({ ...f, marks_per_question: v })} /></Field>
           <Field label={t("ex.negative")}><NumberInput className="h-9" value={f.negative_marking} min={0} step={0.25} onChange={(v) => setF({ ...f, negative_marking: v })} /></Field>
           <Field label={t("ex.unanswered")}>
