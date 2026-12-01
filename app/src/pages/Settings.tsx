@@ -4,15 +4,15 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, CardHeader, Field, PageHeader, Segmented, Spinner } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { api, isTauri, pickOpenPath, pickSavePath } from "@/lib/engine";
-import { useI18n } from "@/lib/i18n";
-import { useTheme, type ThemeMode } from "@/lib/theme";
+import { useI18n, type TKey } from "@/lib/i18n";
+import { ACCENTS, useTheme, type ThemeMode } from "@/lib/theme";
 import { useAsync } from "@/lib/useAsync";
 import { RecognitionSettings } from "./Recognition";
-import { formatBytes, formatDate } from "@/lib/utils";
+import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 export function SettingsPage() {
   const { t, lang, setLang } = useI18n();
-  const { mode, setMode } = useTheme();
+  const { mode, setMode, accent, setAccent } = useTheme();
   const toast = useToast();
   const info = useAsync(() => api.systemInfo(), []);
   const backups = useAsync(() => api.backup.list(), []);
@@ -48,6 +48,20 @@ export function SettingsPage() {
                 { value: "dark", label: t("set.theme.dark") },
                 { value: "system", label: t("set.theme.system") },
               ]} />
+            </Field>
+            <Field label={t("set.accent")}>
+              <div role="radiogroup" aria-label={t("set.accent")} className="flex flex-wrap gap-2">
+                {ACCENTS.map((a) => (
+                  <button key={a.id} type="button" role="radio" aria-checked={accent === a.id} onClick={() => setAccent(a.id)}
+                    className={cn("flex items-center gap-2 rounded-md border px-3 py-2 text-[13px] transition-colors",
+                      accent === a.id ? "border-fg/60 bg-surface-2 font-semibold" : "border-border hover:bg-surface-2")}>
+                    <span className="relative flex size-4 items-center justify-center rounded-full border-2" style={{ borderColor: a.swatch }}>
+                      {accent === a.id && <span className="size-2 rounded-full" style={{ background: a.swatch }} />}
+                    </span>
+                    {t(`set.accent.${a.id}` as TKey)}
+                  </button>
+                ))}
+              </div>
             </Field>
           </div>
         </Card>

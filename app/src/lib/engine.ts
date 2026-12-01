@@ -84,7 +84,7 @@ export const api = {
       call<{ detected: { rows: number; cols: number; radius: number } | null; patch: Record<string, unknown> }>("designer.detect_region", { design, region_id }),
   },
   sheets: {
-    export: (p: { template_id: number; copies: number; numbered: boolean; out_path?: string; return_data?: boolean }) =>
+    export: (p: { template_id: number; copies: number; numbered: boolean; out_path?: string; return_data?: boolean; version?: string }) =>
       call<ExportResult>("sheets.export", p),
   },
   backup: {
@@ -115,7 +115,7 @@ export const api = {
     keyFromPaper: (id: number, paper_id: number, version?: string) => call<KeyData>("exams.key_from_paper", { id, paper_id, version }),
     enrol: (id: number, p: Record<string, unknown>) => call<Exam & { added: number }>("exams.enrol", { id, ...p }),
     unenrol: (id: number, student_ids: number[]) => call<Exam>("exams.unenrol", { id, student_ids }),
-    exportSheets: (p: { id: number; copies: number; numbered: boolean; out_path?: string; return_data?: boolean }) =>
+    exportSheets: (p: { id: number; copies: number; numbered: boolean; out_path?: string; return_data?: boolean; version?: string }) =>
       call<ExportResult>("exams.export_sheets", p),
   },
   scan: {

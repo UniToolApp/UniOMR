@@ -292,15 +292,21 @@ def _qr(p: _Page, layout: dict, block: dict, payload: str, serial: int) -> None:
         p.text_mid(f"{label} · {layout['layout_id']}", q["x"] + size / 2, q["y"] + size + QR_SERIAL_H / 2, FONT_REGULAR, 6, "center")
 
 
-def _version_grid(p: _Page, layout: dict, block: dict, design: dict) -> None:
+def _version_grid(p: _Page, layout: dict, block: dict, design: dict, version: str = "") -> None:
+    """Version bubbles; with ``version`` printed already shaded (read like a
+    student's mark) and named in the title, e.g. "النموذج: B"."""
     vf = layout["version_field"]
     rect = next(r for r in layout["blocks"] if r["id"] == block["id"])
     _frame(p, design, rect["x"], rect["y"], rect["w"], rect["h"])
     p.c.setFillColor(INK)
     tx, ty = vf["title_anchor"]
-    p.text_mid(version_title(design["language"]), tx, ty, FONT_SEMIBOLD, 7.0, "center")
+    title = version_title(design["language"]) + (f": {version}" if version else "")
+    p.text_mid(title, tx, ty, FONT_BOLD if version else FONT_SEMIBOLD, 7.5 if version else 7.0, "center")
     for o in vf["options"]:
         _bubble(p, o["cx"], o["cy"], o["r"], o["value"])
+        if o["value"] == version:
+            p.c.setFillColor(INK)
+            p.c.circle(p.X(o["cx"]), p.Y(o["cy"]), o["r"] * mm, stroke=0, fill=1)
 
 
 def _stamp(p: _Page, block: dict, design: dict) -> None:
@@ -462,7 +468,8 @@ def _footer(p: _Page, design: dict, layout: dict, profile: dict) -> None:
 
 
 # --------------------------------------------------------------------- entry
-def draw_sheet(c: rl_canvas.Canvas, design: dict, layout: dict, profile: dict, logo_path: Path | None, serial: int = 0) -> None:
+def draw_sheet(c: rl_canvas.Canvas, design: dict, layout: dict, profile: dict, logo_path: Path | None, serial: int = 0,
+               version: str = "") -> None:
     W, H = layout["page"]["width"], layout["page"]["height"]
     c.setPageSize((W * mm, H * mm))
     p = _Page(c, H)
@@ -481,7 +488,7 @@ def draw_sheet(c: rl_canvas.Canvas, design: dict, layout: dict, profile: dict, l
         elif t == "text":
             _text_block(p, b, design)
         elif t == "version_grid":
-            _version_grid(p, layout, b, design)
+            _version_grid(p, layout, b, design, version)
         elif t == "stamp":
             _stamp(p, b, design)
     _footer(p, design, layout, profile)
@@ -495,11 +502,16 @@ def render_pdf(
     serial_start: int = 0,
     template: dict | None = None,
     allow_errors: bool = False,
+    version: str = "",
 ) -> tuple[bytes, dict]:
     """Render ``copies`` pages and return ``(pdf_bytes, layout)``.
 
     ``serial_start`` 0 renders master copies (serial 0 on every page, suitable
     for photocopying); otherwise pages are numbered serial_start, +1, ...
+
+    ``version`` (sheets with an exam-form field): "" leaves the bubbles for the
+    student; "A".."D" prints that version already shaded and named; "alternate"
+    prints A, B, A, B, ... (for neighbouring seats).
     """
     register_fonts()
     design = normalize_design(design)
@@ -516,9 +528,15 @@ def render_pdf(
     c.setAuthor((profile or {}).get("university_name") or "UniOMR")
     c.setCreator("UniOMR")
     c.setSubject(f"layout {layout['layout_id']}")
+    letters = [o["value"] for o in (layout.get("version_field") or {}).get("options", [])]
+    if version and not letters:
+        raise SheetRenderError("This sheet has no exam-form (version) field")
+    if version and version != "alternate" and version not in letters:
+        raise SheetRenderError(f"This sheet has no version {version}")
     for i in range(copies):
         serial = serial_start + i if serial_start else 0
-        draw_sheet(c, design, layout, profile or {}, logo_path, serial)
+        v = letters[i % len(letters)] if version == "alternate" else version
+        draw_sheet(c, design, layout, profile or {}, logo_path, serial, v)
         c.showPage()
     c.save()
     return buf.getvalue(), layout

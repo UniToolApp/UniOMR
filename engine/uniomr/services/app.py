@@ -522,7 +522,7 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
         return cur.lastrowid
 
     def sheets_export(self, template_id: int, copies: int = 1, numbered: bool = False,
-                      out_path: str | None = None, return_data: bool = False) -> dict:
+                      out_path: str | None = None, return_data: bool = False, version: str = "") -> dict:
         """Generate the print-ready PDF for a template.
 
         * ``numbered`` = False: ``copies`` identical master pages (serial 0),
@@ -551,7 +551,7 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
             serial_start = (last or 0) + 1
         try:
             pdf, layout = render_pdf(design, self.profile_get(include_logo=False), self._logo_path(), copies, serial_start,
-                                     {"id": row["id"], "name": row["name"]})
+                                     {"id": row["id"], "name": row["name"]}, version=str(version or ""))
         except SheetRenderError as exc:
             raise ServiceError("render", str(exc)) from exc
         if out_path:

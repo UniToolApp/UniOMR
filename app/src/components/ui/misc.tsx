@@ -2,14 +2,14 @@ import type { HTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export function Card({ className, ...p }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-xl border border-border bg-surface shadow-xs", className)} {...p} />;
+  return <div className={cn("rounded-lg border border-border bg-surface", className)} {...p} />;
 }
 
 export function CardHeader({ title, description, actions, className }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; className?: string }) {
   return (
     <div className={cn("flex items-start justify-between gap-4 border-b border-border px-5 py-4", className)}>
       <div className="min-w-0">
-        <h2 className="text-[15px] font-semibold text-fg">{title}</h2>
+        <h2 className="text-[14.5px] font-semibold text-fg">{title}</h2>
         {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
@@ -79,7 +79,7 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
           onClick={() => onChange(o.value)}
           className={cn(
             "flex-1 whitespace-nowrap rounded-[5px] px-2.5 py-1 text-[12.5px] font-medium transition-colors",
-            value === o.value ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+            value === o.value ? "bg-surface text-fg shadow-[0_0_0_1px_var(--border-strong)]" : "text-muted hover:text-fg",
           )}
         >
           {o.label}
@@ -92,7 +92,7 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
 export function EmptyState({ icon, title, body, action }: { icon: ReactNode; title: ReactNode; body?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-      <div className="flex size-12 items-center justify-center rounded-full bg-accent-soft text-accent-strong [&_svg]:size-6">{icon}</div>
+      <div className="flex size-12 items-center justify-center rounded-full border-2 border-dashed border-border-strong text-muted [&_svg]:size-5">{icon}</div>
       <div className="text-[15px] font-semibold text-fg">{title}</div>
       {body && <p className="max-w-md text-[13px] text-muted">{body}</p>}
       {action}
@@ -106,10 +106,10 @@ export function Spinner({ className }: { className?: string }) {
 
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4 pb-6">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
       <div>
-        <h1 className="text-[22px] font-semibold tracking-tight text-fg">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+        <h1 className="font-display text-[22px] font-bold leading-snug text-fg">{title}</h1>
+        {subtitle && <p className="mt-1.5 max-w-3xl text-[13.5px] text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>

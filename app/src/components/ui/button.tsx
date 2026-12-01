@@ -7,13 +7,13 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: "bg-accent text-accent-fg shadow-sm hover:bg-accent-hover",
-        secondary: "border border-border bg-surface text-fg shadow-xs hover:bg-surface-2",
+        primary: "bg-accent text-accent-fg hover:bg-accent-hover",
+        secondary: "border border-border-strong/80 bg-surface text-fg hover:bg-surface-2",
         ghost: "text-fg hover:bg-surface-2",
         subtle: "bg-accent-soft text-accent-strong hover:bg-accent-soft/70",
         danger: "border border-danger/30 bg-surface text-danger hover:bg-danger-soft",
       },
-      size: { sm: "h-8 px-3 text-[13px]", md: "h-10 px-4", lg: "h-11 px-5 text-[15px]", icon: "size-9" },
+      size: { sm: "h-8 px-3 text-[13px]", md: "h-9 px-4 text-[13.5px]", lg: "h-11 px-5 text-[14.5px]", icon: "size-9" },
     },
     defaultVariants: { variant: "secondary", size: "md" },
   },

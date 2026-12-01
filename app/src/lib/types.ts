@@ -107,7 +107,7 @@ export interface Exam {
   allow_negative_total: number; status: string; created_at: string; updated_at: string;
   keyed_questions: number; enrolled: number; papers: number; review: number; failed: number; graded: number;
   average_percentage: number | null;
-  versions: number; bonus_marks: number; version_letters: string[]; keyed_by_version: Record<string, number>; corrections: number;
+  versions: number; bonus_marks: number; version_letters: string[]; sheet_versions: string[]; keyed_by_version: Record<string, number>; corrections: number;
 }
 export type KeyPolicy = "normal" | "everyone" | "dropped";
 export interface KeyQuestion { question: number; options: number; labels: string[]; correct: string; marks: number | null; policy: KeyPolicy }

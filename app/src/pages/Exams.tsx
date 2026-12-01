@@ -13,6 +13,7 @@ import type { Exam, GradeBand, KeyPolicy, KeyQuestion } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
 import { cn, formatDate } from "@/lib/utils";
 import { ImportDialog } from "./Students";
+import { PrintVersionPicker } from "@/components/PrintVersion";
 
 const LETTERS = "ABCDE";
 
@@ -409,19 +410,21 @@ function PrintPanel({ exam }: { exam: Exam }) {
   const toast = useToast();
   const [copies, setCopies] = useState(Math.max(1, exam.enrolled || 1));
   const [numbered, setNumbered] = useState(true);
+  const [version, setVersion] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string>();
   return (
-    <Card className="max-w-xl">
+    <Card className="max-w-2xl">
       <CardHeader title={t("ex.tab.print")} description={t("ex.printHint")} />
       <div className="space-y-4 p-5 text-[13px]">
         <Field label={t("exp.copies")}><NumberInput className="h-9 w-32" value={copies} min={1} max={5000} step={1} onChange={(v) => setCopies(Math.max(1, Math.min(5000, Math.round(v))))} /></Field>
         <Switch label={t("exp.numbered")} checked={numbered} onChange={setNumbered} />
+        <PrintVersionPicker letters={exam.sheet_versions ?? []} value={version} onChange={setVersion} />
         <p className="text-muted">{t("exp.printHint")}</p>
         <Button variant="primary" disabled={busy} onClick={async () => {
           setBusy(true);
           try {
-            const r = await saveGenerated((o) => api.exams.exportSheets({ id: exam.id, copies, numbered, ...o }), `${exam.name}.pdf`, "pdf", "application/pdf");
+            const r = await saveGenerated((o) => api.exams.exportSheets({ id: exam.id, copies, numbered, version, ...o }), `${exam.name}.pdf`, "pdf", "application/pdf");
             if (r) setDone(r.path);
           } catch (e) { toast("error", e instanceof EngineError && e.code === "imported_sheet" ? t("imp.cannotPrint") : (e as Error).message); } finally { setBusy(false); }
         }}>{busy ? <Spinner /> : <FileDown />}{t("exp.go")}</Button>

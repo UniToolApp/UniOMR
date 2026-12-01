@@ -1,6 +1,6 @@
 import {
   BarChart3, Building2, ClipboardList, FileText, LayoutDashboard, LayoutTemplate,
-  PenTool, RefreshCw, ScanLine, Settings, Sparkles, Users,
+  ArrowDownCircle, PenTool, RefreshCw, ScanLine, Settings, Users,
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { useI18n, type TKey } from "@/lib/i18n";
@@ -36,19 +36,19 @@ export function Sidebar({ active }: { active: string }) {
   const { t } = useI18n();
   const update = useAvailableUpdate();
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-e border-border bg-sidebar">
-      <div className="flex items-center gap-2.5 px-4 pb-4 pt-5">
-        <img src="/icon.svg" alt="" className="size-8 rounded-lg" />
+    <aside className="flex w-60 shrink-0 flex-col bg-sidebar text-sidebar-fg">
+      <div className="flex items-center gap-3 px-5 pb-5 pt-6">
+        <BrandMark />
         <div className="leading-tight">
-          <div className="text-[15px] font-bold tracking-tight text-fg">UniOMR</div>
-          <div className="text-[11.5px] text-muted">{t("app.tagline")}</div>
+          <div className="font-display text-[16px] font-bold text-white">UniOMR</div>
+          <div className="text-[11.5px] text-sidebar-muted">{t("app.tagline")}</div>
         </div>
       </div>
-      <nav className="flex-1 overflow-y-auto px-2.5 pb-4">
+      <nav className="flex-1 overflow-y-auto px-3 pb-4">
         {NAV.map((g) => (
-          <div key={g.group} className="mt-3 first:mt-1">
-            <div className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted/80">{t(g.group)}</div>
-            <ul className="flex flex-col gap-0.5">
+          <div key={g.group} className="mt-5 first:mt-1">
+            <div className="px-3 pb-2 text-[11px] font-semibold tracking-wide text-sidebar-muted">{t(g.group)}</div>
+            <ul className="flex flex-col gap-px">
               {g.items.map((it) => {
                 const Icon = it.icon;
                 const isActive = active === it.key;
@@ -58,17 +58,15 @@ export function Sidebar({ active }: { active: string }) {
                       href={`#/${it.key}`}
                       aria-current={isActive ? "page" : undefined}
                       className={cn(
-                        "group relative flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13.5px] transition-colors",
-                        isActive ? "bg-accent-soft font-medium text-accent-strong" : "text-fg/85 hover:bg-surface-2",
-                        it.phase && !isActive && "text-muted",
+                        "group flex items-center gap-3 rounded-md px-3 py-2 text-[13.5px] transition-colors focus-visible:outline-2 focus-visible:outline-accent-on-dark",
+                        isActive ? "bg-sidebar-2 font-semibold text-white" : "text-sidebar-fg hover:bg-sidebar-2/70 hover:text-white",
                       )}
                     >
-                      {isActive && <span className="absolute inset-y-1.5 start-0 w-[3px] rounded-full bg-accent" />}
-                      <Icon className="size-[17px] shrink-0" />
+                      {/* An answer bubble: empty, shaded when this page is open. */}
+                      <span aria-hidden className={cn("size-[11px] shrink-0 rounded-full border-[1.5px] transition-colors",
+                        isActive ? "border-accent-on-dark bg-accent-on-dark" : "border-sidebar-muted/70 group-hover:border-sidebar-fg")} />
                       <span className="flex-1 truncate">{t(it.label)}</span>
-                      {it.phase && (
-                        <span className="rounded border border-border px-1 text-[10px] leading-4 text-muted">{t("nav.phase", { n: it.phase })}</span>
-                      )}
+                      <Icon className={cn("size-4 shrink-0", isActive ? "text-accent-on-dark" : "text-sidebar-muted group-hover:text-sidebar-fg")} />
                     </a>
                   </li>
                 );
@@ -78,15 +76,26 @@ export function Sidebar({ active }: { active: string }) {
         ))}
       </nav>
       {update && (
-        <a href="#/updates" className="mx-2.5 mb-2 flex items-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-[12.5px] font-medium text-accent-strong hover:bg-accent/15">
-          <Sparkles className="size-4 shrink-0" />{t("upd.banner", { v: update })}
+        <a href="#/updates" className="mx-3 mb-3 flex items-center gap-2.5 rounded-md border border-accent-on-dark/40 px-3 py-2 text-[12.5px] font-medium text-accent-on-dark hover:bg-sidebar-2">
+          <ArrowDownCircle className="size-4 shrink-0" />{t("upd.banner", { v: update })}
         </a>
       )}
-      <div className="border-t border-border px-4 py-3 text-[11.5px] leading-snug text-muted">
-        <span className="me-1.5 inline-block size-1.5 rounded-full bg-success align-middle" />
+      <div className="border-t border-white/5 px-5 py-3.5 text-[11.5px] leading-snug text-sidebar-muted">
+        <span className="me-1.5 inline-block size-1.5 rounded-full bg-accent-on-dark align-middle" />
         {t("app.offline")}
-        <div className="tabular mt-1 text-muted/80" dir="ltr">v{__APP_VERSION__}</div>
+        <div className="tabular mt-1 opacity-80" dir="ltr">v{__APP_VERSION__}</div>
       </div>
     </aside>
+  );
+}
+
+/** Four bubbles of an answer row, one shaded. */
+function BrandMark() {
+  return (
+    <span aria-hidden className="grid size-9 grid-cols-2 place-items-center gap-[3px] rounded-lg bg-sidebar-2 p-[7px]">
+      {[0, 1, 2, 3].map((i) => (
+        <span key={i} className={cn("size-[9px] rounded-full border-[1.5px]", i === 1 ? "border-accent-on-dark bg-accent-on-dark" : "border-sidebar-muted")} />
+      ))}
+    </span>
   );
 }

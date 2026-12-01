@@ -66,6 +66,9 @@ class ExamsMixin:
         out["grading_scale"] = json.loads(out.pop("grading_scale_json", None) or "[]")
         out["layout_id"] = lay["layout_id"] if lay else None
         out["keyed_questions"] = keyed
+        lay_json = self.db.scalar("SELECT layout_json FROM sheet_layouts WHERE id = ?", (row["layout_ref"],))
+        vf = (json.loads(lay_json).get("version_field") if lay_json else None) or {}
+        out["sheet_versions"] = [o["value"] for o in vf.get("options", [])]
         out["version_letters"] = list("ABCD"[: int(row["versions"] or 1)])
         out["keyed_by_version"] = {v: by_version.get(v, 0) for v in out["version_letters"]}
         out["corrections"] = self.db.scalar("SELECT COUNT(*) FROM answer_keys WHERE exam_id = ? AND policy != 'normal'", (row["id"],))
@@ -319,7 +322,7 @@ class ExamsMixin:
 
     # ---------------------------------------------------------------- printing
     def exams_export_sheets(self, id: int, copies: int = 1, numbered: bool = True, out_path: str | None = None,
-                            return_data: bool = False) -> dict:
+                            return_data: bool = False, version: str = "") -> dict:
         """Print sheets with the exam's *locked* layout (immune to later
         template edits). The header shows the exam name and date."""
         row = self._exam_row(id)
@@ -338,7 +341,8 @@ class ExamsMixin:
             last = self.db.scalar("SELECT MAX(serial_end) FROM print_runs WHERE layout_ref = ? AND serial_start > 0", (lay["id"],))
             serial_start = (last or 0) + 1
         try:
-            pdf, layout = render_pdf(design, self.profile_get(include_logo=False), self._logo_path(), copies, serial_start)  # type: ignore[attr-defined]
+            pdf, layout = render_pdf(design, self.profile_get(include_logo=False), self._logo_path(), copies, serial_start,  # type: ignore[attr-defined]
+                                     version=str(version or ""))
         except SheetRenderError as exc:
             raise ServiceError("render", str(exc)) from exc
         if layout["layout_id"] != lay["layout_id"]:  # pragma: no cover - guarded by design

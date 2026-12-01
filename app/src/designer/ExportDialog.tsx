@@ -9,12 +9,14 @@ import { api, downloadBase64, isTauri, pickSavePath } from "@/lib/engine";
 import { useI18n } from "@/lib/i18n";
 import type { ExportResult } from "@/lib/types";
 import { cn, formatBytes } from "@/lib/utils";
+import { PrintVersionPicker } from "@/components/PrintVersion";
 
-export function ExportDialog({ templateId, templateName, open, onClose, onExported }: { templateId: number; templateName: string; open: boolean; onClose: () => void; onExported?: () => void }) {
+export function ExportDialog({ templateId, templateName, open, onClose, onExported, versions = [] }: { templateId: number; templateName: string; open: boolean; onClose: () => void; onExported?: () => void; versions?: string[] }) {
   const { t } = useI18n();
   const toast = useToast();
   const [copies, setCopies] = useState(1);
   const [numbered, setNumbered] = useState(false);
+  const [version, setVersion] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ExportResult>();
 
@@ -27,7 +29,7 @@ export function ExportDialog({ templateId, templateName, open, onClose, onExport
         if (!p) return;
         out_path = p;
       }
-      const r = await api.sheets.export({ template_id: templateId, copies, numbered, out_path, return_data: !isTauri() });
+      const r = await api.sheets.export({ template_id: templateId, copies, numbered, out_path, return_data: !isTauri(), version });
       if (r.pdf_base64) downloadBase64(r.pdf_base64, r.file_name, "application/pdf");
       setResult(r);
       onExported?.();
@@ -84,6 +86,7 @@ export function ExportDialog({ templateId, templateName, open, onClose, onExport
               </label>
             ))}
           </fieldset>
+          <PrintVersionPicker letters={versions} value={version} onChange={setVersion} />
           <p className="flex gap-2 text-[12.5px] text-muted"><Printer className="size-4 shrink-0" />{t("exp.printHint")}</p>
         </div>
       )}

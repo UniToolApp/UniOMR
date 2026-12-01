@@ -2,10 +2,10 @@ import { forwardRef, type InputHTMLAttributes, type SelectHTMLAttributes, type T
 import { cn } from "@/lib/utils";
 
 const base =
-  "w-full rounded-md border border-border bg-surface px-3 text-sm text-fg shadow-xs transition-colors placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40 disabled:opacity-50 aria-[invalid=true]:border-danger";
+  "w-full rounded-md border border-border-strong/80 bg-surface px-3 text-sm text-fg transition-colors placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40 disabled:opacity-50 aria-[invalid=true]:border-danger";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => (
-  <input ref={ref} className={cn(base, "h-10", className)} {...p} />
+  <input ref={ref} className={cn(base, "h-9", className)} {...p} />
 ));
 Input.displayName = "Input";
 
@@ -15,7 +15,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 Textarea.displayName = "Textarea";
 
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(({ className, ...p }, ref) => (
-  <select ref={ref} className={cn(base, "h-10 cursor-pointer pe-8", className)} {...p} />
+  <select ref={ref} className={cn(base, "h-9 cursor-pointer pe-8", className)} {...p} />
 ));
 Select.displayName = "Select";
 

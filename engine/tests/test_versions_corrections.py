@@ -140,3 +140,27 @@ def test_backup_before_upgrade_and_daily_backup(tmp_path, monkeypatch):
     assert svc.backup_auto()["created"] is None  # once a day
     Services(dirs)  # already upgraded: no second upgrade backup
     assert sum(p.name.startswith("uniomr-before-upgrade") for p in dirs.backups.iterdir()) == 1
+
+
+def test_printed_version_is_read_without_student_marking(env):
+    from uniomr.omr.reader import read_sheet
+    from uniomr.pdf.renderer import render_pdf
+    from uniomr.testing.synth import apply_marks, rasterise
+
+    svc, exam, design = env
+    assert call(svc, "exams.get", id=exam["id"])["sheet_versions"] == ["A", "B"]
+    pdf, layout = render_pdf(design, {}, None, copies=3, version="alternate")
+    read = []
+    for page in range(3):
+        img = apply_marks(rasterise(pdf, 150, page), layout, MarkSpec(answers={1: "A"}), 150, 0)
+        read.append(read_sheet(img, layout)["version"]["value"])
+    assert read == ["A", "B", "A"]
+    # Through the exam: a printed-B sheet is graded with the B key, no review needed.
+    pdf, layout = render_pdf(design, {}, None, copies=1, version="B")
+    img = apply_marks(rasterise(pdf, 150, 0), layout, MarkSpec(answers={i + 1: KEY_B[i] for i in range(10)}, ids={"student_id": "00001003"}), 150, 1)
+    pid = call(svc, "scan.import", exam_id=exam["id"], files=[{"name": "printedB.png", "data_base64": png_b64(img)}])["added"][0]
+    p = call(svc, "scan.process", paper_id=pid)["paper"]
+    assert p["exam_version"] == "B" and "version_missing" not in p["flags"]
+    x = call(svc, "exams.export_sheets", id=exam["id"], copies=2, numbered=False, version="alternate")
+    assert x["pages"] == 2
+    assert err(svc, "exams.export_sheets", id=exam["id"], copies=1, version="D")["code"] == "render"

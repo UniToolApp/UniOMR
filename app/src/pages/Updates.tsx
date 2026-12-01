@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Download, ExternalLink, RefreshCw, Rocket, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowDownCircle, CheckCircle2, Download, ExternalLink, PackageCheck, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardHeader, PageHeader, Spinner, Switch } from "@/components/ui/misc";
@@ -78,7 +78,7 @@ export function UpdatesPage() {
           <Card className={cn(latest && "border-accent/40")}>
             <div className="flex flex-wrap items-center gap-4 p-5">
               <div className={cn("flex size-12 items-center justify-center rounded-2xl", latest ? "bg-accent-soft text-accent-strong" : "bg-surface-2 text-muted")}>
-                {error ? <AlertTriangle className="size-6 text-warning" /> : latest ? <Sparkles className="size-6" /> : <CheckCircle2 className="size-6" />}
+                {error ? <AlertTriangle className="size-6 text-warning" /> : latest ? <ArrowDownCircle className="size-6" /> : <CheckCircle2 className="size-6" />}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-[16px] font-semibold">
@@ -89,7 +89,7 @@ export function UpdatesPage() {
               {latest && latest.installer && (
                 updatesApi.canInstall() ? (
                   dl.state === "ready" && dl.version === latest.version ? (
-                    <Button onClick={install}><Rocket />{t("upd.installNow")}</Button>
+                    <Button onClick={install}><PackageCheck />{t("upd.installNow")}</Button>
                   ) : dl.state === "downloading" || dl.state === "verifying" ? (
                     <div className="w-56">
                       <div className="mb-1 flex justify-between text-[12px] text-muted">

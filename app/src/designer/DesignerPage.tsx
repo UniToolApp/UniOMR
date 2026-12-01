@@ -20,7 +20,7 @@ import { cn, formatDate } from "@/lib/utils";
 import { Canvas, PX_PER_MM } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
 import { Menu } from "./Menu";
-import { BlockList, Inspector, IssuesList, PageSettings, Section } from "./Panels";
+import { BlockList, Inspector, IssuesList, PageSettings } from "./Panels";
 import { ElementsPanel, LookPanel } from "./SimplePanels";
 import { useZoomPan } from "./useZoomPan";
 import { ImportedEditor } from "./ImportedEditor";
@@ -97,7 +97,12 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
   const [exportOpen, setExportOpen] = useState(false);
   const [check, setCheck] = useState<{ running: boolean; result?: SelfTestResult; error?: string }>();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<"elements" | "look" | "advanced">("elements");
+  const [tab, setTab] = useState<"elements" | "look" | "block" | "advanced">("elements");
+  const [showIssues, setShowIssues] = useState(false);
+  // Selecting something on the page opens its settings.
+  useEffect(() => {
+    if (selected) setTab("block");
+  }, [selected]);
   const savedDesign = useRef<Design>(tpl.design as Design);
 
   // ---------------------------------------------------------------- preview
@@ -329,46 +334,64 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
         <Button size="sm" variant="primary" onClick={() => setExportOpen(true)} disabled={errors > 0 || save === "saving" || save === "dirty"} title={errors ? t("des.fixErrors") : undefined}><FileDown />{t("des.export")}</Button>
       </div>
 
-      {/* ------------------------------------------------ body */}
+      {/* ------------------------------------------------ body: settings | page preview */}
       <div className="flex min-h-0 flex-1">
-        <aside className="w-72 shrink-0 overflow-y-auto border-e border-border bg-surface">
-          <div className="sticky top-0 z-10 border-b border-border bg-surface p-3">
+        <aside className="flex w-[360px] shrink-0 flex-col border-e border-border bg-surface">
+          <div className="border-b border-border p-3">
             <Segmented className="w-full" value={tab} onChange={setTab}
-              options={[{ value: "elements", label: t("sd.tab.elements") }, { value: "look", label: t("sd.tab.look") }, { value: "advanced", label: t("sd.tab.advanced") }]} />
+              options={[
+                { value: "elements", label: t("sd.tab.elements") },
+                { value: "look", label: t("sd.tab.look") },
+                { value: "block", label: t("sd.tab.block") },
+                { value: "advanced", label: t("sd.tab.advanced") },
+              ]} />
           </div>
-          {tab === "elements" && <ElementsPanel design={design} onToggle={toggle} onChange={hist.set} />}
-          {tab === "look" && <LookPanel design={design} onChange={hist.set} onArrange={arrange} onChangeArrange={arrangeDesign} />}
-          {tab === "advanced" && (
-            <>
-              <PageSettings design={design} onChange={hist.set} />
-              <BlockList design={design} selected={selected} issues={issues} onSelect={setSelected} />
-            </>
-          )}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {tab === "elements" && <ElementsPanel design={design} onToggle={toggle} onChange={hist.set} />}
+            {tab === "look" && <LookPanel design={design} onChange={hist.set} onArrange={arrange} onChangeArrange={arrangeDesign} />}
+            {tab === "block" && (
+              selBlock ? (
+                <Inspector key={selBlock.id} block={selBlock} page={{ W: design.page.orientation === "landscape" ? 297 : 210, margin: design.page.margin, width: preview?.layout.blocks.find((r) => r.id === selBlock.id)?.w }}
+                  onChange={(p) => changeBlock(selBlock.id, p)} onDelete={() => deleteBlock(selBlock.id)} />
+              ) : (
+                <div className="space-y-3 p-5 text-[13px] text-muted">
+                  <p>{t("sd.selectHint")}</p>
+                  <BlockList design={design} selected={selected} issues={issues} onSelect={setSelected} />
+                </div>
+              )
+            )}
+            {tab === "advanced" && (
+              <>
+                <PageSettings design={design} onChange={hist.set} />
+                <BlockList design={design} selected={selected} issues={issues} onSelect={setSelected} />
+                <p className="px-4 py-3 text-[11.5px] text-muted">{t("sd.guidesHint")}</p>
+              </>
+            )}
+          </div>
+          {/* Layout check: one status line, details on demand. */}
+          <div className="border-t border-border">
+            <button type="button" onClick={() => setShowIssues((v) => !v)} aria-expanded={showIssues}
+              className={cn("flex w-full items-center gap-2 px-4 py-2.5 text-start text-[12.5px]", errors ? "text-danger" : issues.length ? "text-warning" : "text-success")}>
+              {errors ? <XCircle className="size-4" /> : <CheckCircle2 className="size-4" />}
+              <span className="flex-1 font-medium">
+                {errors ? t("sd.statusErrors", { n: errors }) : issues.length ? t("sd.statusWarnings", { n: issues.length }) : t("sd.statusOk")}
+              </span>
+              {preview && <span className="mono text-[11px] text-muted">{preview.layout.layout_id}</span>}
+            </button>
+            {showIssues && issues.length > 0 && (
+              <div className="max-h-56 overflow-y-auto border-t border-border">
+                <IssuesList issues={issues} onSelect={setSelected} />
+              </div>
+            )}
+          </div>
         </aside>
         <div ref={scrollRef} className="flex min-w-0 flex-1 overflow-auto bg-canvas" onPointerDown={(e) => e.target === e.currentTarget && setSelected(undefined)}>
           <Canvas design={design} layout={preview?.layout} png={preview?.png} issues={issues} zoom={zoom} selected={selected} rendering={rendering} onSelect={setSelected} onChangeBlock={changeBlock} sameSizeLabel={{ w: t("sd.sameW"), h: t("sd.sameH") }} />
         </div>
-        <aside className="w-80 shrink-0 overflow-y-auto border-s border-border bg-surface">
-          <Section title={t("des.inspector")}>
-            <div className="-mx-4">
-              <Inspector key={selBlock?.id} block={selBlock} page={{ W: design.page.orientation === "landscape" ? 297 : 210, margin: design.page.margin, width: selBlock ? preview?.layout.blocks.find((r) => r.id === selBlock.id)?.w : undefined }} onChange={(p) => selBlock && changeBlock(selBlock.id, p)} onDelete={() => selBlock && deleteBlock(selBlock.id)} />
-            </div>
-          </Section>
-          <Section title={<span className="flex items-center gap-2">{t("des.issues")}{errors > 0 && <span className="rounded-full bg-danger px-1.5 text-[10px] text-white">{errors}</span>}</span>}>
-            <div className="-mx-4 -mb-4">
-              <IssuesList issues={issues} onSelect={setSelected} />
-            </div>
-          </Section>
-          <p className="px-4 pt-3 text-[11.5px] text-muted">{t("sd.guidesHint")}</p>
-          {preview && (
-            <div className="px-4 py-3 text-[11.5px] text-muted">
-              {t("tpl.layout")} <span className="mono text-fg">{preview.layout.layout_id}</span> · {preview.layout.question_count} {t("tpl.questions")}
-            </div>
-          )}
-        </aside>
       </div>
 
-      <ExportDialog open={exportOpen} templateId={tpl.id} templateName={name} onClose={() => setExportOpen(false)} />
+      <ExportDialog open={exportOpen} templateId={tpl.id} templateName={name} onClose={() => setExportOpen(false)}
+        versions={(() => { const v = design.blocks.find((b) => b.type === "version_grid"); return v && v.type === "version_grid" ? "ABCD".slice(0, v.versions).split("") : []; })()} />
       <Dialog open={!!check} onClose={() => setCheck(undefined)} title={t("des.check")} footer={<Button onClick={() => setCheck(undefined)}>{t("common.close")}</Button>}>
         {check?.running && <div className="flex items-center gap-3 py-6 text-[13.5px] text-muted"><Spinner />{t("des.checkRunning")}</div>}
         {check?.error && <p className="text-[13.5px] text-danger">{check.error}</p>}
