@@ -34,8 +34,11 @@ def effective_answer(row: dict) -> str | None:
     return None
 
 
-def score_answer(answer: str, key: str, marks: float, exam: dict) -> tuple[str, float]:
-    """Return (outcome, points); outcome in correct | incorrect | blank | multiple."""
+def score_answer(answer: str, key: str, marks: float, exam: dict, policy: str = "normal") -> tuple[str, float]:
+    """Return (outcome, points); outcome in correct | incorrect | blank | multiple.
+    ``policy == "everyone"``: a faulty question, full marks for every student."""
+    if policy == "everyone":
+        return "correct", marks
     neg = float(exam["negative_marking"] or 0)
     if not answer:
         return "blank", (-neg if exam["unanswered_policy"] == "negative" else 0.0)
@@ -49,9 +52,23 @@ def score_answer(answer: str, key: str, marks: float, exam: dict) -> tuple[str, 
 class GradingMixin:
     db: Any
 
-    def _key_map(self, exam_id: int) -> dict[int, tuple[str, float | None]]:
-        return {r["question_no"]: (r["correct_options"], r["marks"])
-                for r in self.db.all("SELECT * FROM answer_keys WHERE exam_id = ? AND correct_options != ''", (exam_id,))}
+    def _key_rows(self, exam_id: int, version: str = "A") -> dict[int, dict]:
+        """Keyed questions of one version: {q: {"correct", "marks", "policy"}}.
+        A question counts as keyed when it has a correct answer or a policy
+        (full marks for everyone / cancelled)."""
+        return {r["question_no"]: {"correct": r["correct_options"], "marks": r["marks"], "policy": r["policy"]}
+                for r in self.db.all("SELECT * FROM answer_keys WHERE exam_id = ? AND version = ? AND (correct_options != '' OR policy != 'normal')",
+                                     (exam_id, version or "A"))}
+
+    def _key_map(self, exam_id: int, version: str = "A") -> dict[int, tuple[str, float | None]]:
+        return {q: (k["correct"], k["marks"]) for q, k in self._key_rows(exam_id, version).items()}
+
+    @staticmethod
+    def _paper_version(paper: dict, exam: dict) -> str | None:
+        """The version a paper is graded with; None = unknown (needs review)."""
+        if int(exam["versions"] or 1) <= 1:
+            return "A"
+        return paper["exam_version"] or None
 
     def grade_paper(self, paper_id: int) -> dict | None:
         paper = self.db.one("SELECT * FROM scanned_papers WHERE id = ?", (int(paper_id),))
@@ -61,18 +78,24 @@ class GradingMixin:
             self.db.execute("DELETE FROM results WHERE paper_id = ?", (paper["id"],))
             return None
         exam = self.db.one("SELECT * FROM exams WHERE id = ?", (paper["exam_id"],))
-        keys = self._key_map(exam["id"])
+        version = self._paper_version(paper, exam)
+        if version is None:  # several versions and this paper's is unknown
+            self.db.execute("DELETE FROM results WHERE paper_id = ?", (paper["id"],))
+            return None
+        keys = self._key_rows(exam["id"], version)
         rows = {r["question_no"]: r for r in self.db.all("SELECT * FROM recognized_answers WHERE paper_id = ?", (paper["id"],))}
         correct = incorrect = unanswered = 0
         score = max_score = 0.0
-        for q, (key, marks) in keys.items():
-            m = float(marks if marks is not None else exam["marks_per_question"])
+        for q, k in keys.items():
+            if k["policy"] == "dropped":  # cancelled question: not in score or maximum
+                continue
+            m = float(k["marks"] if k["marks"] is not None else exam["marks_per_question"])
             max_score += m
             r = rows.get(q)
             ans = effective_answer(r) if r else ""
             if ans is None:  # should not happen for processed/approved papers
                 ans = ""
-            outcome, pts = score_answer(ans, key, m, exam)
+            outcome, pts = score_answer(ans, k["correct"], m, exam, k["policy"])
             score += pts
             if outcome == "correct":
                 correct += 1
@@ -80,17 +103,21 @@ class GradingMixin:
                 unanswered += 1
             else:
                 incorrect += 1
+        bonus = float(exam["bonus_marks"] or 0)
+        if bonus:  # marks added for every student (e.g. a disputed question), never above the maximum
+            score = min(score + bonus, max_score) if max_score else score
         if not exam["allow_negative_total"]:
             score = max(0.0, score)
         pct = round(100.0 * score / max_score, 2) if max_score else 0.0
         grade = grade_for(pct, json.loads(exam["grading_scale_json"] or "[]"))
         self.db.execute(
-            """INSERT INTO results(paper_id, exam_id, student_id, correct, incorrect, unanswered, score, max_score, percentage, grade, computed_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            """INSERT INTO results(paper_id, exam_id, student_id, correct, incorrect, unanswered, score, max_score, percentage, grade, computed_at, exam_version)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(paper_id) DO UPDATE SET student_id=excluded.student_id, correct=excluded.correct,
                  incorrect=excluded.incorrect, unanswered=excluded.unanswered, score=excluded.score,
-                 max_score=excluded.max_score, percentage=excluded.percentage, grade=excluded.grade, computed_at=excluded.computed_at""",
-            (paper["id"], exam["id"], paper["student_id"], correct, incorrect, unanswered, round(score, 3), max_score, pct, grade, utcnow()),
+                 max_score=excluded.max_score, percentage=excluded.percentage, grade=excluded.grade, computed_at=excluded.computed_at,
+                 exam_version=excluded.exam_version""",
+            (paper["id"], exam["id"], paper["student_id"], correct, incorrect, unanswered, round(score, 3), max_score, pct, grade, utcnow(), version),
         )
         return {"correct": correct, "incorrect": incorrect, "unanswered": unanswered, "score": round(score, 3),
                 "max_score": max_score, "percentage": pct, "grade": grade}
@@ -155,7 +182,7 @@ class GradingMixin:
             "histogram": [{"from": i * 10, "to": i * 10 + 10, "count": c} for i, c in enumerate(hist)],
         }
 
-    def results_question_stats(self, exam_id: int) -> list[dict]:
+    def results_question_stats(self, exam_id: int, version: str | None = None) -> list[dict]:
         """Per-question statistics over graded papers.
 
         * ``p`` (difficulty index) = proportion correct;
@@ -165,8 +192,11 @@ class GradingMixin:
         exam = self.db.one("SELECT * FROM exams WHERE id = ?", (int(exam_id),))
         if not exam:
             raise ServiceError("not_found", "Examination not found")
-        keys = self._key_map(exam["id"])
-        papers = self.db.all("SELECT r.paper_id, r.score FROM results r WHERE r.exam_id = ? ORDER BY r.score DESC", (exam["id"],))
+        version = (version or "A").upper()[:1]
+        krows = self._key_rows(exam["id"], version)
+        keys = {q: (k["correct"], k["marks"]) for q, k in krows.items()}
+        papers = self.db.all("SELECT r.paper_id, r.score FROM results r WHERE r.exam_id = ? AND COALESCE(r.exam_version, 'A') = ? "
+                             "ORDER BY r.score DESC", (exam["id"], version))
         n = len(papers)
         k = max(1, math.ceil(n * 0.27)) if n >= 4 else 0
         upper = {p["paper_id"] for p in papers[:k]}
@@ -183,6 +213,7 @@ class GradingMixin:
         out = []
         for q in sorted(n_opts or answers):
             key = keys.get(q, ("", None))[0]
+            policy = krows.get(q, {}).get("policy", "normal")
             lst = answers.get(q, [])
             total = len(lst)
             counts = {L: 0 for L in LETTERS[: n_opts.get(q, 5)]}
@@ -195,17 +226,17 @@ class GradingMixin:
                     multi += 1
                 else:
                     counts[a] = counts.get(a, 0) + 1
-                    if a in key:
+                    if a in key and policy == "normal":
                         correct += 1
                         cu += pid in upper
                         cl += pid in lower
-            p = correct / total if total and key else None
+            p = correct / total if total and key and policy == "normal" else None
             wrong = {L: c for L, c in counts.items() if L not in key}
             top_wrong = max(wrong.items(), key=lambda kv: kv[1]) if wrong and max(wrong.values()) > 0 else None
             out.append({
-                "question": q, "key": key, "responses": total,
+                "question": q, "key": key, "responses": total, "policy": policy,
                 "p": round(p, 3) if p is not None else None,
-                "discrimination": round((cu - cl) / k, 3) if k and key else None,
+                "discrimination": round((cu - cl) / k, 3) if k and key and policy == "normal" else None,
                 "difficulty": None if p is None else ("very_hard" if p < 0.25 else "hard" if p < 0.5 else "moderate" if p < 0.8 else "easy"),
                 "options": [{"letter": L, "count": c, "pct": round(100 * c / total, 1) if total else 0.0, "is_key": L in key}
                             for L, c in counts.items()],
@@ -222,14 +253,20 @@ class GradingMixin:
         if not paper:
             raise ServiceError("not_found", "Paper not found")
         exam = self.db.one("SELECT * FROM exams WHERE id = ?", (paper["exam_id"],))
-        keys = self._key_map(exam["id"])
+        version = self._paper_version(paper, exam) or "A"
+        keys = self._key_rows(exam["id"], version)
         res = self.db.one("SELECT * FROM results WHERE paper_id = ?", (paper["id"],))
         items = []
         for r in self.db.all("SELECT * FROM recognized_answers WHERE paper_id = ? ORDER BY question_no", (paper["id"],)):
-            key, marks = keys.get(r["question_no"], ("", None))
+            k = keys.get(r["question_no"], {"correct": "", "marks": None, "policy": "normal"})
+            key, marks, policy = k["correct"], k["marks"], k["policy"]
             ans = effective_answer(r)
-            outcome, pts = (score_answer(ans or "", key, float(marks if marks is not None else exam["marks_per_question"]), exam)
-                            if key and ans is not None else (None, 0.0))
+            if policy == "dropped":
+                outcome, pts = "dropped", 0.0
+            elif (key or policy == "everyone") and ans is not None:
+                outcome, pts = score_answer(ans or "", key, float(marks if marks is not None else exam["marks_per_question"]), exam, policy)
+            else:
+                outcome, pts = None, 0.0
             items.append({"question": r["question_no"], "answer": ans, "key": key, "outcome": outcome, "points": pts,
-                          "corrected": bool(r["corrected"])})
-        return {"paper": paper, "result": res, "exam": {"id": exam["id"], "name": exam["name"]}, "answers": items}
+                          "corrected": bool(r["corrected"]), "policy": policy})
+        return {"paper": paper, "result": res, "exam": {"id": exam["id"], "name": exam["name"]}, "answers": items, "version": version}

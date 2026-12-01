@@ -5,7 +5,7 @@ import { Input, NumberInput, Select, Textarea } from "@/components/ui/input";
 import { Segmented, Switch } from "@/components/ui/misc";
 import { api } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
-import type { AnswersBlock, Block, Design, IdGridBlock, InfoFieldBlock, InfoKey, Issue, QrBlock, TextBlock } from "@/lib/types";
+import type { AnswersBlock, Block, Design, IdGridBlock, InfoFieldBlock, InfoKey, Issue, QrBlock, StampBlock, TextBlock, VersionGridBlock } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { BLOCK_ICON, blockTitle } from "./blockMeta";
 
@@ -217,6 +217,29 @@ export function Inspector({ block, page, onChange, onDelete }: { block?: Block; 
           <Num label={t("des.colPitch")} value={block.col_pitch} min={3} max={15} onChange={(v) => set<IdGridBlock>({ col_pitch: v })} />
           <Num label={t("des.rowPitch")} value={block.row_pitch} min={2.5} max={15} onChange={(v) => set<IdGridBlock>({ row_pitch: v })} />
           <Switch label={t("des.writeBoxes")} checked={block.write_boxes} onChange={(v) => set<IdGridBlock>({ write_boxes: v })} />
+        </>
+      )}
+
+      {block.type === "version_grid" && (
+        <>
+          <Field2 label={t("des.versions")}>
+            <Segmented value={String(block.versions)} onChange={(v) => set<VersionGridBlock>({ versions: Number(v) })}
+              options={["2", "3", "4"].map((n) => ({ value: n, label: "ABCD".slice(0, Number(n)).split("").join(" ") }))} />
+          </Field2>
+          <p className="text-[12px] text-muted">{t("des.versionsHint")}</p>
+          <Num label={t("des.bubbleD")} value={block.bubble_d} min={3} max={8} onChange={(v) => set<VersionGridBlock>({ bubble_d: v })} />
+        </>
+      )}
+
+      {block.type === "stamp" && (
+        <>
+          <Field2 label={t("des.kind")}>
+            <Segmented value={block.kind} onChange={(v) => set<StampBlock>({ kind: v })}
+              options={(["committee", "department", "custom"] as const).map((k) => ({ value: k, label: t(`des.stamp.${k}` as TKey) }))} />
+          </Field2>
+          <Field2 label={t("des.label")}><Input dir="auto" className="h-9" placeholder={t(`des.stamp.${block.kind}` as TKey)} value={block.label} onChange={(e) => set<StampBlock>({ label: e.target.value })} /></Field2>
+          <Num label={t("des.w")} value={block.w} min={20} max={120} step={1} onChange={(v) => set<StampBlock>({ w: v })} />
+          <Num label={t("des.height")} value={block.h} min={15} max={80} step={1} onChange={(v) => set<StampBlock>({ h: v })} />
         </>
       )}
 

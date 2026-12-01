@@ -21,7 +21,7 @@ import json
 import math
 from typing import Any
 
-from .model import LABEL_SETS, normalize_design, page_size
+from .model import LABEL_SETS, VERSION_LETTERS, normalize_design, page_size
 
 LAYOUT_SCHEMA = "uniomr.layout/1"
 BLOCK_PADDING = 2.5
@@ -36,7 +36,8 @@ QR_SERIAL_H = 4.0
 # sits at r, so sampling inside 0.7 r excludes it even with small misalignment.
 SAMPLING_INNER_RATIO = 0.7
 
-OMR_BLOCKS = ("answers", "id_grid", "qr")
+OMR_BLOCKS = ("answers", "id_grid", "qr", "version_grid")
+VERSION_TITLE_H = 4.5
 
 
 # ------------------------------------------------------------------ geometry
@@ -133,8 +134,24 @@ def id_grid_geometry(b: dict) -> dict:
     return {"bbox": (b["x"], b["y"], _r(w), _r(h)), "columns": columns, "title_anchor": [_r(b["x"] + w / 2), _r(y0 + ID_TITLE_H / 2)]}
 
 
+def version_geometry(b: dict) -> dict:
+    """One row of bubbles A, B, (C, D) under a title: which question-paper
+    version (form) the student answered."""
+    n, d, gap = b["versions"], b["bubble_d"], b["bubble_gap"]
+    row_w = n * d + (n - 1) * gap
+    w = max(row_w, 24.0) + 2 * BLOCK_PADDING
+    h = 2 * BLOCK_PADDING + VERSION_TITLE_H + d + 1.0
+    x0 = b["x"] + (w - row_w) / 2
+    cy = b["y"] + BLOCK_PADDING + VERSION_TITLE_H + 0.5 + d / 2
+    options = [{"value": VERSION_LETTERS[k], "cx": _r(x0 + d / 2 + k * (d + gap)), "cy": _r(cy), "r": _r(d / 2)} for k in range(n)]
+    return {"bbox": (b["x"], b["y"], _r(w), _r(h)), "options": options,
+            "title_anchor": [_r(b["x"] + w / 2), _r(b["y"] + BLOCK_PADDING + VERSION_TITLE_H / 2)]}
+
+
 def block_bbox(b: dict) -> tuple[float, float, float, float]:
     t = b["type"]
+    if t == "version_grid":
+        return version_geometry(b)["bbox"]
     if t == "answers":
         return answers_geometry(b)["bbox"]
     if t == "id_grid":
@@ -263,6 +280,9 @@ def validate(design: dict) -> list[dict]:
                 issues.append(_issue("error", "id_gap_small", "ID bubbles need at least 0.8 mm spacing.", g["id"]))
     if not any(b["type"] == "id_grid" and b["kind"] == "student_id" for b in blocks):
         issues.append(_issue("warning", "no_student_id_grid", "Without a student ID bubble grid, papers must be matched to students manually."))
+    vgs = [b for b in blocks if b["type"] == "version_grid"]
+    if len(vgs) > 1:
+        issues.append(_issue("error", "duplicate_version_grid", "Only one exam-form (version) field is allowed.", vgs[1]["id"]))
     qrs = [b for b in blocks if b["type"] == "qr"]
     if not qrs:
         issues.append(_issue("warning", "no_qr", "Without a QR code, the scanner cannot identify the sheet layout or detect duplicate papers automatically."))
@@ -291,6 +311,7 @@ def compile_layout(design: dict, template: dict | None = None) -> tuple[dict, li
     id_fields: list[dict] = []
     text_fields: list[dict] = []
     qr = None
+    version_field = None
     rects = []
     answer_blocks = []
     for b in design["blocks"]:
@@ -311,6 +332,9 @@ def compile_layout(design: dict, template: dict | None = None) -> tuple[dict, li
             id_fields.append({"kind": b["kind"], "block": b["id"], "digits": b["digits"], "columns": g["columns"], "title_anchor": g["title_anchor"]})
         elif b["type"] == "qr":
             qr = {"block": b["id"], "x": b["x"], "y": b["y"], "size": b["size"]}
+        elif b["type"] == "version_grid":
+            g = version_geometry(b)
+            version_field = {"block": b["id"], "options": g["options"], "title_anchor": g["title_anchor"]}
         elif b["type"] == "info_field":
             text_fields.append({"key": b["key"], "block": b["id"], "x": b["x"], "y": b["y"], "w": b["w"], "h": b["h"]})
     answers.sort(key=lambda q: q["question"])
@@ -332,6 +356,8 @@ def compile_layout(design: dict, template: dict | None = None) -> tuple[dict, li
         "blocks": rects,
         "sampling": {"inner_radius_ratio": SAMPLING_INNER_RATIO},
     }
+    if version_field:  # only present when used, so existing layout ids stay unchanged
+        geometry["version_field"] = version_field
     layout_id = hashlib.sha256(_canonical(geometry).encode("utf-8")).hexdigest()[:12]
     layout = {"layout_id": layout_id, **geometry}
     if template:

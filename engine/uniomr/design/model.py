@@ -21,7 +21,15 @@ DESIGN_VERSION = 1
 
 PAGE_SIZES_MM = {"A4": (210.0, 297.0)}
 
-BLOCK_TYPES = ("info_field", "answers", "id_grid", "qr", "text")
+BLOCK_TYPES = ("info_field", "answers", "id_grid", "qr", "text", "version_grid", "stamp")
+
+VERSION_LETTERS = "ABCD"
+
+STAMP_LABELS: dict[str, tuple[str, str]] = {
+    "committee": ("Examination Committee Stamp", "ختم اللجنة الامتحانية"),
+    "department": ("Department Stamp", "ختم القسم"),
+    "custom": ("Stamp", "ختم"),
+}
 
 LABEL_SETS: dict[str, list[str]] = {
     "latin": ["A", "B", "C", "D", "E"],
@@ -51,8 +59,12 @@ ID_GRID_TITLES: dict[str, tuple[str, str]] = {
 }
 
 DEFAULT_INSTRUCTIONS = {
-    "en": "Use a dark pencil or pen. Fill the bubble completely. Erase cleanly to change an answer. Do not fold or mark the corner squares.",
-    "ar": "استخدم قلم رصاص داكن أو قلم حبر. ظلّل الدائرة بالكامل. امسح جيداً عند تغيير الإجابة. لا تطوِ الورقة ولا تكتب على المربعات في الزوايا.",
+    "en": "How to mark: use a dark pencil (HB/2B) or a black/blue pen. Fill ONE bubble per question completely and darkly, "
+          "without going outside the circle. Do not use ticks, crosses or dots. To change an answer, erase it completely. "
+          "Do not fold the sheet or write on the corner squares.",
+    "ar": "طريقة التظليل: استخدم قلم رصاص داكن (HB أو 2B) أو قلم حبر أزرق/أسود. ظلّل دائرة واحدة فقط لكل سؤال تظليلاً كاملاً وغامقاً "
+          "دون الخروج عن حدود الدائرة. لا تستخدم علامة الصح أو علامة × أو النقطة. عند تغيير الإجابة امسح التظليل السابق تماماً. "
+          "لا تطوِ الورقة ولا تكتب على المربعات السوداء في الزوايا.",
 }
 
 
@@ -148,6 +160,19 @@ def normalize_block(b: dict) -> dict | None:
             col_pitch=_num(b.get("col_pitch"), 6.0, 3.0, 15.0),
             row_pitch=_num(b.get("row_pitch"), 5.6, 2.5, 15.0),
             write_boxes=_bool(b.get("write_boxes"), True),
+        )
+    elif t == "version_grid":
+        out.update(
+            versions=_int(b.get("versions"), 2, 2, 4),
+            bubble_d=_num(b.get("bubble_d"), 5.0, 3.0, 8.0),
+            bubble_gap=_num(b.get("bubble_gap"), 4.0, 1.0, 12.0),
+        )
+    elif t == "stamp":
+        out.update(
+            kind=_choice(b.get("kind"), tuple(STAMP_LABELS), "committee"),
+            label=_str(b.get("label"), "", 60),
+            w=_num(b.get("w"), 40, 20, 120),
+            h=_num(b.get("h"), 30, 15, 80),
         )
     elif t == "qr":
         out.update(size=_num(b.get("size"), 20, 12, 60), show_serial=_bool(b.get("show_serial"), True))
@@ -256,6 +281,17 @@ def id_grid_title(block: dict, language: str) -> str:
     if language == "ar":
         return ar
     return f"{ar} / {en}"
+
+
+def stamp_label(block: dict, language: str) -> str:
+    if block.get("label"):
+        return block["label"]
+    en, ar = STAMP_LABELS[block["kind"]]
+    return en if language == "en" else ar if language == "ar" else f"{ar} / {en}"
+
+
+def version_title(language: str) -> str:
+    return "Exam form" if language == "en" else "النموذج" if language == "ar" else "النموذج / Form"
 
 
 FRAME_WIDTHS = {"thin": 0.35, "normal": 0.6, "thick": 1.1}

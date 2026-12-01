@@ -2,7 +2,7 @@
 // origin at the page's top-left corner.
 
 export type Language = "bilingual" | "ar" | "en";
-export type BlockType = "info_field" | "answers" | "id_grid" | "qr" | "text";
+export type BlockType = "info_field" | "answers" | "id_grid" | "qr" | "text" | "version_grid" | "stamp";
 export type InfoKey =
   | "student_name" | "student_id" | "exam_code" | "department" | "stage"
   | "section" | "date" | "subject" | "signature" | "custom";
@@ -21,7 +21,9 @@ export interface IdGridBlock extends BlockBase {
 }
 export interface QrBlock extends BlockBase { type: "qr"; size: number; show_serial: boolean }
 export interface TextBlock extends BlockBase { type: "text"; w: number; h: number; text: string; font_size: number; show_marking_example: boolean }
-export type Block = InfoFieldBlock | AnswersBlock | IdGridBlock | QrBlock | TextBlock;
+export interface VersionGridBlock extends BlockBase { type: "version_grid"; versions: number; bubble_d: number; bubble_gap: number }
+export interface StampBlock extends BlockBase { type: "stamp"; kind: "committee" | "department" | "custom"; label: string; w: number; h: number }
+export type Block = InfoFieldBlock | AnswersBlock | IdGridBlock | QrBlock | TextBlock | VersionGridBlock | StampBlock;
 
 export interface Design {
   version: number;
@@ -105,13 +107,17 @@ export interface Exam {
   allow_negative_total: number; status: string; created_at: string; updated_at: string;
   keyed_questions: number; enrolled: number; papers: number; review: number; failed: number; graded: number;
   average_percentage: number | null;
+  versions: number; bonus_marks: number; version_letters: string[]; keyed_by_version: Record<string, number>; corrections: number;
 }
-export interface KeyQuestion { question: number; options: number; labels: string[]; correct: string; marks: number | null }
+export type KeyPolicy = "normal" | "everyone" | "dropped";
+export interface KeyQuestion { question: number; options: number; labels: string[]; correct: string; marks: number | null; policy: KeyPolicy }
+export interface KeyData { exam_id: number; version: string; versions: string[]; questions: KeyQuestion[] }
 export interface PaperRow {
   id: number; file_name: string; page_index: number; status: "pending" | "processed" | "needs_review" | "failed" | "approved";
   sheet_serial: number | null; student_number_read: string | null; student_id: number | null; alignment_error_mm: number | null;
   error_message: string | null; flags: string[]; full_name: string | null; student_number: string | null;
   score: number | null; percentage: number | null; grade: string | null; unresolved: number;
+  exam_version?: string | null; version_read?: string | null; version_letters?: string[];
 }
 export interface RecognizedAnswer {
   paper_id: number; question_no: number; detected: string; ratios: number[]; confidence: number;
@@ -138,7 +144,7 @@ export interface ResultSummary {
   grade_distribution: { grade: string; count: number }[]; histogram: { from: number; to: number; count: number }[];
 }
 export interface QuestionStat {
-  question: number; key: string; responses: number; p: number | null; discrimination: number | null;
+  question: number; key: string; responses: number; policy?: "normal" | "everyone" | "dropped"; p: number | null; discrimination: number | null;
   difficulty: "very_hard" | "hard" | "moderate" | "easy" | null;
   options: { letter: string; count: number; pct: number; is_key: boolean }[];
   blank_pct: number; multiple_pct: number; incorrect_pct: number | null; most_common_wrong: { letter: string; pct: number } | null;
@@ -166,10 +172,10 @@ export interface GridRow {
   id: number; status: PaperRow["status"]; flags: string[]; file_name: string; page_index: number;
   student_number_read: string | null; student_id: number | null; full_name: string | null; student_number: string | null;
   score: number | null; percentage: number | null; grade: string | null; error_message: string | null; sheet_serial: number | null;
-  id_problem: string | null; cells: GridCell[];
+  id_problem: string | null; cells: GridCell[]; exam_version: string | null;
 }
-export interface AnswerGridData { exam_id: number; questions: { q: number; options: number; key: string }[]; rows: GridRow[] }
-export interface KeyRead { answers: { question: number; answer: string | null; flag: string; options: number; candidate?: string }[]; unresolved: number; blank: number; multiple: number; file_name: string }
+export interface AnswerGridData { exam_id: number; questions: { q: number; options: number; key: string }[]; rows: GridRow[]; versions: string[]; keys: Record<string, Record<string, string>> }
+export interface KeyRead { answers: { question: number; answer: string | null; flag: string; options: number; candidate?: string }[]; version: string | null; unresolved: number; blank: number; multiple: number; file_name: string }
 
 // ------------------------------------------------------------ imported (existing) sheets
 export interface AnswerRegion {

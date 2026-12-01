@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Badge, Card, Spinner, Switch } from "@/components/ui/misc";
+import { Badge, Card, Segmented, Spinner, Switch } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { api, fileToBase64, isTauri, pickOpenPaths } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
@@ -73,6 +73,15 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
     if (row.status === "failed" || row.status === "pending") return toast("error", t("grid.cannotEdit"));
     try {
       replaceRow(await api.scan.setCells(row.id, { answers: { [String(data.questions[qi].q)]: value } }));
+      onChanged();
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  };
+  const multiV = (data.versions?.length ?? 1) > 1;
+  const saveVersion = async (row: GridRow, version: string) => {
+    try {
+      replaceRow(await api.scan.setCells(row.id, { version }));
       onChanged();
     } catch (e) {
       toast("error", (e as Error).message);
@@ -195,6 +204,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
             <tr>
               <th className="sticky start-0 z-30 min-w-[260px] border-b border-border bg-surface px-3 py-2 text-start font-medium text-muted">{t("sc.student")}</th>
               <th className="border-b border-border bg-surface px-2 py-2 font-medium text-muted">{t("sc.score")}</th>
+              {multiV && <th className="border-b border-border bg-surface px-1 py-2 font-medium text-muted">{t("ex.version")}</th>}
               {data.questions.map((q) => (
                 <th key={q.q} className="min-w-[34px] border-b border-border px-0.5 py-1 text-center font-medium">
                   <div className="tabular text-muted">{q.q}</div>
@@ -226,12 +236,23 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
                     </div>
                   </td>
                   <td className="tabular border-b border-border px-2 text-center">{r.status === "failed" ? <Badge tone="danger">{t("sc.status.failed")}</Badge> : r.score == null ? "—" : <span dir="ltr">{r.score}</span>}</td>
+                  {multiV && (
+                    <td className="border-b border-border px-1 text-center">
+                      <select aria-label={t("ex.version")} title={r.exam_version ? t("ex.version") : t("flag.version_missing")} value={r.exam_version ?? ""}
+                        onChange={(e) => void saveVersion(r, e.target.value)}
+                        className={cn("h-8 rounded-lg border px-1.5 text-[13px] font-bold", r.exam_version ? "border-border bg-surface" : KIND_STYLE.noid)}>
+                        <option value="">?</option>
+                        {data.versions.map((v) => <option key={v} value={v}>{v}</option>)}
+                      </select>
+                    </td>
+                  )}
                   {r.status === "failed" ? (
                     <td colSpan={data.questions.length} className="border-b border-border px-3 text-[12px] text-danger">{r.error_message}</td>
                   ) : r.cells.map((c, ci) => {
                     const q = data.questions[ci];
                     const isSel = sel?.row === ri && sel.col === ci;
-                    const right = showCorrect && q.key && c.v && c.k !== "unclear" ? (c.v.length === 1 && q.key.includes(c.v) ? "text-success font-bold" : "text-danger font-bold") : "";
+                    const qkey = multiV ? (data.keys?.[r.exam_version ?? ""]?.[String(q.q)] ?? "") : q.key;
+                    const right = showCorrect && qkey && c.v && c.k !== "unclear" ? (c.v.length === 1 && qkey.includes(c.v) ? "text-success font-bold" : "text-danger font-bold") : "";
                     return (
                       <td key={ci} className="border-b border-border p-0.5">
                         <button type="button" dir="ltr" onClick={() => { setSel({ row: ri, col: ci }); gridRef.current?.focus(); }}
@@ -259,19 +280,21 @@ function StatusDot({ status }: { status: GridRow["status"] }) {
 }
 
 /** Step 1 card: read the model-answer sheet and turn it into the answer key. */
-export function KeySheetCard({ examId, keyed, total, onSaved }: { examId: number; keyed: number; total: number; onSaved: () => void }) {
+export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"] }: { examId: number; keyed: number; total: number; onSaved: () => void; versions?: string[] }) {
   const { t } = useI18n();
   const toast = useToast();
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [read, setRead] = useState<KeyRead>();
   const [answers, setAnswers] = useState<Record<number, string | null>>({});
+  const [keyVersion, setKeyVersion] = useState("A");
 
   const handle = async (file: { path: string } | { name: string; data_base64: string }) => {
     setBusy(true);
     try {
       const r = await api.scan.readKey(examId, file);
       setRead(r);
+      setKeyVersion(r.version && versions.includes(r.version) ? r.version : versions[0]);
       setAnswers(Object.fromEntries(r.answers.map((a) => [a.question, a.answer])));
     } catch (e) {
       toast("error", (e as Error).message);
@@ -288,7 +311,7 @@ export function KeySheetCard({ examId, keyed, total, onSaved }: { examId: number
   const unresolved = Object.values(answers).filter((v) => v == null).length;
   const save = async () => {
     try {
-      await api.exams.setKey(examId, Object.fromEntries(Object.entries(answers).map(([q, v]) => [q, v ?? ""])));
+      await api.exams.setKey(examId, Object.fromEntries(Object.entries(answers).map(([q, v]) => [q, v ?? ""])), keyVersion);
       toast("success", t("ex.keySaved"));
       setRead(undefined);
       onSaved();
@@ -323,6 +346,13 @@ export function KeySheetCard({ examId, keyed, total, onSaved }: { examId: number
         {read && (
           <div className="space-y-3">
             <p className="text-[13px] text-muted">{t("grid.confirmKeyHint")}</p>
+            {versions.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl bg-accent-soft/50 px-3 py-2 text-[13px]">
+                <span>{t("grid.keyForVersion")}</span>
+                <Segmented value={keyVersion} onChange={setKeyVersion} options={versions.map((v) => ({ value: v, label: v }))} />
+                {read.version ? <span className="text-[12px] text-muted">{t("grid.versionRead", { v: read.version })}</span> : <span className="text-[12px] text-warning">{t("grid.versionNotRead")}</span>}
+              </div>
+            )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1.5">
               {read.answers.map((a) => {
                 const v = answers[a.question];

@@ -653,6 +653,15 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
             "ratios": ratios_all,
         }
 
+    version = None
+    vf = layout.get("version_field")
+    if vf:
+        dx, dy = offsets.get(vf["block"], (0.0, 0.0))
+        ratios = [ratio(("v", o["value"]), o["cx"], o["cy"], o["r"], dx, dy) for o in vf["options"]]
+        c = classify(ratios, p)
+        version = {"value": vf["options"][c["marked"][0]]["value"] if c["flag"] == "ok" else "", "flag": c["flag"],
+                   "confidence": c["confidence"], "ratios": [round(r, 3) for r in ratios]}
+
     qr_info = decode_qr(al.warped, layout, gray=gray, homography=al.homography)
     warnings = []
     if match is not None and match < 0.30:
@@ -674,6 +683,7 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         "qr": qr_info,
         "answers": answers,
         "ids": ids,
+        "version": version,
         "warnings": warnings,
         "needs_review": any(a["needs_review"] for a in answers) or bool(warnings)
         or any(not v["complete"] for v in ids.values()),

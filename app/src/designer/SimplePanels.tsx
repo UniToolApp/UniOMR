@@ -21,6 +21,9 @@ export function elementState(d: Design): Record<string, boolean> {
     student_id: has("id_grid", "student_id"),
     exam_code: has("id_grid", "exam_code"),
     instructions: has("text"),
+    version: has("version_grid"),
+    stamp_committee: has("stamp", "committee"),
+    stamp_department: has("stamp", "department"),
   };
   for (const k of ["student_name", "department", "stage", "section", "subject", "date", "signature"])
     out[`field:${k}`] = d.blocks.some((b) => b.type === "info_field" && b.key === k);
@@ -30,8 +33,8 @@ export function elementState(d: Design): Record<string, boolean> {
 const GROUPS: { title: TKey; items: string[] }[] = [
   { title: "sd.group.header", items: ["header", "logo", "university", "college", "exam_header"] },
   { title: "sd.group.student", items: ["field:student_name", "field:department", "field:stage", "field:section", "field:subject", "field:date", "field:signature"] },
-  { title: "sd.group.identify", items: ["student_id", "exam_code", "qr"] },
-  { title: "sd.group.other", items: ["instructions", "footer"] },
+  { title: "sd.group.identify", items: ["student_id", "exam_code", "version", "qr"] },
+  { title: "sd.group.other", items: ["instructions", "stamp_committee", "stamp_department", "footer"] },
 ];
 
 export function ElementsPanel({ design, onToggle, onChange }: { design: Design; onToggle: (el: string, on: boolean) => void; onChange: (d: Design) => void }) {

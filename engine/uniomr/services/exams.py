@@ -52,7 +52,10 @@ class ExamsMixin:
 
     def _exam_out(self, row: dict) -> dict:
         lay = self.db.one("SELECT layout_id FROM sheet_layouts WHERE id = ?", (row["layout_ref"],))
-        keyed = self.db.scalar("SELECT COUNT(*) FROM answer_keys WHERE exam_id = ? AND correct_options != ''", (row["id"],))
+        by_version = {r["version"]: r["n"] for r in self.db.all(
+            "SELECT version, COUNT(*) AS n FROM answer_keys WHERE exam_id = ? AND (correct_options != '' OR policy != 'normal') GROUP BY version",
+            (row["id"],))}
+        keyed = by_version.get("A", 0)
         stats = self.db.one(
             """SELECT COUNT(*) AS papers,
                       SUM(status = 'needs_review') AS review,
@@ -63,6 +66,9 @@ class ExamsMixin:
         out["grading_scale"] = json.loads(out.pop("grading_scale_json", None) or "[]")
         out["layout_id"] = lay["layout_id"] if lay else None
         out["keyed_questions"] = keyed
+        out["version_letters"] = list("ABCD"[: int(row["versions"] or 1)])
+        out["keyed_by_version"] = {v: by_version.get(v, 0) for v in out["version_letters"]}
+        out["corrections"] = self.db.scalar("SELECT COUNT(*) FROM answer_keys WHERE exam_id = ? AND policy != 'normal'", (row["id"],))
         out["enrolled"] = self.db.scalar("SELECT COUNT(*) FROM exam_students WHERE exam_id = ?", (row["id"],))
         out["template_name"] = self.db.scalar("SELECT name FROM templates WHERE id = ?", (row["template_id"],)) if row["template_id"] else None
         out.update({k: (stats or {}).get(k) or 0 for k in ("papers", "review", "failed", "graded")})
@@ -89,7 +95,14 @@ class ExamsMixin:
         for k, n in (("description", 1000), ("exam_code", 40), ("exam_date", 40)):
             if k in p:
                 out[k] = clean_str(p[k], n)
-        for k, lo, hi in (("marks_per_question", 0, 100), ("negative_marking", 0, 100), ("pass_percentage", 0, 100)):
+        if "versions" in p:
+            try:
+                out["versions"] = int(p["versions"])
+                if not 1 <= out["versions"] <= 4:
+                    raise ValueError
+            except (TypeError, ValueError):
+                errors["versions"] = "Between 1 and 4"
+        for k, lo, hi in (("marks_per_question", 0, 100), ("negative_marking", 0, 100), ("pass_percentage", 0, 100), ("bonus_marks", 0, 1000)):
             if k in p:
                 try:
                     v = float(p[k])
@@ -138,6 +151,9 @@ class ExamsMixin:
         vals = self._validate_policy({"name": name, **params})
         layout_ref, layout = self._lock_template_layout(template_id)
         vals.setdefault("grading_scale_json", json.dumps(DEFAULT_SCALE, ensure_ascii=False))
+        # A sheet with an exam-form (version) field: one key per printed version.
+        if layout.get("version_field"):
+            vals.setdefault("versions", len(layout["version_field"]["options"]))
         now = utcnow()
         cols = {**vals, "template_id": int(template_id), "layout_ref": layout_ref,
                 "question_count": layout["question_count"], "status": vals.get("status", "active"),
@@ -169,22 +185,29 @@ class ExamsMixin:
         new_name = clean_str(name, 160) or f"{row['name']} (copy)"
         cols = {k: row[k] for k in ("description", "exam_code", "exam_date", "template_id", "layout_ref", "question_count",
                                     "marks_per_question", "negative_marking", "unanswered_policy", "multi_mark_policy",
-                                    "grading_scale_json", "pass_percentage", "allow_negative_total")}
+                                    "grading_scale_json", "pass_percentage", "allow_negative_total", "versions", "bonus_marks")}
         cols.update(name=new_name, status="draft", created_at=now, updated_at=now)
         with self.db.transaction() as c:
             new_id = c.execute(f"INSERT INTO exams({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
                                tuple(cols.values())).lastrowid
-            c.execute("INSERT INTO answer_keys(exam_id, question_no, correct_options, marks) "
-                      "SELECT ?, question_no, correct_options, marks FROM answer_keys WHERE exam_id = ?", (new_id, row["id"]))
+            c.execute("INSERT INTO answer_keys(exam_id, version, question_no, correct_options, marks, policy) "
+                      "SELECT ?, version, question_no, correct_options, marks, policy FROM answer_keys WHERE exam_id = ?", (new_id, row["id"]))
             c.execute("INSERT INTO exam_students(exam_id, student_id) SELECT ?, student_id FROM exam_students WHERE exam_id = ?",
                       (new_id, row["id"]))
         return self.exams_get(new_id)
 
     # ---------------------------------------------------------------- key
-    def exams_get_key(self, id: int) -> dict:
+    def _version(self, row: dict, version: str | None) -> str:
+        v = str(version or "A").upper()[:1]
+        if v not in "ABCD"[: int(row["versions"] or 1)]:
+            raise ServiceError("validation", f"This examination has no version {v}")
+        return v
+
+    def exams_get_key(self, id: int, version: str = "A") -> dict:
         row = self._exam_row(id)
+        v = self._version(row, version)
         layout = self._exam_layout(row)
-        keys = {r["question_no"]: r for r in self.db.all("SELECT * FROM answer_keys WHERE exam_id = ?", (row["id"],))}
+        keys = {r["question_no"]: r for r in self.db.all("SELECT * FROM answer_keys WHERE exam_id = ? AND version = ?", (row["id"], v))}
         questions = []
         for q in layout["answers"]:
             k = keys.get(q["question"])
@@ -194,28 +217,38 @@ class ExamsMixin:
                 "labels": [o["label"] for o in q["options"]],
                 "correct": k["correct_options"] if k else "",
                 "marks": k["marks"] if k else None,
+                "policy": k["policy"] if k else "normal",
             })
-        return {"exam_id": row["id"], "questions": questions}
+        return {"exam_id": row["id"], "version": v, "versions": list("ABCD"[: int(row["versions"] or 1)]), "questions": questions}
 
-    def exams_set_key(self, id: int, answers: dict[str, Any]) -> dict:
-        """``answers``: {question_no: "B" | "AC" | "" | {"correct": "B", "marks": 2}}."""
+    def exams_set_key(self, id: int, answers: dict[str, Any], version: str = "A") -> dict:
+        """``answers``: {question_no: "B" | "AC" | "" | {"correct": "B", "marks": 2, "policy": "normal"}}.
+        policy: normal | everyone (faulty question: full marks for all) | dropped (cancelled)."""
         row = self._exam_row(id)
+        v = self._version(row, version)
         layout = self._exam_layout(row)
         n_opts = {q["question"]: len(q["options"]) for q in layout["answers"]}
+        current = {r["question_no"]: r for r in self.db.all("SELECT * FROM answer_keys WHERE exam_id = ? AND version = ?", (row["id"], v))}
         errors = {}
-        clean: list[tuple[int, str, float | None]] = []
-        for qs, v in answers.items():
+        clean: list[tuple[int, str, float | None, str]] = []
+        for qs, val in answers.items():
             q = int(qs)
             if q not in n_opts:
                 errors[str(q)] = "Question not on the sheet"
                 continue
-            if isinstance(v, dict):
-                letters, marks = v.get("correct", ""), v.get("marks")
+            cur = current.get(q)
+            if isinstance(val, dict):
+                letters = val.get("correct", cur["correct_options"] if cur else "")
+                marks = val.get("marks", cur["marks"] if cur else None)
+                policy = val.get("policy") or (cur["policy"] if cur else "normal")
             else:
-                letters, marks = v, None
+                letters, marks, policy = val, (cur["marks"] if cur else None), (cur["policy"] if cur else "normal")
             letters = "".join(sorted(set(str(letters or "").upper().replace(" ", ""))))
             if not KEY_RE.match(letters) or any("ABCDE".index(ch) >= n_opts[q] for ch in letters):
                 errors[str(q)] = f"Use letters A–{'ABCDE'[n_opts[q] - 1]}"
+                continue
+            if policy not in ("normal", "everyone", "dropped"):
+                errors[str(q)] = "Invalid correction"
                 continue
             if marks not in (None, ""):
                 try:
@@ -227,25 +260,32 @@ class ExamsMixin:
                     continue
             else:
                 marks = None
-            clean.append((q, letters, marks))
+            clean.append((q, letters, marks, policy))
         if errors:
             raise ServiceError("validation", "Some answers are invalid", errors)
         with self.db.transaction() as c:
-            for q, letters, marks in clean:
-                c.execute("INSERT INTO answer_keys(exam_id, question_no, correct_options, marks) VALUES (?,?,?,?) "
-                          "ON CONFLICT(exam_id, question_no) DO UPDATE SET correct_options = excluded.correct_options, marks = excluded.marks",
-                          (row["id"], q, letters, marks))
+            for q, letters, marks, policy in clean:
+                c.execute("INSERT INTO answer_keys(exam_id, version, question_no, correct_options, marks, policy) VALUES (?,?,?,?,?,?) "
+                          "ON CONFLICT(exam_id, version, question_no) DO UPDATE SET correct_options = excluded.correct_options, "
+                          "marks = excluded.marks, policy = excluded.policy",
+                          (row["id"], v, q, letters, marks, policy))
+        changed = [q for q, letters, marks, policy in clean
+                   if current.get(q) and (current[q]["policy"] != policy or current[q]["correct_options"] != letters)]
+        if changed:
+            self.db.log("info", "exams", "Answer key corrected", {"exam": row["id"], "version": v, "questions": changed[:50]})
         self.results_recompute(row["id"])  # type: ignore[attr-defined]
-        return self.exams_get_key(row["id"])
+        return self.exams_get_key(row["id"], v)
 
-    def exams_key_from_paper(self, id: int, paper_id: int) -> dict:
-        """Use a scanned, reviewed master sheet as the answer key."""
+    def exams_key_from_paper(self, id: int, paper_id: int, version: str | None = None) -> dict:
+        """Use a scanned, reviewed master sheet as the answer key (of the
+        version bubbled on it, unless ``version`` is given)."""
         row = self._exam_row(id)
+        paper = self.db.one("SELECT exam_version FROM scanned_papers WHERE id = ?", (int(paper_id),)) or {}
         answers = {r["question_no"]: r["final_answer"] if r["final_answer"] is not None else r["detected"]
                    for r in self.db.all("SELECT * FROM recognized_answers WHERE paper_id = ?", (int(paper_id),))}
         if not answers:
             raise ServiceError("not_found", "That paper has no recognised answers")
-        return self.exams_set_key(row["id"], {str(q): a for q, a in answers.items()})
+        return self.exams_set_key(row["id"], {str(q): a for q, a in answers.items()}, version or paper.get("exam_version") or "A")
 
     # ---------------------------------------------------------------- enrolment
     def exams_enrol(self, id: int, student_ids: list[int] | None = None, department: str | None = None,

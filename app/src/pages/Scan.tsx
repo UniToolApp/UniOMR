@@ -124,7 +124,7 @@ function ScanBoard({ examId }: { examId: number }) {
   return (
     <>
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
-        {exam.data && <KeySheetCard examId={examId} keyed={exam.data.keyed_questions} total={exam.data.question_count} onSaved={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
+        {exam.data && <KeySheetCard examId={examId} versions={exam.data.version_letters} keyed={exam.data.keyed_questions} total={exam.data.question_count} onSaved={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
         <Card className="flex flex-col gap-3 p-5">
           <div className="flex items-start gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong"><Users className="size-5" /></span>
@@ -235,11 +235,15 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
   const [onlyIssues, setOnlyIssues] = useState(true);
   const [focus, setFocus] = useState<number>();
   const [sid, setSid] = useState("");
+  const [ver, setVer] = useState("");
   const [busy, setBusy] = useState(false);
   const [debug, setDebug] = useState<{ image: string; rotation: number; alignment_error_mm: number } | null>(null);
 
   useEffect(() => {
-    if (data) setSid(data.paper.student_number ?? data.paper.student_number_read ?? "");
+    if (data) {
+      setSid(data.paper.student_number ?? data.paper.student_number_read ?? "");
+      setVer(data.paper.exam_version ?? "");
+    }
   }, [data]);
 
   if (error) return <ErrorPanel error={error} onRetry={reload} />;
@@ -258,7 +262,8 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
     setBusy(true);
     try {
       const sidChanged = sid.trim() !== (data.paper.student_number ?? data.paper.student_number_read ?? "");
-      const d = await api.scan.review(paperId, { answers: Object.fromEntries(Object.entries(edits)), student_number: sidChanged ? sid.trim() : undefined, approve });
+      const d = await api.scan.review(paperId, { answers: Object.fromEntries(Object.entries(edits)), student_number: sidChanged ? sid.trim() : undefined, approve,
+        version: ver !== (data.paper.exam_version ?? "") ? ver : undefined });
       setData({ ...data, ...d, image: data.image, bubbles: data.bubbles, id_bubbles: data.id_bubbles, aligned: data.aligned, page_mm: data.page_mm });
       setEdits({});
       if (approve) {
@@ -342,6 +347,14 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
               <Input className="tabular" dir="ltr" inputMode="numeric" value={sid} onChange={(e) => setSid(e.target.value)} />
             </div>
             <div className="text-[12px] text-muted">{t("rv.read")}: <span className="tabular">{data.paper.student_number_read ?? "—"}</span>{data.paper.full_name && <> · <span dir="auto" className="font-medium text-fg">{data.paper.full_name}</span></>}</div>
+            {(data.paper.version_letters?.length ?? 1) > 1 && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-[13px] font-medium">{t("ex.version")}</span>
+                <Segmented value={ver} onChange={setVer} options={data.paper.version_letters!.map((v) => ({ value: v, label: v }))} />
+                {!ver && <span className="text-[12px] text-warning">{t("flag.version_missing")}</span>}
+                {data.paper.version_read && <span className="text-[12px] text-muted">{t("grid.versionRead", { v: data.paper.version_read })}</span>}
+              </div>
+            )}
             {data.result && <div className="text-[13px]">{t("sc.score")}: <b className="tabular">{data.result.score} / {data.result.max_score}</b> · {data.result.percentage}% · <span dir="auto">{data.result.grade}</span></div>}
             {exam.data && <div className="text-[11.5px] text-muted" dir="auto">{exam.data.name}</div>}
           </div>

@@ -162,6 +162,15 @@ class ScanningMixin:
         sid_read = result["ids"].get("student_id", {})
         number = sid_read.get("value") if sid_read.get("complete") else None
         student = self._match_student(number, exam["id"]) if number else None
+        # Exam form (version A-D): read from the sheet, else kept from an
+        # earlier manual assignment; several versions and none known -> review.
+        vread = (result.get("version") or {}).get("value") or None
+        letters = "ABCD"[: int(exam["versions"] or 1)]
+        if vread and vread not in letters:
+            vread = None
+        exam_version = vread or (paper["exam_version"] if paper["exam_version"] in tuple(letters) else None)
+        if len(letters) > 1 and not exam_version:
+            flags.append("version_missing")
         if sid_read:  # the layout has a student-ID grid
             if not number:
                 flags.append("student_id_unreadable")
@@ -179,12 +188,14 @@ class ScanningMixin:
                 )
             c.execute(
                 """UPDATE scanned_papers SET status = 'pending', layout_ref = ?, sheet_serial = ?, student_number_read = ?,
-                       student_id = ?, alignment_error_mm = ?, error_message = NULL, diagnostics_json = ?, processed_at = ?, reviewed_at = NULL
+                       student_id = ?, alignment_error_mm = ?, error_message = NULL, diagnostics_json = ?, processed_at = ?, reviewed_at = NULL,
+                       exam_version = ?, version_read = ?
                    WHERE id = ?""",
                 (exam["layout_ref"], serial, sid_read.get("value"), student["id"] if student else None, result["alignment_error_mm"],
                  json.dumps({k: result[k] for k in ("rotation", "alignment_error_mm", "block_offsets_mm", "skew_residual_mm", "markers", "qr", "warnings")}
-                            | {"ids": {k: {kk: v[kk] for kk in ("value", "complete", "flags", "confidence")} for k, v in result["ids"].items()}}),
-                 utcnow(), paper["id"]),
+                            | {"ids": {k: {kk: v[kk] for kk in ("value", "complete", "flags", "confidence")} for k, v in result["ids"].items()},
+                               "version": result.get("version")}),
+                 utcnow(), exam_version, (result.get("version") or {}).get("value") or None, paper["id"]),
             )
         flags += self._duplicate_flags(paper["id"], exam["id"], serial, student["id"] if student else None)
         needs_review = any(a["needs_review"] for a in result["answers"]) or bool(flags)
@@ -231,6 +242,7 @@ class ScanningMixin:
     # ---------------------------------------------------------------- queries
     def scan_list(self, exam_id: int, status: str = "") -> list[dict]:
         sql = """SELECT p.id, p.source_file, p.original_name, p.page_index, p.status, p.sheet_serial, p.student_number_read, p.student_id,
+                        p.exam_version, p.version_read,
                         p.alignment_error_mm, p.error_message, p.flags_json, p.processed_at, p.created_at,
                         s.full_name, s.student_number, r.score, r.percentage, r.grade,
                         (SELECT COUNT(*) FROM recognized_answers a WHERE a.paper_id = p.id AND a.final_answer IS NULL
@@ -255,7 +267,9 @@ class ScanningMixin:
         paper["flags"] = json.loads(paper.pop("flags_json") or "[]")
         paper["diagnostics"] = json.loads(paper.pop("diagnostics_json") or "null")
         answers = self.db.all("SELECT * FROM recognized_answers WHERE paper_id = ? ORDER BY question_no", (paper["id"],))
-        keys = self._key_map(paper["exam_id"])  # type: ignore[attr-defined]
+        exam = self._exam_row(paper["exam_id"])  # type: ignore[attr-defined]
+        paper["version_letters"] = list("ABCD"[: int(exam["versions"] or 1)])
+        keys = self._key_map(paper["exam_id"], self._paper_version(paper, exam) or "A")  # type: ignore[attr-defined]
         for a in answers:
             a["ratios"] = json.loads(a.pop("fill_ratios_json"))
             a["key"] = keys.get(a["question_no"], ("", None))[0]
@@ -290,7 +304,7 @@ class ScanningMixin:
 
     # ---------------------------------------------------------------- review
     def scan_review(self, paper_id: int, answers: dict[str, str] | None = None, student_number: str | None = None,
-                    approve: bool = True) -> dict:
+                    approve: bool = True, version: str | None = None) -> dict:
         """Save operator corrections. ``answers``: {question: canonical letters}.
         Approving marks every unresolved row as reviewed with its candidate
         answer only when the operator supplied one; otherwise approval fails."""
@@ -319,7 +333,15 @@ class ScanningMixin:
                     raise ServiceError("validation", f"No registered student has number {number}")
                 c.execute("UPDATE scanned_papers SET student_id = ?, student_number_read = COALESCE(student_number_read, ?) WHERE id = ?",
                           (st["id"] if st else None, number, paper["id"]))
+            if version is not None:
+                v = str(version).upper()[:1]
+                if v and v not in "ABCD"[: int(exam["versions"] or 1)]:
+                    raise ServiceError("validation", f"This examination has no version {v}")
+                c.execute("UPDATE scanned_papers SET exam_version = ? WHERE id = ?", (v or None, paper["id"]))
             if approve:
+                if int(exam["versions"] or 1) > 1 and not c.execute("SELECT exam_version FROM scanned_papers WHERE id = ?",
+                                                                   (paper["id"],)).fetchone()[0]:
+                    raise ServiceError("no_version", "Choose which version (form) of the exam this paper is")
                 unresolved = c.execute("SELECT COUNT(*) FROM recognized_answers WHERE paper_id = ? AND flag = 'ambiguous' AND final_answer IS NULL",
                                        (paper["id"],)).fetchone()[0]
                 if unresolved:
@@ -328,7 +350,10 @@ class ScanningMixin:
                 c.execute("UPDATE scanned_papers SET status = 'approved', reviewed_at = ? WHERE id = ?", (utcnow(), paper["id"]))
         # Re-evaluate duplicate-student flags with the confirmed student.
         p2 = self.db.one("SELECT * FROM scanned_papers WHERE id = ?", (paper["id"],))
-        flags = [f for f in json.loads(p2["flags_json"] or "[]") if f not in ("duplicate_student", "student_unknown", "student_id_unreadable", "student_not_enrolled")]
+        flags = [f for f in json.loads(p2["flags_json"] or "[]") if f not in ("duplicate_student", "student_unknown", "student_id_unreadable",
+                                                                            "student_not_enrolled", "version_missing")]
+        if int(exam["versions"] or 1) > 1 and not p2["exam_version"]:
+            flags.append("version_missing")
         flags += [f for f in self._duplicate_flags(p2["id"], exam["id"], None, p2["student_id"])]
         if not p2["student_id"]:
             flags.append("student_unknown")
@@ -412,7 +437,9 @@ class GridMixin:
         exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
         layout = self._exam_layout(exam)  # type: ignore[attr-defined]
         params = self._params()  # type: ignore[attr-defined]
-        keys = self._key_map(exam["id"])  # type: ignore[attr-defined]
+        letters = list("ABCD"[: int(exam["versions"] or 1)])
+        vkeys = {v: self._key_map(exam["id"], v) for v in letters}  # type: ignore[attr-defined]
+        keys = vkeys["A"]
         questions = [{"q": q["question"], "options": len(q["options"]), "key": keys.get(q["question"], ("", None))[0]}
                      for q in layout["answers"]]
         papers = self.scan_list(exam["id"])  # type: ignore[attr-defined]
@@ -447,13 +474,16 @@ class GridMixin:
                 cells.append(cell)
             id_problem = next((f for f in p["flags"] if f.startswith("student_") or f == "duplicate_student"), None)
             rows.append({**{k: p[k] for k in ("id", "status", "flags", "file_name", "page_index", "student_number_read", "student_id",
-                                              "full_name", "student_number", "score", "percentage", "grade", "error_message", "sheet_serial")},
+                                              "full_name", "student_number", "score", "percentage", "grade", "error_message", "sheet_serial",
+                                              "exam_version")},
                          "id_problem": id_problem, "cells": cells})
-        return {"exam_id": exam["id"], "questions": questions, "rows": rows}
+        return {"exam_id": exam["id"], "questions": questions, "rows": rows, "versions": letters,
+                "keys": {v: {str(q): k[0] for q, k in m.items()} for v, m in vkeys.items()}}
 
-    def scan_set_cells(self, paper_id: int, answers: dict[str, str] | None = None, student_number: str | None = None) -> dict:
-        """Edit cells of one paper without approving it."""
-        self.scan_review(paper_id, answers=answers or {}, student_number=student_number, approve=False)  # type: ignore[attr-defined]
+    def scan_set_cells(self, paper_id: int, answers: dict[str, str] | None = None, student_number: str | None = None,
+                       version: str | None = None) -> dict:
+        """Edit cells (and the student / exam version) of one paper without approving it."""
+        self.scan_review(paper_id, answers=answers or {}, student_number=student_number, approve=False, version=version)  # type: ignore[attr-defined]
         grid = self.scan_grid(self.db.scalar("SELECT exam_id FROM scanned_papers WHERE id = ?", (int(paper_id),)))
         return next(r for r in grid["rows"] if r["id"] == int(paper_id))
 
@@ -461,7 +491,7 @@ class GridMixin:
         """Approve papers that have no unresolved answers and an identified
         student. Returns which were approved and why others were skipped."""
         exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
-        rows = self.db.all("SELECT id, student_id, status FROM scanned_papers WHERE exam_id = ? AND status = 'needs_review'", (exam["id"],))
+        rows = self.db.all("SELECT id, student_id, status, exam_version FROM scanned_papers WHERE exam_id = ? AND status = 'needs_review'", (exam["id"],))
         if paper_ids is not None:
             wanted = {int(i) for i in paper_ids}
             rows = [r for r in rows if r["id"] in wanted]
@@ -472,6 +502,8 @@ class GridMixin:
                 skipped.append({"id": r["id"], "reason": "unresolved"})
             elif not r["student_id"]:
                 skipped.append({"id": r["id"], "reason": "no_student"})
+            elif int(exam["versions"] or 1) > 1 and not r["exam_version"]:
+                skipped.append({"id": r["id"], "reason": "no_version"})
             else:
                 self.scan_review(r["id"], approve=True)  # type: ignore[attr-defined]
                 approved.append(r["id"])
@@ -512,6 +544,7 @@ class GridMixin:
                 item["candidate"] = a["candidate"]
             out.append(item)
         self.db.log("info", "scan", "Model answer sheet read", {"exam": exam["id"], "file": name})
-        return {"answers": out, "unresolved": sum(1 for a in out if a["answer"] is None),
+        return {"answers": out, "version": (r.get("version") or {}).get("value") or None,
+                "unresolved": sum(1 for a in out if a["answer"] is None),
                 "blank": sum(1 for a in out if a["answer"] == ""), "multiple": sum(1 for a in out if a["answer"] and len(a["answer"]) > 1),
                 "file_name": name}

@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { Sidebar } from "./components/shell/Sidebar";
+import { call } from "./lib/engine";
 import { useRoute } from "./lib/router";
 import { DashboardPage } from "./pages/Dashboard";
 import { ProfilePage } from "./pages/Profile";
@@ -13,6 +15,11 @@ import { ReportsPage, ResultsPage } from "./pages/Results";
 
 export function App() {
   const route = useRoute();
+  // Daily automatic backup of the database (kept: last 7 days).
+  useEffect(() => {
+    const h = setTimeout(() => call("backup.auto").catch(() => {}), 3000);
+    return () => clearTimeout(h);
+  }, []);
   const page = route[0] || "dashboard";
   const fullBleed = page === "designer" && route[1];
   const num = (i: number) => (route[i] ? Number(route[i]) : undefined);

@@ -67,6 +67,11 @@ L = {
     "disc": ("Discrimination (27%)", "معامل التمييز (27%)"),
     "nondis": ("Non-distractors", "بدائل غير مختارة"),
     "class_avg": ("Class average", "معدل الصف"),
+    "version": ("Version", "النموذج"),
+    "dropped": ("Cancelled", "ملغى"),
+    "everyone": ("Marks for all", "درجة للجميع"),
+    "correction": ("Correction", "التصحيح"),
+    "bonus": ("Bonus marks for all students", "درجات مضافة لكل الطلاب"),
     "legend": ("Legend:", "دليل الألوان:"),
     "unknown": ("(unidentified)", "(غير معروف)"),
     "s_n": ("Number of graded papers", "عدد الأوراق المصححة"),
@@ -98,7 +103,7 @@ L = {
 
 # Remark-like palette: navy title band, grey headers, soft status fills.
 NAVY, HEAD, ZEBRA, BORDER = "1F3864", "D9E1F2", "F5F7FB", "B4BCCB"
-FILL = {"correct": "E2F0D9", "incorrect": "F8CBAD", "blank": "EDEDED", "multiple": "FFE699", "key": "FFF2CC"}
+FILL = {"correct": "E2F0D9", "incorrect": "F8CBAD", "blank": "EDEDED", "multiple": "FFE699", "key": "FFF2CC", "dropped": "BFBFBF"}
 RED = "C00000"
 
 
@@ -116,15 +121,24 @@ def build_workbook(svc: Any, exam_id: int, lang: str = "ar") -> bytes:
     exam_row = svc.db.one("SELECT * FROM exams WHERE id = ?", (int(exam_id),))
     exam = svc.exams_get(exam_id)
     rows = svc.results_list(exam_id)
-    keys = svc._key_map(exam_row["id"])
-    questions = sorted(keys)
+    vletters = list("ABCD"[: int(exam_row["versions"] or 1)])
+    multi_v = len(vletters) > 1
+    vkeys = {v: svc._key_rows(exam_row["id"], v) for v in vletters}
     lay = svc.db.one("SELECT layout_json FROM sheet_layouts WHERE id = ?", (exam_row["layout_ref"],))
     n_opts = {q["question"]: len(q["options"]) for q in json.loads(lay["layout_json"])["answers"]} if lay else {}
-    if not questions:
-        questions = sorted(n_opts)
-    marks = {q: float(keys[q][1] if q in keys and keys[q][1] is not None else exam_row["marks_per_question"]) for q in questions}
+    questions = sorted(n_opts) or sorted({q for k in vkeys.values() for q in k})
 
-    # Per-paper answers and outcomes.
+    def pver(r) -> str:
+        return r.get("exam_version") or "A"
+
+    def kinfo(v: str, q: int) -> dict | None:
+        return vkeys.get(v, {}).get(q)
+
+    def qmarks(v: str, q: int) -> float:
+        k = kinfo(v, q)
+        return float(k["marks"] if k and k["marks"] is not None else exam_row["marks_per_question"])
+
+    # Per-paper answers and outcomes (each paper against its own version's key).
     ids = [r["paper_id"] for r in rows]
     answers: dict[int, dict[int, str]] = {i: {} for i in ids}
     if ids:
@@ -136,7 +150,13 @@ def build_workbook(svc: Any, exam_id: int, lang: str = "ar") -> bytes:
         o = {}
         for q in questions:
             ans = answers[r["paper_id"]].get(q, "")
-            o[q] = score_answer(ans, keys[q][0], marks[q], exam_row)[0] if q in keys else ("blank" if not ans else "")
+            k = kinfo(pver(r), q)
+            if k is None:
+                o[q] = "blank" if not ans else ""
+            elif k["policy"] == "dropped":
+                o[q] = "dropped"
+            else:
+                o[q] = score_answer(ans, k["correct"], qmarks(pver(r), q), exam_row, k["policy"])[0]
         outcome[r["paper_id"]] = o
         multiples[r["paper_id"]] = sum(1 for v in o.values() if v == "multiple")
 
@@ -203,12 +223,18 @@ def build_workbook(svc: Any, exam_id: int, lang: str = "ar") -> bytes:
 
     # ------------------------------------------------------------ 1. grades
     cols = ["sid", "name", "dept", "section", "total", "possible", "pct", "grade", "rank", "correct", "incorrect", "blank", "multiple", "serial"]
+    widths = [14, 30, 18, 10, 11, 10, 11, 14, 8, 9, 9, 9, 9, 12]
+    if multi_v:
+        cols.append("version")
+        widths.append(9)
     ws = new_sheet("grades", len(cols))
-    header(ws, 4, [t(k) for k in cols], [14, 30, 18, 10, 11, 10, 11, 14, 8, 9, 9, 9, 9, 12])
+    header(ws, 4, [t(k) for k in cols], widths)
     for i, r in enumerate(rows):
         z = ZEBRA if i % 2 else None
         vals = [sid(r), name(r), r["department"] or "", r["section"] or "", r["score"], r["max_score"], r["percentage"] / 100,
                 r["grade"], r["rank"], r["correct"], r["incorrect"] - multiples[r["paper_id"]], r["unanswered"], multiples[r["paper_id"]], r["sheet_serial"] or ""]
+        if multi_v:
+            vals.append(pver(r))
         for j, v in enumerate(vals, start=1):
             put(ws, 5 + i, j, v, fill=z, align=start if j == 2 else center, fmt="0.0%" if j == 7 else None,
                 color=RED if j == 7 and r["percentage"] < exam_row["pass_percentage"] else None)
@@ -223,93 +249,128 @@ def build_workbook(svc: Any, exam_id: int, lang: str = "ar") -> bytes:
             put(ws, rr, j, "", fill=HEAD)
     ws.freeze_panes = "C5"
     ws.auto_filter.ref = f"A4:{get_column_letter(len(cols))}{4 + max(1, len(rows))}"
+    if exam_row["bonus_marks"]:
+        rr = 5 + len(rows) + 2
+        put(ws, rr, 1, t("bonus"), bold=True, align=start)
+        ws.merge_cells(start_row=rr, start_column=1, end_row=rr, end_column=4)
+        put(ws, rr, 5, exam_row["bonus_marks"], bold=True)
 
     # --------------------------------------------------------- 2. responses
-    fixed = ["sid", "name", "total", "pct", "grade"]
+    fixed = ["sid", "name", "total", "pct", "grade"] + (["version"] if multi_v else [])
     nq = len(questions)
-    ws = new_sheet("responses", len(fixed) + nq)
+    nf = len(fixed)
+    ws = new_sheet("responses", nf + nq)
     # Legend (row 3).
     put(ws, 3, 1, t("legend"), bold=True, align=start)
-    for j, k in enumerate(("correct", "incorrect", "blank", "multiple"), start=2):
+    for j, k in enumerate(("correct", "incorrect", "blank", "multiple", "dropped"), start=2):
         put(ws, 3, j, t(k), fill=FILL[k], color=RED if k == "incorrect" else None)
-    header(ws, 4, [t(k) for k in fixed] + [str(q) for q in questions], [14, 30, 11, 11, 12] + [4.6] * nq)
-    put(ws, 5, 1, t("key"), fill=FILL["key"], bold=True)
-    ws.merge_cells(start_row=5, start_column=1, end_row=5, end_column=len(fixed))
-    for j, q in enumerate(questions, start=len(fixed) + 1):
-        put(ws, 5, j, keys.get(q, ("", None))[0], fill=FILL["key"], bold=True)
+    header(ws, 4, [t(k) for k in fixed] + [str(q) for q in questions], [14, 30, 11, 11, 12] + ([9] if multi_v else []) + [4.6] * nq)
+    # One answer-key row per version; corrected questions are marked.
+    for vi, v in enumerate(vletters):
+        kr = 5 + vi
+        put(ws, kr, 1, f"{t('key')} — {v}" if multi_v else t("key"), fill=FILL["key"], bold=True)
+        ws.merge_cells(start_row=kr, start_column=1, end_row=kr, end_column=nf)
+        for j, q in enumerate(questions, start=nf + 1):
+            k = kinfo(v, q)
+            txt = "" if k is None else ("✕" if k["policy"] == "dropped" else "★" if k["policy"] == "everyone" else k["correct"])
+            put(ws, kr, j, txt, fill=FILL["dropped"] if k and k["policy"] == "dropped" else FILL["key"], bold=True)
+    first_row = 5 + len(vletters)
     for i, r in enumerate(rows):
-        row = 6 + i
-        for j, v in enumerate([sid(r), name(r), r["score"], r["percentage"] / 100, r["grade"]], start=1):
+        row = first_row + i
+        vals = [sid(r), name(r), r["score"], r["percentage"] / 100, r["grade"]] + ([pver(r)] if multi_v else [])
+        for j, v in enumerate(vals, start=1):
             put(ws, row, j, v, align=start if j == 2 else center, fmt="0.0%" if j == 4 else None)
-        for j, q in enumerate(questions, start=len(fixed) + 1):
+        for j, q in enumerate(questions, start=nf + 1):
             o = outcome[r["paper_id"]].get(q, "")
             put(ws, row, j, answers[r["paper_id"]].get(q, ""), fill=FILL.get(o), color=RED if o in ("incorrect", "multiple") else None)
-    ws.freeze_panes = ws.cell(6, len(fixed) + 1)
+    note_row = first_row + len(rows) + 1
+    if any(k["policy"] != "normal" for kv in vkeys.values() for k in kv.values()):
+        put(ws, note_row, 1, "★ = " + t("everyone") + "    ✕ = " + t("dropped"), align=start)
+        ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=nf)
+    ws.freeze_panes = ws.cell(first_row, nf + 1)
 
     # ------------------------------------------------------ 3. item analysis
     max_opts = max([n_opts.get(q, 4) for q in questions] or [4])
     letters = "ABCDE"[:max_opts]
+    all_rows = rows
+    p_values: list[float] = []
+    for ver in vletters:
+        rows = [r for r in all_rows if pver(r) == ver]
+        if multi_v and not rows:
+            continue
+
+        totals = [r["score"] for r in rows]
+        n = len(rows)
+        sd_total = statistics.pstdev(totals) if n > 1 else 0.0
+        mean_total = statistics.fmean(totals) if n else 0.0
+        order = sorted(rows, key=lambda r: -r["score"])
+        k27 = max(1, math.ceil(n * 0.27)) if n >= 4 else 0
+        upper = {r["paper_id"] for r in order[:k27]}
+        lower = {r["paper_id"] for r in order[n - k27:]} if k27 else set()
+        cols = ["q", "keycol", "points", "n_correct", "p_correct", "pbis", "disc"]
+        ws = new_sheet("items", len(cols) + len(letters) + 3)
+        if multi_v:
+            ws.title = f"{t('items')} - {ver}"[:31]
+            ws.cell(1, 1).value = f"{t('items')} — {t('version')} {ver}"
+        header(ws, 4, [t(k) for k in cols] + [f"{x}" for x in letters] + [t("blank"), t("multiple"), t("nondis")],
+               [9, 10, 8, 10, 11, 12, 12] + [12] * len(letters) + [11, 11, 12])
+        for i, q in enumerate(questions):
+            kk = kinfo(ver, q)
+            key = kk["correct"] if kk else ""
+            policy = kk["policy"] if kk else "normal"
+            corr = [1 if outcome[r["paper_id"]].get(q) == "correct" else 0 for r in rows]
+            nc = sum(corr)
+            p = nc / n if n and key and policy == "normal" else None
+            if p is not None:
+                p_values.append(p)
+            pbis = None
+            if n > 1 and key and policy == "normal" and sd_total > 0 and 0 < nc < n:
+                mean_c = statistics.fmean(s for s, c in zip(totals, corr) if c)
+                pbis = (mean_c - mean_total) / sd_total * math.sqrt(p / (1 - p))
+            disc = None
+            if k27 and key and policy == "normal":
+                cu = sum(1 for r, c in zip(rows, corr) if c and r["paper_id"] in upper)
+                cl = sum(1 for r, c in zip(rows, corr) if c and r["paper_id"] in lower)
+                disc = (cu - cl) / k27
+            counts = {x: 0 for x in letters[: n_opts.get(q, max_opts)]}
+            blank = multi = 0
+            for r in rows:
+                a = answers[r["paper_id"]].get(q, "")
+                if not a:
+                    blank += 1
+                elif len(a) > 1:
+                    multi += 1
+                elif a in counts:
+                    counts[a] += 1
+            row = 5 + i
+            z = ZEBRA if i % 2 else None
+            shown_key = t("dropped") if policy == "dropped" else t("everyone") if policy == "everyone" else key
+            vals = [q, shown_key, qmarks(ver, q), nc, p, None if pbis is None else round(pbis, 3), None if disc is None else round(disc, 3)]
+            for j, v in enumerate(vals, start=1):
+                put(ws, row, j, v, fill=z, fmt="0.0%" if j == 5 else None,
+                    color=RED if (j == 6 and pbis is not None and pbis < 0.1) or (j == 5 and p is not None and p < 0.25) else None)
+            for j, x in enumerate(letters, start=len(cols) + 1):
+                if x in counts:
+                    c = counts[x]
+                    put(ws, row, j, f"{c} ({100 * c / n:.0f}%)" if n else "0", fill=FILL["correct"] if x in key else z, bold=x in key)
+                else:
+                    put(ws, row, j, "", fill=z)
+            base = len(cols) + len(letters)
+            put(ws, row, base + 1, f"{blank} ({100 * blank / n:.0f}%)" if n else "0", fill=z)
+            put(ws, row, base + 2, f"{multi} ({100 * multi / n:.0f}%)" if n else "0", fill=z)
+            put(ws, row, base + 3, ", ".join(x for x, c in counts.items() if c == 0 and x not in key), fill=z)
+        ws.freeze_panes = "B5"
+
+    rows = all_rows
     totals = [r["score"] for r in rows]
     n = len(rows)
     sd_total = statistics.pstdev(totals) if n > 1 else 0.0
     mean_total = statistics.fmean(totals) if n else 0.0
-    order = sorted(rows, key=lambda r: -r["score"])
-    k27 = max(1, math.ceil(n * 0.27)) if n >= 4 else 0
-    upper = {r["paper_id"] for r in order[:k27]}
-    lower = {r["paper_id"] for r in order[n - k27:]} if k27 else set()
-    cols = ["q", "keycol", "points", "n_correct", "p_correct", "pbis", "disc"]
-    ws = new_sheet("items", len(cols) + len(letters) + 3)
-    header(ws, 4, [t(k) for k in cols] + [f"{x}" for x in letters] + [t("blank"), t("multiple"), t("nondis")],
-           [9, 10, 8, 10, 11, 12, 12] + [12] * len(letters) + [11, 11, 12])
-    p_values = []
-    for i, q in enumerate(questions):
-        key = keys.get(q, ("", None))[0]
-        corr = [1 if outcome[r["paper_id"]].get(q) == "correct" else 0 for r in rows]
-        nc = sum(corr)
-        p = nc / n if n and key else None
-        if p is not None:
-            p_values.append(p)
-        pbis = None
-        if n > 1 and key and sd_total > 0 and 0 < nc < n:
-            mean_c = statistics.fmean(s for s, c in zip(totals, corr) if c)
-            pbis = (mean_c - mean_total) / sd_total * math.sqrt(p / (1 - p))
-        disc = None
-        if k27 and key:
-            cu = sum(1 for r, c in zip(rows, corr) if c and r["paper_id"] in upper)
-            cl = sum(1 for r, c in zip(rows, corr) if c and r["paper_id"] in lower)
-            disc = (cu - cl) / k27
-        counts = {x: 0 for x in letters[: n_opts.get(q, max_opts)]}
-        blank = multi = 0
-        for r in rows:
-            a = answers[r["paper_id"]].get(q, "")
-            if not a:
-                blank += 1
-            elif len(a) > 1:
-                multi += 1
-            elif a in counts:
-                counts[a] += 1
-        row = 5 + i
-        z = ZEBRA if i % 2 else None
-        vals = [q, key, marks.get(q), nc, p, None if pbis is None else round(pbis, 3), None if disc is None else round(disc, 3)]
-        for j, v in enumerate(vals, start=1):
-            put(ws, row, j, v, fill=z, fmt="0.0%" if j == 5 else None,
-                color=RED if (j == 6 and pbis is not None and pbis < 0.1) or (j == 5 and p is not None and p < 0.25) else None)
-        for j, x in enumerate(letters, start=len(cols) + 1):
-            if x in counts:
-                c = counts[x]
-                put(ws, row, j, f"{c} ({100 * c / n:.0f}%)" if n else "0", fill=FILL["correct"] if x in key else z, bold=x in key)
-            else:
-                put(ws, row, j, "", fill=z)
-        base = len(cols) + len(letters)
-        put(ws, row, base + 1, f"{blank} ({100 * blank / n:.0f}%)" if n else "0", fill=z)
-        put(ws, row, base + 2, f"{multi} ({100 * multi / n:.0f}%)" if n else "0", fill=z)
-        put(ws, row, base + 3, ", ".join(x for x, c in counts.items() if c == 0 and x not in key), fill=z)
-    ws.freeze_panes = "B5"
 
     # ---------------------------------------------------- 4. test statistics
     ws = new_sheet("stats", 2)
     header(ws, 4, [t("statistic"), t("value")], [42, 18])
-    possible = sum(marks[q] for q in questions if q in keys)
+    possible = sum(qmarks("A", q) for q, k in vkeys["A"].items() if k["policy"] != "dropped")
     var = statistics.pvariance(totals) if n > 1 else 0.0
     sum_pq = sum(p * (1 - p) for p in p_values)
     kq = len(p_values)

@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardList, Copy, FileDown, Plus, ScanLine, Trash2, UserPlus, X } from "lucide-react";
+import { BarChart3, ClipboardList, Copy, FileDown, Plus, ScanLine, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { api, EngineError, saveGenerated } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
-import type { Exam, GradeBand, KeyQuestion } from "@/lib/types";
+import type { Exam, GradeBand, KeyPolicy, KeyQuestion } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
 import { cn, formatDate } from "@/lib/utils";
 import { ImportDialog } from "./Students";
@@ -149,29 +149,33 @@ function ExamDetail({ id }: { id: number }) {
   );
 }
 
+type KeyRow = { correct: string; marks: number | null; policy: KeyPolicy };
+
 function KeyEditor({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
-  const { data } = useAsync(() => api.exams.getKey(exam.id), [exam.id]);
-  const [key, setKey] = useState<Record<number, { correct: string; marks: number | null }>>({});
+  const versions = exam.version_letters?.length ? exam.version_letters : ["A"];
+  const [version, setVersion] = useState(versions[0]);
+  const { data } = useAsync(() => api.exams.getKey(exam.id, version), [exam.id, version]);
+  const [key, setKey] = useState<Record<number, KeyRow>>({});
   const [paste, setPaste] = useState("");
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useEffect(() => {
     if (data) {
-      setKey(Object.fromEntries(data.questions.map((q) => [q.question, { correct: q.correct, marks: q.marks }])));
+      setKey(Object.fromEntries(data.questions.map((q) => [q.question, { correct: q.correct, marks: q.marks, policy: q.policy ?? "normal" }])));
       setDirty(false);
     }
   }, [data]);
   if (!data) return <Spinner />;
   const qs: KeyQuestion[] = data.questions;
-  const toggle = (q: number, L: string) => {
-    setKey((k) => {
-      const cur = k[q]?.correct ?? "";
-      const next = cur.includes(L) ? cur.replace(L, "") : [...cur + L].sort().join("");
-      return { ...k, [q]: { ...k[q], correct: next } };
-    });
+  const patch = (q: number, p: Partial<KeyRow>) => {
+    setKey((k) => ({ ...k, [q]: { ...k[q], ...p } }));
     setDirty(true);
+  };
+  const toggle = (q: number, L: string) => {
+    const cur = key[q]?.correct ?? "";
+    patch(q, { correct: cur.includes(L) ? cur.replace(L, "") : [...cur + L].sort().join("") });
   };
   const applyPaste = () => {
     const chars = paste.toUpperCase().replace(/[\s,;|]+/g, "").split("");
@@ -189,49 +193,83 @@ function KeyEditor({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
   const save = async () => {
     setBusy(true);
     try {
-      await api.exams.setKey(exam.id, Object.fromEntries(Object.entries(key).map(([q, v]) => [q, v])));
+      await api.exams.setKey(exam.id, Object.fromEntries(Object.entries(key)), version);
       toast("success", t("ex.keySaved"));
       setDirty(false);
       onSaved();
     } catch (e) {
-      toast("error", (e as Error).message);
+      toast("error", e instanceof EngineError && e.data ? Object.entries(e.data as Record<string, string>).map(([q, m]) => `${q}: ${m}`).join("; ") : (e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+  const switchVersion = (v: string) => {
+    if (dirty && !confirm(t("ex.unsavedKey"))) return;
+    setVersion(v);
+  };
+  const corrected = Object.values(key).filter((k) => k.policy !== "normal").length;
   const perCol = Math.ceil(qs.length / Math.min(4, Math.ceil(qs.length / 10)));
   const cols = Array.from({ length: Math.ceil(qs.length / perCol) }, (_, i) => qs.slice(i * perCol, (i + 1) * perCol));
   return (
     <Card>
-      <CardHeader title={t("ex.tab.key")} description={t("ex.keyHint")}
+      <CardHeader title={versions.length > 1 ? `${t("ex.tab.key")} — ${t("ex.version")} ${version}` : t("ex.tab.key")} description={t("ex.keyHint")}
         actions={<Button variant="primary" disabled={!dirty || busy} onClick={save}>{busy && <Spinner />}{t("ex.saveKey")}</Button>} />
+      {versions.length > 1 && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
+          <span className="text-[13px] text-muted">{t("ex.version")}</span>
+          <Segmented value={version} onChange={switchVersion}
+            options={versions.map((v) => ({ value: v, label: `${v}  (${exam.keyed_by_version?.[v] ?? 0}/${exam.question_count})` }))} />
+          <span className="text-[12px] text-muted">{t("ex.versionsHint")}</span>
+        </div>
+      )}
       <div className="flex flex-wrap items-end gap-2 border-b border-border px-5 py-3">
         <Field label={t("ex.pasteKey")} hint={t("ex.pasteHint")} className="min-w-72 flex-1">
           <Input dir="ltr" className="mono" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="ABCD ABCD …" />
         </Field>
         <Button onClick={applyPaste} disabled={!paste.trim()}>{t("ex.apply")}</Button>
       </div>
+      <div className="flex items-start gap-3 border-b border-border bg-surface-2/50 px-5 py-3 text-[12.5px] leading-relaxed">
+        <Wrench className="mt-0.5 size-4 shrink-0 text-accent-strong" />
+        <div>
+          <div className="font-semibold">{t("ex.correctionsTitle")}{corrected ? ` · ${t("ex.correctionsCount", { n: corrected })}` : ""}</div>
+          <div className="text-muted">{t("ex.correctionsHint")}</div>
+        </div>
+      </div>
       <div className="grid gap-x-8 gap-y-1 p-5" style={{ gridTemplateColumns: `repeat(${cols.length}, minmax(0, 1fr))` }}>
         {cols.map((col, ci) => (
           <div key={ci} className="space-y-1">
-            {col.map((q) => (
-              <div key={q.question} dir="ltr" className="flex items-center gap-1.5">
-                <span className="tabular w-8 text-end text-[12.5px] font-semibold text-muted">{q.question}</span>
-                {LETTERS.slice(0, q.options).split("").map((L, i) => {
-                  const on = key[q.question]?.correct.includes(L);
-                  return (
-                    <button key={L} type="button" aria-pressed={on} aria-label={`${q.question} ${L}`} onClick={() => toggle(q.question, L)}
-                      className={cn("size-7 rounded-full border text-[12px] font-semibold transition-colors", on ? "border-accent bg-accent text-accent-fg" : "border-border-strong text-muted hover:border-accent hover:text-fg")}>
-                      {q.labels[i]}
-                    </button>
-                  );
-                })}
-                <input aria-label={`${t("ex.marksOverride")} ${q.question}`} title={t("ex.marksOverride")} type="number" min={0} step={0.25}
-                  className="ms-1 h-7 w-14 rounded border border-transparent bg-transparent px-1 text-[12px] text-muted hover:border-border focus:border-accent focus:outline-none"
-                  placeholder={String(exam.marks_per_question)} value={key[q.question]?.marks ?? ""}
-                  onChange={(e) => { setKey((k) => ({ ...k, [q.question]: { ...k[q.question], marks: e.target.value === "" ? null : Number(e.target.value) } })); setDirty(true); }} />
-              </div>
-            ))}
+            {col.map((q) => {
+              const k = key[q.question] ?? { correct: "", marks: null, policy: "normal" as KeyPolicy };
+              return (
+                <div key={q.question} dir="ltr" className={cn("flex items-center gap-1.5 rounded-lg px-1",
+                  k.policy === "everyone" && "bg-accent-soft", k.policy === "dropped" && "bg-surface-2 opacity-70")}>
+                  <span className={cn("tabular w-8 text-end text-[12.5px] font-semibold text-muted", k.policy === "dropped" && "line-through")}>{q.question}</span>
+                  {LETTERS.slice(0, q.options).split("").map((L, i) => {
+                    const on = k.correct.includes(L);
+                    return (
+                      <button key={L} type="button" aria-pressed={on} aria-label={`${q.question} ${L}`} onClick={() => toggle(q.question, L)}
+                        disabled={k.policy !== "normal"}
+                        className={cn("size-7 rounded-full border text-[12px] font-semibold transition-colors disabled:opacity-40",
+                          on ? "border-accent bg-accent text-accent-fg" : "border-border-strong text-muted hover:border-accent hover:text-fg")}>
+                        {q.labels[i]}
+                      </button>
+                    );
+                  })}
+                  <input aria-label={`${t("ex.marksOverride")} ${q.question}`} title={t("ex.marksOverride")} type="number" min={0} step={0.25}
+                    className="ms-1 h-7 w-12 rounded border border-transparent bg-transparent px-1 text-[12px] text-muted hover:border-border focus:border-accent focus:outline-none"
+                    placeholder={String(exam.marks_per_question)} value={k.marks ?? ""}
+                    onChange={(e) => patch(q.question, { marks: e.target.value === "" ? null : Number(e.target.value) })} />
+                  <select aria-label={`${t("ex.correction")} ${q.question}`} title={t("ex.correction")} value={k.policy}
+                    onChange={(e) => patch(q.question, { policy: e.target.value as KeyPolicy })}
+                    className={cn("h-7 max-w-24 rounded border border-transparent bg-transparent text-[11.5px] hover:border-border focus:border-accent focus:outline-none",
+                      k.policy === "normal" ? "text-muted" : "font-semibold text-accent-strong")}>
+                    <option value="normal">{t("ex.policy.normal")}</option>
+                    <option value="everyone">{t("ex.policy.everyone")}</option>
+                    <option value="dropped">{t("ex.policy.dropped")}</option>
+                  </select>
+                </div>
+              );
+            })}
           </div>
         ))}
       </div>
@@ -251,7 +289,7 @@ function MarkingForm({ exam, onSaved }: { exam: Exam; onSaved: (e: Exam) => void
         name: f.name, exam_date: f.exam_date ?? "", exam_code: f.exam_code, description: f.description,
         marks_per_question: f.marks_per_question, negative_marking: f.negative_marking, unanswered_policy: f.unanswered_policy,
         multi_mark_policy: f.multi_mark_policy, allow_negative_total: !!f.allow_negative_total, pass_percentage: f.pass_percentage,
-        grading_scale: f.grading_scale,
+        grading_scale: f.grading_scale, bonus_marks: f.bonus_marks, versions: f.versions,
       });
       onSaved(e);
       toast("success", t("ex.saved"));
@@ -284,6 +322,13 @@ function MarkingForm({ exam, onSaved }: { exam: Exam; onSaved: (e: Exam) => void
           </Field>
           <Field label={t("ex.pass")}><NumberInput className="h-9" value={f.pass_percentage} min={0} max={100} step={1} onChange={(v) => setF({ ...f, pass_percentage: v })} /></Field>
           <div className="flex items-end"><Switch label={t("ex.allowNegative")} checked={!!f.allow_negative_total} onChange={(v) => setF({ ...f, allow_negative_total: v ? 1 : 0 })} /></div>
+          <Field label={t("ex.bonus")} hint={t("ex.bonusHint")}><NumberInput className="h-9" value={f.bonus_marks ?? 0} min={0} step={0.5} onChange={(v) => setF({ ...f, bonus_marks: v })} /></Field>
+          <Field label={t("ex.versionsCount")} hint={t("ex.versionsCountHint")}>
+            <Select value={String(f.versions ?? 1)} onChange={(e) => setF({ ...f, versions: Number(e.target.value) })}>
+              <option value="1">{t("ex.versions1")}</option>
+              <option value="2">A · B</option><option value="3">A · B · C</option><option value="4">A · B · C · D</option>
+            </Select>
+          </Field>
         </div>
       </Card>
       <Card>

@@ -199,3 +199,24 @@ are combined with a per-sheet adaptive score (Otsu split of each bubble's added
 darkness versus the blank sheet) so light pencil is read. A second mark much
 weaker than the first (erasure residue?) and a lone mark much lighter than the
 student's other marks go to review instead of being decided automatically.
+
+## Exam versions and question corrections
+
+* **Versions (forms A-D).** A `version_grid` block prints one row of bubbles
+  (A, B, …); the compiled layout carries `version_field` (only when present, so
+  older layout ids are unchanged). The reader classifies it like an answer row.
+  `exams.versions` is set from the sheet (or by hand, for sheets without the
+  field); `answer_keys` is keyed by `(exam_id, version, question_no)`. Each
+  paper stores `exam_version` (read, or chosen in review) and is graded with
+  that version's key; with several versions and none known the paper is
+  flagged `version_missing` and cannot be approved until one is chosen.
+* **Corrections.** `answer_keys.policy`: `normal`, `everyone` (faulty question,
+  full marks for every student) or `dropped` (cancelled: removed from the score
+  and the maximum). Several accepted answers are stored as e.g. `AC`.
+  `exams.bonus_marks` is added to every score, capped at the maximum. Every key
+  or policy change regrades all papers.
+* **Stamps.** `stamp` blocks are empty dashed boxes (committee / department /
+  custom caption) and are ignored by recognition.
+* **Data safety.** Before a schema migration the database is copied to
+  `backups/uniomr-before-upgrade-v<N>-….sqlite3`; the app also makes one
+  automatic backup per day (`backup.auto`, newest 7 kept).

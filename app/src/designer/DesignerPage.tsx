@@ -2,7 +2,7 @@ import { FileImage } from "lucide-react";
 import { navigate } from "@/lib/router";
 import {
   ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, CheckCircle2, FileDown, Grid3x3, Hash,
-  LayoutGrid, Maximize, Minus, Plus, QrCode, Redo2, ShieldCheck, TextCursorInput, Type, Undo2, XCircle,
+  Layers, LayoutGrid, Maximize, Minus, Plus, QrCode, Redo2, ShieldCheck, Stamp, TextCursorInput, Type, Undo2, XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
@@ -317,6 +317,8 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
             { key: "code", label: t("des.kind.exam_code"), icon: <Hash />, onSelect: () => addBlock("id_grid", { kind: "exam_code" }) },
             { key: "qr", label: t("des.block.qr"), icon: <QrCode />, onSelect: () => addBlock("qr") },
             { key: "text", label: t("des.block.text"), icon: <Type />, onSelect: () => addBlock("text", { text: "" }) },
+            { key: "version", label: t("des.block.version_grid"), icon: <Layers />, onSelect: () => addBlock("version_grid") },
+            { key: "stamp", label: t("des.block.stamp"), icon: <Stamp />, onSelect: () => addBlock("stamp", { kind: "committee" }) },
           ]}
         />
         <div className="mx-1 h-5 w-px bg-border" />

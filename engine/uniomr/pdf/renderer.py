@@ -29,7 +29,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas as rl_canvas
 
 from ..design.compiler import FOOTER_H, QR_SERIAL_H, compile_layout, has_errors, zones
-from ..design.model import FONT_SCALES, FRAME_WIDTHS, id_grid_title, info_label, normalize_design
+from ..design.model import FONT_SCALES, FRAME_WIDTHS, id_grid_title, info_label, normalize_design, stamp_label, version_title
 from .text import FONT_BOLD, FONT_REGULAR, FONT_SEMIBOLD, draw, has_arabic, register_fonts, width, wrap
 
 INK = Color(0.10, 0.10, 0.12)
@@ -292,11 +292,41 @@ def _qr(p: _Page, layout: dict, block: dict, payload: str, serial: int) -> None:
         p.text_mid(f"{label} · {layout['layout_id']}", q["x"] + size / 2, q["y"] + size + QR_SERIAL_H / 2, FONT_REGULAR, 6, "center")
 
 
+def _version_grid(p: _Page, layout: dict, block: dict, design: dict) -> None:
+    vf = layout["version_field"]
+    rect = next(r for r in layout["blocks"] if r["id"] == block["id"])
+    _frame(p, design, rect["x"], rect["y"], rect["w"], rect["h"])
+    p.c.setFillColor(INK)
+    tx, ty = vf["title_anchor"]
+    p.text_mid(version_title(design["language"]), tx, ty, FONT_SEMIBOLD, 7.0, "center")
+    for o in vf["options"]:
+        _bubble(p, o["cx"], o["cy"], o["r"], o["value"])
+
+
+def _stamp(p: _Page, block: dict, design: dict) -> None:
+    """Empty, dashed box with a caption: where the committee/department stamps."""
+    c = p.c
+    x, y, w, h = block["x"], block["y"], block["w"], block["h"]
+    c.saveState()
+    c.setStrokeColor(FRAME)
+    c.setLineWidth(0.5)
+    c.setDash(2.2, 1.6)
+    p.rect(x, y, w, h, radius=2.0 if design["style"]["rounded"] else 0.0)
+    c.restoreState()
+    label = stamp_label(block, design["language"])
+    size = 7.0
+    while size > 4.5 and width(label, FONT_SEMIBOLD, size) > (w - 3) * mm:
+        size -= 0.25
+    c.setFillColor(MUTED)
+    p.text_mid(label, x + w / 2, y + 3.2, FONT_SEMIBOLD, size, "center")
+
+
 def _text_block(p: _Page, block: dict, design: dict) -> None:
     c = p.c
     x, y, w, h = block["x"], block["y"], block["w"], block["h"]
     _frame(p, design, x, y, w, h, 1.2)
-    example_h = 6.0 if block["show_marking_example"] and h >= 14 else 0.0
+    big = block["show_marking_example"] and h >= 22
+    example_h = 10.5 if big else 6.0 if block["show_marking_example"] and h >= 14 else 0.0
     avail_h = h - 2 - example_h
     size = block["font_size"] * _fs(design)
     while True:
@@ -314,8 +344,68 @@ def _text_block(p: _Page, block: dict, design: dict) -> None:
         else:
             p.text(line, x + 1.5, ly, FONT_REGULAR, size, "left")
         ly += size * 1.3 * 0.352778
-    if example_h:
+    if big:
+        _marking_guide(p, x + 1.5, y + h - example_h - 0.5, w - 3, example_h, design["language"])
+    elif example_h:
         _marking_example(p, x + 1.5, y + h - example_h / 2 - 0.5, w - 3, design["language"])
+
+
+def _mark_symbol(p: _Page, kind: str, cx: float, cy: float, r: float) -> None:
+    c = p.c
+    c.setStrokeColor(OUTLINE)
+    c.setFillColor(INK)
+    c.setLineWidth(0.45)
+    c.circle(p.X(cx), p.Y(cy), r * mm, stroke=1, fill=1 if kind == "full" else 0)
+    k = r / 1.7
+    if kind == "tick":
+        c.line(p.X(cx - 1.0 * k), p.Y(cy), p.X(cx - 0.3 * k), p.Y(cy + 0.8 * k))
+        c.line(p.X(cx - 0.3 * k), p.Y(cy + 0.8 * k), p.X(cx + 1.1 * k), p.Y(cy - 1.0 * k))
+    elif kind == "cross":
+        c.line(p.X(cx - k), p.Y(cy - k), p.X(cx + k), p.Y(cy + k))
+        c.line(p.X(cx - k), p.Y(cy + k), p.X(cx + k), p.Y(cy - k))
+    elif kind == "half":
+        path = c.beginPath()
+        path.moveTo(p.X(cx), p.Y(cy - r))
+        path.arcTo(p.X(cx - r), p.Y(cy + r), p.X(cx + r), p.Y(cy - r), startAng=90, extent=180)
+        path.close()
+        c.drawPath(path, stroke=0, fill=1)
+    elif kind == "dot":
+        c.circle(p.X(cx), p.Y(cy), 0.5 * k * mm, stroke=0, fill=1)
+    elif kind == "over":  # scribble going outside the circle
+        c.setLineWidth(0.9)
+        c.ellipse(p.X(cx - r * 1.35), p.Y(cy - r * 0.8), p.X(cx + r * 1.35), p.Y(cy + r * 0.8), stroke=1, fill=0)
+
+
+def _marking_guide(p: _Page, x: float, y: float, w: float, h: float, lang: str) -> None:
+    """How to shade: the correct mark and the common wrong ones, each with a
+    caption underneath (Arabic, English or both)."""
+    ar = lang != "en"
+    items = [
+        ("full", "صحيح", "Correct", True),
+        ("tick", "علامة صح", "Tick", False),
+        ("cross", "علامة ×", "Cross", False),
+        ("half", "تظليل ناقص", "Half", False),
+        ("dot", "نقطة", "Dot", False),
+        ("over", "خارج الدائرة", "Outside", False),
+    ]
+    r = 1.8
+    cap = 5.6
+    slots = [max(2 * r, width(a if ar else e, FONT_SEMIBOLD, cap) / mm) + 2.6 for _, a, e, _ in items]
+    total = sum(slots) + 4
+    scale = min(1.0, w / total)
+    c = p.c
+    cy = y + 1.2 + r
+    cap_y = cy + r + 2.4
+    pos = x + w if ar else x  # Arabic: right to left
+    for i, ((kind, a, e, good), sw) in enumerate(zip(items, slots)):
+        sw *= scale
+        if i == 1:
+            pos += -4 * scale if ar else 4 * scale  # gap between correct and wrong groups
+        cx = pos - sw / 2 if ar else pos + sw / 2
+        _mark_symbol(p, kind, cx, cy, r)
+        c.setFillColor(Color(0.13, 0.45, 0.25) if good else Color(0.65, 0.12, 0.12))
+        p.text(a if ar else e, cx, cap_y, FONT_SEMIBOLD, cap, "center")
+        pos += -sw if ar else sw
 
 
 def _marking_example(p: _Page, x: float, cy: float, w: float, lang: str) -> None:
@@ -390,6 +480,10 @@ def draw_sheet(c: rl_canvas.Canvas, design: dict, layout: dict, profile: dict, l
             _qr(p, layout, b, qr_payload(layout["layout_id"], serial), serial)
         elif t == "text":
             _text_block(p, b, design)
+        elif t == "version_grid":
+            _version_grid(p, layout, b, design)
+        elif t == "stamp":
+            _stamp(p, b, design)
     _footer(p, design, layout, profile)
 
 

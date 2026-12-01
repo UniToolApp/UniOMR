@@ -33,6 +33,7 @@ function Stat({ label, value }: { label: string; value: string | number | null |
 function ResultsView({ examId }: { examId: number }) {
   const { t } = useI18n();
   const summary = useAsync(() => api.results.summary(examId), [examId]);
+  const exam = useAsync(() => api.exams.get(examId), [examId]);
   const [tab, setTab] = useState<"students" | "questions">("students");
   if (summary.error) return <ErrorPanel error={summary.error} onRetry={summary.reload} />;
   const s = summary.data;
@@ -74,7 +75,7 @@ function ResultsView({ examId }: { examId: number }) {
             </Card>
           </div>
           <Segmented className="mb-3" value={tab} onChange={setTab} options={[{ value: "students", label: t("rs.tab.students") }, { value: "questions", label: t("rs.tab.questions") }]} />
-          {tab === "students" ? <StudentTable examId={examId} /> : <QuestionTable examId={examId} />}
+          {tab === "students" ? <StudentTable examId={examId} /> : <QuestionTable examId={examId} versions={exam.data?.version_letters ?? ["A"]} />}
         </>
       )}
     </>
@@ -181,15 +182,22 @@ function StudentDialog({ row, onClose }: { row: ResultRow; onClose: () => void }
   );
 }
 
-function QuestionTable({ examId }: { examId: number }) {
+function QuestionTable({ examId, versions }: { examId: number; versions: string[] }) {
   const { t } = useI18n();
-  const { data } = useAsync<QuestionStat[]>(() => api.results.questions(examId), [examId]);
+  const [version, setVersion] = useState(versions[0] ?? "A");
+  const { data } = useAsync<QuestionStat[]>(() => api.results.questions(examId, version), [examId, version]);
   if (!data) return <Spinner />;
   const keyed = data.filter((q) => q.p != null);
   const hardest = [...keyed].sort((a, b) => a.p! - b.p!).slice(0, 5);
   const wrong = [...keyed].sort((a, b) => (b.incorrect_pct ?? 0) - (a.incorrect_pct ?? 0)).slice(0, 5);
   return (
     <div className="grid gap-4 xl:grid-cols-[1fr_300px]">
+      {versions.length > 1 && (
+        <div className="flex items-center gap-2 xl:col-span-2">
+          <span className="text-[13px] text-muted">{t("ex.version")}</span>
+          <Segmented value={version} onChange={setVersion} options={versions.map((v) => ({ value: v, label: v }))} />
+        </div>
+      )}
       <Card className="overflow-hidden">
         <div className="max-h-[65vh] overflow-auto">
           <table className="w-full text-[12.5px]">
@@ -200,7 +208,7 @@ function QuestionTable({ examId }: { examId: number }) {
               {data.map((q) => (
                 <tr key={q.question}>
                   <td className="tabular px-3 py-1.5 font-semibold">{q.question}</td>
-                  <td className="px-3 py-1.5 font-semibold text-accent-strong">{q.key || "—"}</td>
+                  <td className="px-3 py-1.5 font-semibold text-accent-strong">{q.policy && q.policy !== "normal" ? <Badge tone="accent">{t(`ex.policy.${q.policy}` as TKey)}</Badge> : q.key || "—"}</td>
                   <td className="px-3 py-1.5">{q.p == null ? "—" : <><span className="tabular">{Math.round(q.p * 100)}%</span> {q.difficulty && <Badge tone={q.difficulty === "very_hard" ? "danger" : q.difficulty === "hard" ? "warning" : q.difficulty === "easy" ? "success" : "neutral"}>{t(`diff.${q.difficulty}` as TKey)}</Badge>}</>}</td>
                   <td className={cn("tabular px-3 py-1.5", q.discrimination != null && q.discrimination < 0.2 && "text-warning")}><span dir="ltr">{q.discrimination ?? "—"}</span></td>
                   <td className="px-3 py-1.5">

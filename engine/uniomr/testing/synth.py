@@ -23,6 +23,7 @@ class MarkSpec:
     partial: dict[int, str] = field(default_factory=dict)  # question -> labels filled ~55%
     faint: dict[int, str] = field(default_factory=dict)  # question -> very light pencil (ambiguous darkness)
     ids: dict[str, str] = field(default_factory=dict)  # kind -> digits
+    version: str = ""  # exam form letter (A-D) bubbled in the version field
     style: str = "pencil"  # pencil | pen
 
 
@@ -89,6 +90,11 @@ def apply_marks(img: np.ndarray, layout: dict, spec: MarkSpec, dpi: int, seed: i
         for col, ch in zip(f["columns"], digits):
             o = next(o for o in col["options"] if o["value"] == ch)
             _blob(out, o["cx"] * s, o["cy"] * s, o["r"] * s, level, rng.uniform(0.85, 1.0), rng)
+    vf = layout.get("version_field")
+    if vf and spec.version:
+        for o in vf["options"]:
+            if o["value"] in spec.version:
+                _blob(out, o["cx"] * s, o["cy"] * s, o["r"] * s, level, rng.uniform(0.85, 1.0), rng)
     return out
 
 

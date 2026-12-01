@@ -56,6 +56,7 @@ def _safe_filename(name: str) -> str:
 class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin, ReportsMixin, UpdatesMixin):
     def __init__(self, dirs: DataDirs | None = None) -> None:
         self.dirs = (dirs or DataDirs()).ensure()
+        self._backup_before_upgrade()
         self.db = Database(self.dirs.db_file)
         if not self.db.one("SELECT id FROM university_profile WHERE id = 1"):
             self.db.execute("INSERT INTO university_profile(id, updated_at) VALUES (1, ?)", (utcnow(),))
@@ -604,6 +605,40 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
         self.db.log("info", "backup", "Backup created", {"path": str(dest)})
         return {"path": str(dest), "bytes": dest.stat().st_size}
 
+    def _backup_before_upgrade(self) -> None:
+        """Copy the database before a new version upgrades its schema."""
+        import sqlite3
+
+        from ..db.database import _migrations
+
+        if not self.dirs.db_file.exists():
+            return
+        try:
+            src = sqlite3.connect(str(self.dirs.db_file))
+            current = src.execute("PRAGMA user_version").fetchone()[0]
+            if 0 < current < max(v for v, _ in _migrations()):
+                dest = self.dirs.backups / f"uniomr-before-upgrade-v{current}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.sqlite3"
+                with sqlite3.connect(str(dest)) as dst:
+                    src.backup(dst)
+            src.close()
+        except sqlite3.Error:
+            pass  # never block start-up; the migration itself is transactional
+
+    def backup_auto(self, keep: int = 7) -> dict:
+        """Daily automatic backup (called by the app at start-up): at most one
+        per day, only when there is data, keeping the newest ``keep``."""
+        has_data = self.db.scalar("SELECT (SELECT COUNT(*) FROM exams) + (SELECT COUNT(*) FROM students)")
+        today = datetime.now().strftime("%Y%m%d")
+        autos = sorted(self.dirs.backups.glob("uniomr-auto-*.sqlite3"))
+        if not has_data or any(p.name.startswith(f"uniomr-auto-{today}") for p in autos):
+            return {"created": None}
+        dest = self.dirs.backups / f"uniomr-auto-{today}-{datetime.now().strftime('%H%M%S')}.sqlite3"
+        self.db.backup_to(dest)
+        autos = sorted(self.dirs.backups.glob("uniomr-auto-*.sqlite3"))
+        for old in autos[:-keep]:
+            old.unlink(missing_ok=True)
+        return {"created": str(dest)}
+
     def backup_list(self) -> list[dict]:
         files = sorted(self.dirs.backups.glob("*.sqlite3"), key=lambda p: p.stat().st_mtime, reverse=True)
         return [{"path": str(p), "name": p.name, "bytes": p.stat().st_size,
@@ -659,6 +694,7 @@ METHODS = {
     "designer.toggle": "designer_toggle",
     "designer.snap": "designer_snap",
     "updates.check": "updates_check",
+    "backup.auto": "backup_auto",
     "updates.download": "updates_download",
     "updates.status": "updates_status",
     "designer.detect_region": "designer_detect_region",

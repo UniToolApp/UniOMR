@@ -30,7 +30,7 @@ def _fit_metrics(d: float) -> dict:
     }
 
 
-BUBBLE_MAX = {"auto": 5.2, "small": 3.6, "medium": 4.6, "large": 5.4}
+BUBBLE_MAX = {"auto": 5.8, "small": 3.6, "medium": 4.6, "large": 5.4}
 
 
 def autofit_answers(block: dict, region_w: float, region_h: float, max_d: float = 5.2) -> dict | None:
@@ -55,17 +55,18 @@ def autofit_answers(block: dict, region_w: float, region_h: float, max_d: float 
             g = answers_geometry(cand)
             _, _, w, h = g["bbox"]
             if w <= region_w + 1e-6 and h <= region_h + 1e-6:
-                # Spread spare vertical space into row pitch (up to 1.6x d).
+                # Spread spare vertical space into row pitch (up to 2.1x d) so
+                # the answers use the whole page instead of leaving a gap.
                 rows = g["rows"]
                 header = h - 2 * BLOCK_PADDING - rows * cand["row_pitch"]
                 spare_pitch = (region_h - 2 * BLOCK_PADDING - header) / rows
-                cand["row_pitch"] = _floor2(min(max(cand["row_pitch"], spare_pitch), d * 1.6))
-                # Spread spare horizontal space into column gaps (up to 14 mm).
+                cand["row_pitch"] = _floor2(min(max(cand["row_pitch"], spare_pitch), d * 2.1))
+                # Spread spare horizontal space into column gaps (up to 22 mm).
                 cols = g["columns"]
                 if cols > 1:
                     cw = (w - 2 * BLOCK_PADDING - (cols - 1) * cand["column_gap"]) / cols
                     spare_gap = (region_w - 2 * BLOCK_PADDING - cols * cw) / (cols - 1)
-                    cand["column_gap"] = _floor2(min(max(cand["column_gap"], spare_gap), 14.0))
+                    cand["column_gap"] = _floor2(min(max(cand["column_gap"], spare_gap), 22.0))
                 score = (round(d, 2), -columns)
                 if best is None or score > best[0]:
                     best = (score, cand)
@@ -134,7 +135,7 @@ def _candidates(position: str, body, infos, side, texts):
                         _place(t, bx, y)
                         y += t["h"] + GAP
                     else:
-                        t["w"], t["h"] = bw - col_w - GAP, min(t["h"], 18.0)
+                        t["w"], t["h"] = bw - col_w - GAP, min(t["h"], 24.0)
                         _place(t, ax, ay)
                         ay += t["h"] + GAP
                 return (ax, ay, bw - col_w - GAP, by + bh - ay)
@@ -174,7 +175,7 @@ def _candidates(position: str, body, infos, side, texts):
                     _place(t, bx, y)
                     y += t["h"] + GAP
                 else:
-                    t["w"], t["h"] = bw - col_w - GAP, min(t["h"], 16.0)
+                    t["w"], t["h"] = bw - col_w - GAP, min(t["h"], 24.0)
                     _place(t, ax, ay)
                     ay += t["h"] + GAP
             return (ax, ay, bw - col_w - GAP, by + bh - ay)
@@ -191,7 +192,7 @@ def _candidates(position: str, body, infos, side, texts):
                 t["w"], t["h"] = round(room, 2), min(t["h"], band_h or t["h"])
                 _place(t, x_end, ty)
             else:
-                t["w"], t["h"] = bw, min(t["h"], 18.0)
+                t["w"], t["h"] = bw, min(t["h"], 24.0)
                 _place(t, bx, y0 + band_h + GAP)
                 band_h += t["h"] + GAP
         ay = y0 + band_h + (GAP if band_h else 0)
@@ -209,7 +210,7 @@ def _candidates(position: str, body, infos, side, texts):
         _row(side, bx + info_w + (GAP if infos else 0), by)
         y = by + max([stacked_h] + [_size(b)[1] for b in side]) + GAP
         for t in texts:
-            t["w"], t["h"] = bw, min(t["h"], 16.0)
+            t["w"], t["h"] = bw, min(t["h"], 24.0)
             _place(t, bx, y)
             y += t["h"] + GAP
         return (bx, y, bw, by + bh - y)
@@ -265,7 +266,8 @@ def arrange(design: dict, info_position: str = "top") -> tuple[dict, list[str]]:
         blocks = d["blocks"]
         infos = [b for b in blocks if b["type"] == "info_field"]
         side = sorted((b for b in blocks if b["type"] == "id_grid"), key=lambda b: b["kind"] != "student_id")
-        side += [b for b in blocks if b["type"] == "qr"]
+        side += [b for b in blocks if b["type"] in ("version_grid", "qr")]
+        side += [b for b in blocks if b["type"] == "stamp"]
         texts = [b for b in blocks if b["type"] == "text"]
         ans = next(b for b in blocks if b["type"] == "answers")
         place = dict(_candidates(info_position, body, infos, side, texts))[name]
@@ -350,6 +352,9 @@ BLOCK_TOGGLES = {
     "student_id": {"type": "id_grid", "kind": "student_id", "digits": 8},
     "exam_code": {"type": "id_grid", "kind": "exam_code", "digits": 4},
     "instructions": {"type": "text", "h": 30, "font_size": 7},
+    "version": {"type": "version_grid", "versions": 2},
+    "stamp_committee": {"type": "stamp", "kind": "committee"},
+    "stamp_department": {"type": "stamp", "kind": "department"},
 }
 INFO_KEYS = ("student_name", "department", "stage", "section", "subject", "date", "signature")
 
