@@ -1,4 +1,4 @@
-import { forwardRef, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { forwardRef, type InputHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const base =
@@ -14,10 +14,9 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 ));
 Textarea.displayName = "Textarea";
 
-export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(({ className, ...p }, ref) => (
-  <select ref={ref} className={cn(base, "h-9 cursor-pointer pe-8", className)} {...p} />
-));
-Select.displayName = "Select";
+// The drop-down is drawn by the app (see select.tsx); re-exported here so
+// existing imports keep working.
+export { Select } from "./select";
 
 /** Numeric input that commits on blur/Enter so typing "1." isn't clobbered. */
 export function NumberInput({

@@ -260,14 +260,13 @@ function KeyEditor({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
                     className="ms-1 h-7 w-12 rounded border border-transparent bg-transparent px-1 text-[12px] text-muted hover:border-border focus:border-accent focus:outline-none"
                     placeholder={String(exam.marks_per_question)} value={k.marks ?? ""}
                     onChange={(e) => patch(q.question, { marks: e.target.value === "" ? null : Number(e.target.value) })} />
-                  <select aria-label={`${t("ex.correction")} ${q.question}`} title={t("ex.correction")} value={k.policy}
+                  <Select compact aria-label={`${t("ex.correction")} ${q.question}`} title={t("ex.correction")} value={k.policy}
                     onChange={(e) => patch(q.question, { policy: e.target.value as KeyPolicy })}
-                    className={cn("h-7 max-w-24 rounded border border-transparent bg-transparent text-[11.5px] hover:border-border focus:border-accent focus:outline-none",
-                      k.policy === "normal" ? "text-muted" : "font-semibold text-accent-strong")}>
+                    className={cn("w-36 border-transparent bg-transparent hover:border-border", k.policy === "normal" ? "text-muted" : "font-semibold text-accent-strong")}>
                     <option value="normal">{t("ex.policy.normal")}</option>
                     <option value="everyone">{t("ex.policy.everyone")}</option>
                     <option value="dropped">{t("ex.policy.dropped")}</option>
-                  </select>
+                  </Select>
                 </div>
               );
             })}

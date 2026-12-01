@@ -42,7 +42,7 @@ export function App() {
     <div className="flex h-full">
       <Sidebar active={page} />
       <main className={fullBleed ? "flex min-w-0 flex-1 flex-col" : "min-w-0 flex-1 overflow-y-auto"}>
-        {fullBleed ? content : <div className={page === "scan" && route[2] === "review" ? "w-full px-6 py-4" : "mx-auto w-full max-w-7xl px-8 py-8"}>{content}</div>}
+        {fullBleed ? content : <div className={page === "scan" && route[2] === "review" ? "w-full px-6 py-4" : "mx-auto w-full max-w-[1680px] px-8 py-8 2xl:px-12"}>{content}</div>}
       </main>
     </div>
   );

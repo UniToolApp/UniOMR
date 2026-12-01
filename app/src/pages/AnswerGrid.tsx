@@ -2,7 +2,7 @@ import { Check, CheckCheck, Eye, FileCheck2, FileUp, KeyRound, RotateCcw } from 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, Segmented, Spinner, Switch } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { api, fileToBase64, isTauri, pickOpenPaths } from "@/lib/engine";
@@ -238,12 +238,12 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
                   <td className="tabular border-b border-border px-2 text-center">{r.status === "failed" ? <Badge tone="danger">{t("sc.status.failed")}</Badge> : r.score == null ? "—" : <span dir="ltr">{r.score}</span>}</td>
                   {multiV && (
                     <td className="border-b border-border px-1 text-center">
-                      <select aria-label={t("ex.version")} title={r.exam_version ? t("ex.version") : t("flag.version_missing")} value={r.exam_version ?? ""}
+                      <Select compact aria-label={t("ex.version")} title={r.exam_version ? t("ex.version") : t("flag.version_missing")} value={r.exam_version ?? ""}
                         onChange={(e) => void saveVersion(r, e.target.value)}
-                        className={cn("h-8 rounded-lg border px-1.5 text-[13px] font-bold", r.exam_version ? "border-border bg-surface" : KIND_STYLE.noid)}>
+                        className={cn("w-14 font-bold", !r.exam_version && KIND_STYLE.noid)}>
                         <option value="">?</option>
                         {data.versions.map((v) => <option key={v} value={v}>{v}</option>)}
-                      </select>
+                      </Select>
                     </td>
                   )}
                   {r.status === "failed" ? (
