@@ -382,6 +382,17 @@ class ExamsMixin:
         n = self.db.execute(sql, (row["id"], *args)).rowcount
         return {**self.exams_get(row["id"]), "added": n}
 
+    def exams_clear_students(self, id: int) -> dict:
+        """Remove this exam's (temporary) student list. Students no other exam
+        uses and no sheet refers to are deleted; graded sheets keep their names."""
+        row = self._exam_row(id)
+        with self.db.transaction() as c:
+            n = c.execute("DELETE FROM exam_students WHERE exam_id = ?", (row["id"],)).rowcount
+            gone = c.execute("""DELETE FROM students WHERE id NOT IN (SELECT student_id FROM exam_students)
+                                AND id NOT IN (SELECT student_id FROM scanned_papers WHERE student_id IS NOT NULL)
+                                AND id NOT IN (SELECT student_id FROM results WHERE student_id IS NOT NULL)""").rowcount
+        return {**self.exams_get(row["id"]), "removed": n, "deleted": gone}
+
     def exams_unenrol(self, id: int, student_ids: list[int]) -> dict:
         row = self._exam_row(id)
         with self.db.transaction() as c:

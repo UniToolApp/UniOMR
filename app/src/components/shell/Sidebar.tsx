@@ -1,6 +1,6 @@
 import {
   BarChart3, Building2, ClipboardList, FileText, LayoutDashboard, LayoutTemplate,
-  ArrowDownCircle, Moon, PenTool, RefreshCw, ScanLine, Search, Settings, Sun, Users,
+  ArrowDownCircle, Moon, PenTool, RefreshCw, ScanLine, Search, Settings, Sun,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { useI18n, type TKey } from "@/lib/i18n";
@@ -23,7 +23,6 @@ export const NAV: { group: TKey; items: NavItem[] }[] = [
   {
     group: "nav.group.exams",
     items: [
-      { key: "students", label: "nav.students", icon: Users },
       { key: "exams", label: "nav.exams", icon: ClipboardList },
       { key: "scan", label: "nav.scan", icon: ScanLine },
       { key: "results", label: "nav.results", icon: BarChart3 },

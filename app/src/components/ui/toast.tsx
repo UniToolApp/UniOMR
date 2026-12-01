@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
+import { AlertTriangle, Info, X } from "lucide-react";
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +39,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             className={cn("pointer-events-auto relative flex items-start gap-2.5 overflow-hidden rounded-lg border bg-surface px-3.5 py-3 text-[13px] shadow-lg",
               t.leaving ? "u-toast-out" : "u-toast-in", t.tone === "error" ? "border-danger/30" : "border-border")}>
             {t.tone === "error" ? <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" /> : t.tone === "info" ? <Info className="mt-0.5 size-4 shrink-0 text-accent" />
-              : <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />}
+              : <DrawnCheck />}
             <span className="flex-1 text-fg">{t.text}</span>
             {t.action && (
               <button type="button" className="u-press -my-1 rounded-md px-2 py-1 text-[12.5px] font-semibold text-accent-strong hover:bg-accent-soft"
@@ -56,6 +56,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 export const useToast = () => useContext(Ctx);
+
+/** Success mark that draws itself: every finished operation ends with it. */
+function DrawnCheck() {
+  return (
+    <svg viewBox="0 0 20 20" className="mt-0.5 size-[18px] shrink-0" aria-hidden>
+      <circle cx="10" cy="10" r="8.5" fill="var(--success-soft)" stroke="var(--success)" strokeWidth="1.6" className="u-draw" style={{ ["--len" as string]: 54, transform: "rotate(-90deg)", transformOrigin: "10px 10px" }} />
+      <path d="M6 10.4 L8.8 13 L14 7.4" fill="none" stroke="var(--success)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="u-draw" style={{ ["--len" as string]: 13, animationDelay: "280ms" }} />
+    </svg>
+  );
+}
 
 /** Delete with an "Undo" toast instead of a confirmation: the item disappears
  *  at once and is really deleted only when the toast runs out. */

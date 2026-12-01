@@ -268,7 +268,11 @@ class ScanningMixin:
 
     def _match_student(self, number: str, exam_id: int) -> dict | None:
         cands = {number, number.lstrip("0") or "0"}
-        rows = self.db.all(f"SELECT * FROM students WHERE student_number IN ({','.join('?' * len(cands))})", tuple(cands))
+        # This exam's own (temporary) list first, then everyone.
+        rows = self.db.all(f"""SELECT s.* FROM students s JOIN exam_students e ON e.student_id = s.id AND e.exam_id = ?
+                               WHERE s.student_number IN ({','.join('?' * len(cands))})""", (exam_id, *cands))
+        if not rows:
+            rows = self.db.all(f"SELECT * FROM students WHERE student_number IN ({','.join('?' * len(cands))})", tuple(cands))
         if not rows:
             # Students registered with leading zeros stripped vs bubbled with padding.
             rows = [r for r in self.db.all("SELECT * FROM students WHERE ltrim(student_number, '0') = ?", (number.lstrip("0"),))]
@@ -560,6 +564,35 @@ class GridMixin:
                          "id_problem": id_problem, "cells": cells})
         return {"exam_id": exam["id"], "questions": questions, "rows": rows, "versions": letters, "key_by": key_by(exam),
                 "keys": {v: {str(q): k[0] for q, k in m.items()} for v, m in vkeys.items()}}
+
+    def scan_rematch(self, exam_id: int) -> dict:
+        """Match graded sheets to students again (after the student list of the
+        exam was uploaded or changed). Manual choices are kept."""
+        exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
+        params = self._params()  # type: ignore[attr-defined]
+        matched = 0
+        for p in self.db.all("SELECT * FROM scanned_papers WHERE exam_id = ? AND status IN ('processed', 'needs_review')", (exam["id"],)):
+            number = p["student_number_read"] or ""
+            flags = [f for f in json.loads(p["flags_json"] or "[]") if f not in ("student_unknown", "student_not_enrolled")]
+            if "student_id_unreadable" in flags or not number or "?" in number:
+                continue
+            if p["student_id"]:
+                cur = self.db.scalar("SELECT student_number FROM students WHERE id = ?", (p["student_id"],))
+                if p["reviewed_at"] or (cur and cur.lstrip("0") != number.lstrip("0")):
+                    continue  # chosen by hand
+            st = self._match_student(number, exam["id"])
+            if st is None:
+                flags.append("student_unknown")
+            elif st.get("_not_enrolled"):
+                flags.append("student_not_enrolled")
+            open_ = self.db.scalar("""SELECT COUNT(*) FROM recognized_answers WHERE paper_id = ? AND final_answer IS NULL
+                                      AND (flag = 'ambiguous' OR (flag = 'ok' AND confidence < ?))""", (p["id"], params.review_confidence))
+            self.db.execute("UPDATE scanned_papers SET student_id = ?, flags_json = ?, status = ? WHERE id = ?",
+                            (st["id"] if st else None, json.dumps(sorted(set(flags))), "needs_review" if flags or open_ else "processed", p["id"]))
+            if st:
+                matched += 1
+            self.grade_paper(p["id"])  # type: ignore[attr-defined]
+        return {"matched": matched}
 
     def scan_apply_unclear(self, exam_id: int) -> dict:
         """Apply the current unclear-mark policy to papers already read (not

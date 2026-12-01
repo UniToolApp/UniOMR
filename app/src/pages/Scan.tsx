@@ -10,6 +10,7 @@ import { PageSkeleton, TableSkeleton } from "@/components/ui/motion";
 import { AnswerGrid, KeySheetCard } from "./AnswerGrid";
 import { LiveRun, type Run } from "./LiveRun";
 import { useJob } from "@/lib/job";
+import { ExamStudentsCard } from "./ExamStudents";
 import { useToast, useUndoDelete } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { Checkbox } from "@/components/ui/check";
@@ -64,6 +65,12 @@ function ScanBoard({ examId }: { examId: number }) {
   const papers = useAsync(() => api.scan.list(examId), [examId]);
   const [filter, setFilter] = useState<string>("");
   const job = useJob();
+  // Which group these sheets belong to, chosen at import: shifts always; forms
+  // (A, B, ...) when the sheet itself has no form bubbles to read.
+  const xd = exam.data;
+  const chooseAtImport = !!xd && (xd.version_letters?.length ?? 1) > 1 &&
+    (xd.key_by === "shift" || ((!xd.key_by || xd.key_by === "version") && !(xd.sheet_versions?.length)));
+  useEffect(() => { if (xd && !xd.version_letters.includes(shift)) setShift(xd.version_letters[0]); }, [xd?.version_letters?.join()]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [view, setView] = useState<"grid" | "list">("grid");
@@ -115,7 +122,7 @@ function ScanBoard({ examId }: { examId: number }) {
 
   const importFiles = async (files: ({ path: string } | { name: string; data_base64: string })[]) => {
     try {
-      const r = await api.scan.import(examId, files, exam.data?.key_by === "shift" ? shift : undefined);
+      const r = await api.scan.import(examId, files, chooseAtImport ? shift : undefined);
       toast("success", `${t("sc.imported", { n: r.added.length })}${r.duplicates.length ? ` · ${t("sc.dupSkipped", { n: r.duplicates.length })}` : ""}`);
       for (const e of r.errors) toast("error", `${e.file}: ${e.error}`);
       await papers.reload();
@@ -138,8 +145,9 @@ function ScanBoard({ examId }: { examId: number }) {
 
   return (
     <>
-      <div className="mb-4 grid gap-4 lg:grid-cols-2">
-        {exam.data && <KeySheetCard examId={examId} versions={exam.data.version_letters} keyBy={exam.data.key_by} keyed={exam.data.keyed_questions} total={exam.data.question_count} onSaved={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
+      <div className="mb-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+        {exam.data && <KeySheetCard examId={examId} versions={exam.data.version_letters} keyBy={exam.data.key_by} keyedBy={exam.data.keyed_by_version} keyed={exam.data.keyed_questions} total={exam.data.question_count} onSaved={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
+        {exam.data && <ExamStudentsCard examId={examId} enrolled={exam.data.enrolled ?? 0} onChanged={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
         <Card className="flex flex-col gap-3 p-5">
           <div className="flex items-start gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong"><Users className="size-5" /></span>
@@ -155,10 +163,10 @@ function ScanBoard({ examId }: { examId: number }) {
             e.target.value = "";
             if (fs.length) await importFiles(await Promise.all(fs.map(async (f) => ({ name: f.name, data_base64: await fileToBase64(f) }))));
           }} />
-          {exam.data?.key_by === "shift" && (exam.data.version_letters?.length ?? 1) > 1 && (
+          {chooseAtImport && (
             <div className="flex w-full items-center gap-2 text-[13px]">
-              <span className="text-muted">{t("grp.importShift")}</span>
-              <Segmented value={shift} onChange={setShift} options={exam.data.version_letters.map((v) => ({ value: v, label: groupLabel("shift", v, t) }))} />
+              <span className="text-muted">{xd?.key_by === "shift" ? t("grp.importShift") : t("grp.importForm")}</span>
+              <Segmented value={shift} onChange={setShift} options={exam.data!.version_letters.map((v) => ({ value: v, label: xd?.key_by === "shift" ? groupLabel("shift", v, t) : t("grid.form", { v }) }))} />
             </div>
           )}
           <Button variant="primary" size="lg" onClick={pick} disabled={!!progress}><FileUp />{t("sc.import")}</Button>

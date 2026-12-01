@@ -269,7 +269,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
               <div className="font-medium" dir="auto">{selRow.full_name ?? t("rs.unknownStudent")}</div>
               {selRow.id_problem && <div className="text-[12px] text-violet-700 dark:text-violet-300">{t(`flag.${selRow.id_problem}` as TKey)}</div>}
             </div>
-            <StudentPicker initial={idDraft} read={selRow.student_number_read} onPick={(n) => saveId(selRow, n)} onNext={() => nextProblem(1)} />
+            <StudentPicker initial={idDraft} read={selRow.student_number_read} onPick={(n) => saveId(selRow, n)} onNext={() => nextProblem(1)} examId={examId} />
           </>
         ) : (
           <>
@@ -403,7 +403,7 @@ function StatusDot({ status }: { status: GridRow["status"] }) {
 }
 
 /** Step 1 card: read the model-answer sheet and turn it into the answer key. */
-export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"], keyBy }: { examId: number; keyed: number; total: number; onSaved: () => void; versions?: string[]; keyBy?: "version" | "stage" | "shift" }) {
+export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"], keyBy, keyedBy }: { examId: number; keyed: number; total: number; onSaved: () => void; versions?: string[]; keyBy?: "version" | "stage" | "shift"; keyedBy?: Record<string, number> }) {
   const { t } = useI18n();
   const toast = useToast();
   const ref = useRef<HTMLInputElement>(null);
@@ -411,13 +411,25 @@ export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"], 
   const [read, setRead] = useState<KeyRead>();
   const [answers, setAnswers] = useState<Record<number, string | null>>({});
   const [keyVersion, setKeyVersion] = useState("A");
+  const [target, setTarget] = useState(versions[0]);
+  useEffect(() => { if (!versions.includes(target)) setTarget(versions[0]); }, [versions, target]);
+  const label = (v: string) => (!keyBy || keyBy === "version" ? t("grid.form", { v }) : groupLabel(keyBy, v, t));
+  const addGroup = async () => {
+    try {
+      await api.exams.update(examId, { versions: versions.length + 1 });
+      toast("success", t("grid.formAdded"));
+      onSaved();
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  };
 
   const handle = async (file: { path: string } | { name: string; data_base64: string }) => {
     setBusy(true);
     try {
       const r = await api.scan.readKey(examId, file);
       setRead(r);
-      setKeyVersion(r.version && versions.includes(r.version) ? r.version : versions[0]);
+      setKeyVersion(r.version && versions.includes(r.version) ? r.version : target);
       setAnswers(Object.fromEntries(r.answers.map((a) => [a.question, a.answer])));
     } catch (e) {
       toast("error", (e as Error).message);
@@ -442,7 +454,7 @@ export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"], 
       toast("error", (e as Error).message);
     }
   };
-  const done = keyed > 0 && keyed === total;
+  const done = versions.every((v) => (keyedBy?.[v] ?? (v === "A" ? keyed : 0)) === total) && total > 0;
 
   return (
     <Card className={cn("flex flex-col gap-3 p-5", done && "border-accent/40")}>
@@ -459,8 +471,29 @@ export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"], 
         e.target.value = "";
         if (f) await handle({ name: f.name, data_base64: await fileToBase64(f) });
       }} />
+      {/* One model answer per form (A, B, ...) or group; pick which one to upload. */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {versions.map((v) => {
+          const n = keyedBy?.[v] ?? (v === "A" ? keyed : 0);
+          const ok = n === total && total > 0;
+          return (
+            <button key={v} type="button" onClick={() => setTarget(v)} aria-pressed={target === v}
+              className={cn("u-press flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] font-medium transition-colors",
+                target === v ? "border-accent bg-accent-soft text-accent-strong" : "border-border hover:bg-surface-2")}>
+              <span className={cn("size-2 rounded-full", ok ? "bg-success" : n ? "bg-warning" : "bg-border-strong")} />
+              {label(v)}
+              <span className="tabular text-[11px] text-muted">{ok ? "✓" : `${n}/${total}`}</span>
+            </button>
+          );
+        })}
+        {versions.length < 4 && (
+          <button type="button" onClick={addGroup} className="u-press rounded-full border border-dashed border-border-strong px-3 py-1 text-[12.5px] text-muted hover:border-accent hover:text-accent-strong">
+            + {!keyBy || keyBy === "version" ? t("grid.addForm") : t("grid.addGroup")}
+          </button>
+        )}
+      </div>
       <div className="flex flex-wrap gap-2">
-        <Button variant={done ? "secondary" : "primary"} size="lg" onClick={pick} disabled={busy}>{busy ? <Spinner /> : done ? <RotateCcw /> : <FileUp />}{done ? t("grid.replaceKey") : t("grid.uploadKey")}</Button>
+        <Button variant={done ? "secondary" : "primary"} size="lg" onClick={pick} disabled={busy}>{busy ? <Spinner /> : done ? <RotateCcw /> : <FileUp />}{versions.length > 1 ? t("grid.uploadKeyFor", { f: label(target) }) : done ? t("grid.replaceKey") : t("grid.uploadKey")}</Button>
         <Button variant="ghost" onClick={() => navigate(`/exams/${examId}`)}>{t("grid.typeKey")}</Button>
       </div>
       <Dialog open={!!read} onClose={() => setRead(undefined)} title={t("grid.confirmKey")} className="w-[min(94vw,760px)]"

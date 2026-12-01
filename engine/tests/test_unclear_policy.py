@@ -122,3 +122,38 @@ def test_db_reads_are_thread_safe(tmp_path):
     for t in ts:
         t.join()
     assert not bad
+
+
+def test_exam_student_list_is_temporary_and_rematches(tmp_path):
+    """Upload the list after grading: sheets get their names. Remove it: the
+    students go, the graded sheets keep their results."""
+    import io
+
+    from openpyxl import Workbook
+
+    svc = Services(DataDirs(tmp_path))
+    tpl = call(svc, "templates.create", name="Q10", question_count=10, options=4)
+    exam = call(svc, "exams.create", name="E", template_id=tpl["id"], marks_per_question=1)
+    call(svc, "exams.set_key", id=exam["id"], answers={str(i + 1): "A" for i in range(10)})
+    design = json.loads(svc.db.scalar("SELECT design_json FROM sheet_layouts WHERE layout_id = ?", (exam["layout_id"],)))
+    from uniomr.pdf.renderer import render_pdf
+    _, lay = render_pdf(design, {})
+    spec = random_spec(lay, seed=1, blank_rate=0.0, student_id="20230007")
+    img, _ = make_scan(design, spec, dpi=200, serial=1)
+    pid = call(svc, "scan.import", exam_id=exam["id"], files=[{"name": "s.png", "data_base64": base64.b64encode(cv2.imencode(".png", img)[1].tobytes()).decode()}])["added"][0]
+    call(svc, "scan.process", paper_id=pid)
+    row = call(svc, "scan.grid", exam_id=exam["id"])["rows"][0]
+    assert row["id_problem"] == "student_unknown" and row["full_name"] is None
+
+    wb = Workbook(); ws = wb.active
+    ws.append(["الرقم الجامعي", "الاسم"]); ws.append(["20230007", "زينب علي"]); ws.append(["20230008", "حسن كريم"])
+    buf = io.BytesIO(); wb.save(buf)
+    call(svc, "students.import", filename="s.xlsx", data_base64=base64.b64encode(buf.getvalue()).decode(), mode="commit",
+         update_existing=True, enrol_exam_id=exam["id"])
+    assert call(svc, "scan.rematch", exam_id=exam["id"])["matched"] == 1
+    row = call(svc, "scan.grid", exam_id=exam["id"])["rows"][0]
+    assert row["full_name"] == "زينب علي" and row["id_problem"] is None and row["status"] == "processed"
+
+    out = call(svc, "exams.clear_students", id=exam["id"])
+    assert out["enrolled"] == 0 and out["deleted"] == 1  # the student with no sheet is gone
+    assert call(svc, "scan.grid", exam_id=exam["id"])["rows"][0]["full_name"] == "زينب علي"

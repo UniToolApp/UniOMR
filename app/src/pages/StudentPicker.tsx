@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 /** Choose who this sheet belongs to: search the student list by name or
  *  number, or type a new number and add that student on the spot. */
-export function StudentPicker({ initial, read, onPick, onNext }: { initial: string; read?: string | null; onPick: (number: string) => Promise<void>; onNext?: () => void }) {
+export function StudentPicker({ initial, read, onPick, onNext, examId }: { initial: string; read?: string | null; onPick: (number: string) => Promise<void>; onNext?: () => void; examId?: number }) {
   const { t } = useI18n();
   const [q, setQ] = useState(initial);
   const [list, setList] = useState<Student[]>([]);
@@ -19,9 +19,17 @@ export function StudentPicker({ initial, read, onPick, onNext }: { initial: stri
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { setQ(initial); }, [initial]);
   useEffect(() => {
-    const h = setTimeout(() => api.students.list({ search: q.trim() }).then((s) => { setList(s.slice(0, 7)); setSel(0); }).catch(() => setList([])), 150);
+    // This exam's list first; everyone else only when nothing matches there.
+    const h = setTimeout(async () => {
+      try {
+        let s = examId ? await api.students.list({ search: q.trim(), exam_id: examId }) : [];
+        if (!s.length) s = await api.students.list({ search: q.trim() });
+        setList(s.slice(0, 7));
+        setSel(0);
+      } catch { setList([]); }
+    }, 150);
     return () => clearTimeout(h);
-  }, [q]);
+  }, [q, examId]);
   const exact = list.find((s) => s.student_number === q.trim());
   const isNumber = /^\d{1,20}$/.test(q.trim());
   const pick = async (number: string) => {
@@ -32,7 +40,8 @@ export function StudentPicker({ initial, read, onPick, onNext }: { initial: stri
     if (!newName.trim()) return;
     setBusy(true);
     try {
-      await api.students.save({ student_number: q.trim(), full_name: newName.trim() });
+      const st = await api.students.save({ student_number: q.trim(), full_name: newName.trim() });
+      if (examId) await api.exams.enrol(examId, { student_ids: [st.id] });
       await onPick(q.trim());
       setNewName("");
     } finally { setBusy(false); }

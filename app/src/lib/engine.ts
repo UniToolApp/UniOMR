@@ -113,6 +113,7 @@ export const api = {
       call<ImportSummary>("students.import", p),
   },
   exams: {
+    clearStudents: (id: number) => call<Exam & { removed: number; deleted: number }>("exams.clear_students", { id }),
     list: () => call<Exam[]>("exams.list"),
     get: (id: number) => call<Exam>("exams.get", { id }),
     create: (p: Record<string, unknown>) => call<Exam>("exams.create", p),
@@ -138,6 +139,7 @@ export const api = {
     jobStart: (exam_id: number, paper_ids?: number[]) => call<import("./job").JobStatus>("scan.job_start", { exam_id, paper_ids }),
     jobStatus: () => call<import("./job").JobStatus>("scan.job_status"),
     jobCancel: () => call<import("./job").JobStatus>("scan.job_cancel"),
+    rematch: (exam_id: number) => call<{ matched: number }>("scan.rematch", { exam_id }),
     applyUnclear: (exam_id: number) => call<{ papers_changed: number; policy: "ask" | "wrong" }>("scan.apply_unclear", { exam_id }),
     paper: (paper_id: number, include_image = true) => call<PaperDetail>("scan.paper", { paper_id, include_image }),
     review: (paper_id: number, p: { answers?: Record<string, string>; student_number?: string; approve?: boolean; version?: string }) =>

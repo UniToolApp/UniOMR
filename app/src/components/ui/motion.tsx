@@ -24,7 +24,8 @@ export function CountUp({ value, duration = 900, className }: { value: ReactNode
     const a = from.current;
     let raf = 0;
     const tick = (now: number) => {
-      const p = Math.min(1, (now - start) / duration);
+      // Frame times can be slightly earlier than `start`: keep 0 <= p <= 1.
+      const p = Math.max(0, Math.min(1, (now - start) / duration));
       const e = 1 - Math.pow(1 - p, 3);
       setShown(a + (target - a) * e);
       if (p < 1) raf = requestAnimationFrame(tick);
