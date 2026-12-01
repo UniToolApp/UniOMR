@@ -578,6 +578,10 @@ export const enMore = {
   "set.unclear.wrong": "Count as wrong",
   "grid.nextProblem": "Next problem",
   "grid.noMoreProblems": "No more problems — everything is decided.",
+  "grid.stopAll": "Stop on every problem (not only student numbers)",
+  "job.running": "Grading",
+  "job.done": "Grading finished",
+  "job.left": "~{s} s left",
 };
 
 export const arMore: typeof enMore = {
@@ -1159,4 +1163,8 @@ export const arMore: typeof enMore = {
   "set.unclear.wrong": "احسبه خطأ",
   "grid.nextProblem": "الخطأ التالي",
   "grid.noMoreProblems": "ماكو أخطاء ثانية — كلشي محسوم.",
+  "grid.stopAll": "التوقف على كل خطأ (مو بس الرقم الجامعي)",
+  "job.running": "جارٍ التصحيح",
+  "job.done": "اكتمل التصحيح",
+  "job.left": "باقي ~{s} ث",
 };

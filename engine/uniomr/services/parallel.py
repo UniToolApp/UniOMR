@@ -104,6 +104,43 @@ def run_parallel(fn: Callable[..., Any], args_list: list[tuple]) -> list[Any]:
         return [fn(*a) for a in args_list]
 
 
+def iter_parallel(fn: Callable[..., Any], args_list: list[tuple], inflight: int | None = None, stop: Callable[[], bool] = lambda: False):
+    """Yield ``(index, result)`` as each job finishes (pipelined: the workers
+    never wait for a whole batch). Sequential on one core or a broken pool."""
+    from concurrent.futures import FIRST_COMPLETED, wait
+
+    pool = _get_pool()
+    if pool is None or len(args_list) <= 1:
+        for i, a in enumerate(args_list):
+            if stop():
+                return
+            yield i, fn(*a)
+        return
+    limit = inflight or worker_count() * 3
+    todo = iter(enumerate(args_list))
+    running: dict = {}
+    try:
+        while True:
+            while len(running) < limit and not stop():
+                nxt = next(todo, None)
+                if nxt is None:
+                    break
+                running[pool.submit(fn, *nxt[1])] = nxt[0]
+            if not running:
+                return
+            done, _ = wait(list(running), return_when=FIRST_COMPLETED)
+            for f in done:
+                i = running.pop(f)
+                yield i, f.result()
+    except Exception:  # noqa: BLE001 - broken pool: finish what is left here
+        shutdown()
+        left = sorted(set(range(len(args_list))) - set(running.values()))
+        for i in left:
+            if stop():
+                return
+            yield i, fn(*args_list[i])
+
+
 def shutdown() -> None:
     global _pool
     with _lock:

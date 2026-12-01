@@ -51,6 +51,8 @@ def test_grid_kinds_edit_and_approve(env):
     nobody = MarkSpec(answers={1: "B"}, ids={"student_id": "99990000"})
     files = [png(make_scan(design, s, dpi=200, seed=k, serial=k + 1)[0]) for k, s in enumerate([spec, nobody])]
     ids = call(svc, "scan.import", exam_id=exam["id"], files=files)["added"]
+    params = call(svc, "omr.params_get")["params"]
+    call(svc, "omr.params_set", params={**params, "unclear_policy": "ask"})  # this test covers the "ask me" flow
     for p in ids:
         call(svc, "scan.process", paper_id=p)
     grid = call(svc, "scan.grid", exam_id=exam["id"])

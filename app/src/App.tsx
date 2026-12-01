@@ -3,6 +3,7 @@ import { Sidebar } from "./components/shell/Sidebar";
 import { call } from "./lib/engine";
 import { TooltipLayer } from "./components/ui/tooltip";
 import { CommandPalette } from "./components/shell/Palette";
+import { JobBar } from "./components/shell/JobBar";
 import { useRoute } from "./lib/router";
 import { cn } from "./lib/utils";
 import { DashboardPage } from "./pages/Dashboard";
@@ -55,6 +56,7 @@ export function App() {
     <div className="flex h-full">
       <TooltipLayer />
       <CommandPalette />
+      <JobBar />
       <Sidebar active={page} />
       <main className={fullBleed ? "flex min-w-0 flex-1 flex-col" : "min-w-0 flex-1 overflow-y-auto"}>
         {fullBleed ? <div key={route.join("/")} className="u-page flex min-h-0 flex-1 flex-col">{content}</div>

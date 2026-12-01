@@ -115,8 +115,10 @@ def test_stdio_protocol(tmp_path):
     )
     lines = [json.loads(l) for l in proc.stdout.strip().splitlines()]
     assert lines[0] == {"event": "ready"}
-    assert lines[1]["id"] == 7 and lines[1]["result"]["offline"] is True
-    assert lines[2]["error"]["code"] == "parse_error"
+    # Requests are answered concurrently: match replies by id, not by order.
+    by_id = {l.get("id"): l for l in lines[1:]}
+    assert by_id[7]["result"]["offline"] is True
+    assert by_id[None]["error"]["code"] == "parse_error"
 
 
 def test_concurrent_calls_are_serialised(svc):

@@ -9,6 +9,7 @@ import { Badge, Card, EmptyState, PageHeader, Segmented, Spinner, Switch } from 
 import { PageSkeleton, TableSkeleton } from "@/components/ui/motion";
 import { AnswerGrid, KeySheetCard } from "./AnswerGrid";
 import { LiveRun, type Run } from "./LiveRun";
+import { useJob } from "@/lib/job";
 import { useToast, useUndoDelete } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { Checkbox } from "@/components/ui/check";
@@ -62,9 +63,7 @@ function ScanBoard({ examId }: { examId: number }) {
   const exam = useAsync(() => api.exams.get(examId), [examId]);
   const papers = useAsync(() => api.scan.list(examId), [examId]);
   const [filter, setFilter] = useState<string>("");
-  const [run, setRun] = useState<Run | null>(null);
-  const progress = run && !run.finished;
-  const stopRef = useRef(false);
+  const job = useJob();
   const fileRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [view, setView] = useState<"grid" | "list">("grid");
@@ -85,28 +84,34 @@ function ScanBoard({ examId }: { examId: number }) {
   useEffect(() => {
     api.scan.warmUp().then((r) => { workers.current = Math.max(1, r.workers); }).catch(() => {});
   }, []);
+  // Grading runs in the engine in the background: leave this page and the
+  // progress stays at the top of the app.
   const process = useCallback(async (ids: number[]) => {
-    stopRef.current = false;
-    const size = Math.max(2, workers.current * 2);
-    setRun({ n: ids.length, done: 0, start: Date.now(), papers: [] });
-    for (let i = 0; i < ids.length; i += size) {
-      if (stopRef.current) break;
-      const chunk = ids.slice(i, i + size);
-      try {
-        const done = await api.scan.processMany(chunk);
-        const byId = new Map(done.map((p) => [p.id, p]));
-        papers.setData((old) => old?.map((p) => (byId.has(p.id) ? { ...p, ...byId.get(p.id)!, file_name: p.file_name } : p)));
-        setRun((r) => r && { ...r, done: r.done + chunk.length, papers: [...r.papers, ...done] });
-      } catch (e) {
-        toast("error", (e as Error).message);
-        setRun((r) => r && { ...r, done: r.done + chunk.length });
-      }
+    try {
+      await job.start(examId, ids);
+    } catch (e) {
+      toast("error", (e as Error).message);
     }
-    setRun((r) => r && { ...r, n: r.done, finished: Date.now() });
-    await papers.reload();
-    setGridTick((x) => x + 1);
-    void exam.reload();
-  }, [papers, exam, toast]);
+  }, [job, examId, toast]);
+  const mine = job.job && job.job.exam_id === examId ? job.job : null;
+  const run: Run | null = mine ? {
+    n: mine.total, done: mine.done ?? 0, start: Date.now() - (mine.elapsed ?? 0) * 1000, elapsed: mine.elapsed,
+    papers: (mine.recent ?? []) as unknown as PaperRow[], finished: mine.running ? undefined : Date.now(),
+    counts: { ok: mine.ok ?? 0, review: mine.review ?? 0, failed: mine.failed ?? 0 },
+  } : null;
+  const progress = !!mine?.running;
+  // Refresh the sheets now and then while grading, and when it finishes.
+  const lastDone = useRef(0);
+  useEffect(() => {
+    if (!mine) return;
+    const d = mine.done ?? 0;
+    if (!mine.running || d - lastDone.current >= 100) {
+      lastDone.current = mine.running ? d : 0;
+      void papers.reload();
+      setGridTick((x) => x + 1);
+      if (!mine.running) void exam.reload();
+    }
+  }, [mine?.done, mine?.running]);
 
   const importFiles = async (files: ({ path: string } | { name: string; data_base64: string })[]) => {
     try {
@@ -171,7 +176,7 @@ function ScanBoard({ examId }: { examId: number }) {
           )}
         </Card>
       </div>
-      {run && <LiveRun run={run} onStop={() => { stopRef.current = true; }} onClose={() => setRun(null)} onReview={() => { setRun(null); setFilter("needs_review"); setView("list"); }} />}
+      {run && <LiveRun run={run} onStop={job.cancel} onClose={job.dismiss} onReview={() => { job.dismiss(); setView("grid"); }} />}
       <div className="mb-3 flex items-center gap-3">
         <Segmented value={view} onChange={setView} options={[{ value: "grid", label: t("grid.viewGrid") }, { value: "list", label: t("grid.viewList") }]} />
         <span className="text-[12px] text-muted">{t("sc.importHint")}</span>

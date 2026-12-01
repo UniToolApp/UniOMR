@@ -54,7 +54,7 @@ class ReadParams:
     max_alignment_error_mm: float = 1.5
     # Unclear marks (light, X, tick, partly shaded, ...): "ask" sends them to
     # review; "wrong" decides them as no answer (zero marks) without asking.
-    unclear_policy: str = "ask"
+    unclear_policy: str = "wrong"
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ReadParams":
@@ -97,6 +97,16 @@ def load_gray(source: Any, page_index: int = 0, dpi: int = 200) -> np.ndarray:
         if img.ndim == 3:
             img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         return img.astype(np.uint8)
+    if isinstance(source, (str, Path)):
+        with open(source, "rb") as fh:
+            head = fh.read(5)
+        if head == b"%PDF-":
+            from ..pdf.raster import page_gray_from_file
+
+            try:
+                return page_gray_from_file(str(source), page_index, dpi)
+            except IndexError:
+                raise SheetReadError("bad_image", f"Page {page_index + 1} not found in PDF") from None
     data = Path(source).read_bytes() if isinstance(source, (str, Path)) else bytes(source)
     if data[:5] == b"%PDF-":
         from ..pdf.raster import page_count, render_gray
@@ -436,13 +446,38 @@ def reference_offsets(norm: np.ndarray, ref_norm: np.ndarray, layout: dict, ppm:
         area = blur(norm[sy0:sy1, sx0:sx1].astype(np.float32))
         if tmpl.shape[0] < 8 or tmpl.shape[1] < 8 or area.shape[0] < tmpl.shape[0] or area.shape[1] < tmpl.shape[1] or tmpl.std() < 1:
             continue
-        res = cv2.matchTemplate(area, tmpl, cv2.TM_CCOEFF_NORMED)
-        _, peak, _, loc = cv2.minMaxLoc(res)
+        peak, loc = _fast_match(area, tmpl)
         offsets[b["id"]] = ((loc[0] + sx0 - tx0) / ppm, (loc[1] + sy0 - ty0) / ppm)
         worst = min(worst, float(peak))
         if b["h"] > TILE_MM * 1.4:
             tiles[b["id"]] = _tile_offsets(norm, ref_norm, b, offsets[b["id"]], ppm, pad_mm, blur, tblur)
     return offsets, round(worst, 3), tiles
+
+
+def _fast_match(area: np.ndarray, tmpl: np.ndarray) -> tuple[float, tuple[float, float]]:
+    """Normalised template matching for large regions at half resolution,
+    with the peak located between pixels by a parabola fit (about 4x less
+    work; the position is still accurate to a fraction of a full-resolution
+    pixel). Small regions are matched at full resolution."""
+    if min(tmpl.shape) < 60:
+        _, peak, _, loc = cv2.minMaxLoc(cv2.matchTemplate(area, tmpl, cv2.TM_CCOEFF_NORMED))
+        return float(peak), loc
+    a2 = cv2.resize(area, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+    t2 = cv2.resize(tmpl, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+    if a2.shape[0] < t2.shape[0] or a2.shape[1] < t2.shape[1]:
+        _, peak, _, loc = cv2.minMaxLoc(cv2.matchTemplate(area, tmpl, cv2.TM_CCOEFF_NORMED))
+        return float(peak), loc
+    res = cv2.matchTemplate(a2, t2, cv2.TM_CCOEFF_NORMED)
+    _, peak, _, (x, y) = cv2.minMaxLoc(res)
+
+    def sub(v0: float, v1: float, v2: float) -> float:
+        d = v0 - 2 * v1 + v2
+        return 0.0 if abs(d) < 1e-9 else float(np.clip(0.5 * (v0 - v2) / d, -0.5, 0.5))
+
+    h, w = res.shape
+    fx = sub(res[y, x - 1], res[y, x], res[y, x + 1]) if 0 < x < w - 1 else 0.0
+    fy = sub(res[y - 1, x], res[y, x], res[y + 1, x]) if 0 < y < h - 1 else 0.0
+    return float(peak), (2 * (x + fx), 2 * (y + fy))
 
 
 _TMPL_CACHE: dict = {}
@@ -487,7 +522,7 @@ def _tile_offsets(norm: np.ndarray, ref_norm: np.ndarray, b: dict, base: tuple[f
         area = blur(norm[sy0:sy1, sx0:sx1].astype(np.float32))
         if tmpl.std() < 1 or area.shape[0] < tmpl.shape[0] or area.shape[1] < tmpl.shape[1]:
             continue
-        _, peak, _, loc = cv2.minMaxLoc(cv2.matchTemplate(area, tmpl, cv2.TM_CCOEFF_NORMED))
+        peak, loc = _fast_match(area, tmpl)
         if peak < 0.3:
             continue
         out.append(((y0 + y1) / 2, (loc[0] + sx0 - tx0) / ppm, (loc[1] + sy0 - ty0) / ppm))
@@ -765,7 +800,23 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
     """
     p = params if isinstance(params, ReadParams) else ReadParams.from_dict(params)
     gray = load_gray(source, page_index)
-    al = align(gray, layout)
+    try:
+        al = align(gray, layout)
+    except SheetReadError as first:
+        # A sheet fed sideways or upside down (or a scanner that turned the
+        # page): try the other three orientations before giving up.
+        if first.code not in ("markers_missing", "markers_inconsistent", "orientation_unknown", "alignment_failed"):
+            raise
+        for k in (1, 3, 2):
+            try:
+                g2 = np.ascontiguousarray(np.rot90(gray, k))
+                al = align(g2, layout)
+                gray = g2
+                break
+            except SheetReadError:
+                continue
+        else:
+            raise first
     norm = normalise_illumination(al.warped)
     inner = layout["sampling"]["inner_radius_ratio"]
     reference = (layout.get("registration") or {}).get("mode") == "reference"

@@ -27,6 +27,7 @@ from ..pdf.renderer import SheetRenderError, render_pdf, render_preview_png
 from .base import ServiceError, b64, safe_filename
 from .exams import ExamsMixin
 from .grading import GradingMixin
+from .jobs import JobsMixin
 from .analysis import AnalysisMixin
 from .remark_compare import RemarkCompareMixin
 from .similarity import SimilarityMixin
@@ -56,7 +57,7 @@ def _safe_filename(name: str) -> str:
     return safe_filename(name)
 
 
-class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin, ReportsMixin, UpdatesMixin, SimilarityMixin, AnalysisMixin, RemarkCompareMixin):
+class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin, ReportsMixin, UpdatesMixin, SimilarityMixin, AnalysisMixin, RemarkCompareMixin, JobsMixin):
     def __init__(self, dirs: DataDirs | None = None) -> None:
         self.dirs = (dirs or DataDirs()).ensure()
         self._backup_before_upgrade()
@@ -785,6 +786,9 @@ METHODS = {
     "scan.process": "scan_process",
     "scan.process_many": "scan_process_many",
     "scan.apply_unclear": "scan_apply_unclear",
+    "scan.job_start": "scan_job_start",
+    "scan.job_status": "scan_job_status",
+    "scan.job_cancel": "scan_job_cancel",
     "scan.warm_up": "scan_warm_up",
     "scan.list": "scan_list",
     "scan.paper": "scan_paper",

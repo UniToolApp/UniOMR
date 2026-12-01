@@ -1,6 +1,6 @@
 import { ArrowDownToLine, Check, CheckCheck, Eye, FileCheck2, FileUp, KeyRound, RotateCcw } from "lucide-react";
 import { groupLabel, groupTitle } from "@/lib/groups";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/input";
@@ -9,8 +9,8 @@ import { useToast } from "@/components/ui/toast";
 import { api, fileToBase64, isTauri, pickOpenPaths } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
-import type { AnswerGridData, CellKind, GridRow, KeyRead, OmrParams } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import type { AnswerGridData, CellKind, GridCell, GridRow, KeyRead, OmrParams } from "@/lib/types";
+import { cn, storageGet, storageSet } from "@/lib/utils";
 import { SheetPeek } from "./SheetPeek";
 import { StudentPicker } from "./StudentPicker";
 
@@ -37,6 +37,8 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
   const [data, setData] = useState<AnswerGridData>();
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [showCorrect, setShowCorrect] = useState(false);
+  const [stopAll, setStopAllState] = useState(() => storageGet("uniomr.grid.stopAll") === "1");
+  const setStopAll = (v: boolean) => { setStopAllState(v); storageSet("uniomr.grid.stopAll", v ? "1" : "0"); };
   const [omr, setOmr] = useState<OmrParams>();
   useEffect(() => { api.omr.params().then((r) => setOmr(r.params)).catch(() => {}); }, []);
   const setUnclear = async (wrong: boolean) => {
@@ -56,6 +58,23 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
   const [idDraft, setIdDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ top: 0, h: 700 });
+  const handlersRef = useRef<RowHandlers>(null!);
+  const handlers = useMemo<RowHandlers>(() => ({
+    selId: (ri) => handlersRef.current.selId(ri), selCell: (ri, ci) => handlersRef.current.selCell(ri, ci),
+    approve: (id) => handlersRef.current.approve(id), view: (id) => handlersRef.current.view(id), version: (r, v) => handlersRef.current.version(r, v),
+  }), []);
+  useEffect(() => {
+    const g = gridRef.current;
+    if (!g) return;
+    let raf = 0;
+    const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setView({ top: g.scrollTop, h: g.clientHeight })); };
+    on();
+    g.addEventListener("scroll", on, { passive: true });
+    const ro = new ResizeObserver(on);
+    ro.observe(g);
+    return () => { g.removeEventListener("scroll", on); ro.disconnect(); cancelAnimationFrame(raf); };
+  }, [data !== undefined]);
 
   const load = useCallback(async () => {
     try {
@@ -120,8 +139,10 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
   };
   // Enter: jump to the next thing that needs a decision (a wrong / unclear
   // student number, several options shaded, an unclear mark), sheet by sheet.
+  // By default only a wrong / unreadable student number stops you: several
+  // options or none count as wrong without asking.
   const problemAt = (r: GridRow, col: number | "id") =>
-    col === "id" ? !!r.id_problem && r.status !== "failed" : r.status !== "failed" && ["multiple", "unclear"].includes(r.cells[col]?.k);
+    col === "id" ? !!r.id_problem && r.status !== "failed" : stopAll && r.status !== "failed" && ["multiple", "unclear"].includes(r.cells[col]?.k);
   const nextProblem = (dir: 1 | -1 = 1) => {
     const nq = data.questions.length;
     const flat = (ri: number, c: number | "id") => ri * (nq + 1) + (c === "id" ? 0 : c + 1);
@@ -135,16 +156,14 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
         setSel(col === "id" ? { row: ri, col: "id" } : { row: ri, col });
         if (col === "id") setIdDraft(rows[ri].student_number ?? rows[ri].student_number_read ?? "");
         // keep the cell in view
-        setTimeout(() => {
-          const g = gridRef.current;
-          const el = g?.querySelector<HTMLElement>(`[data-cell="${ri}:${col}"]`);
-          if (!g || !el) return;
-          if (col === "id") {
-            // The student column is sticky: show the row from its first questions.
-            el.scrollIntoView({ block: "nearest", inline: "nearest" });
-            g.scrollLeft = 0;
-          } else el.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
-        }, 0);
+        // Bring the row into view first (it may not be drawn yet), then the cell.
+        const g = gridRef.current;
+        if (g) {
+          const y = ri * ROW_H, head = 52;
+          if (y < g.scrollTop || y + ROW_H > g.scrollTop + g.clientHeight - head) g.scrollTop = Math.max(0, y - g.clientHeight / 2);
+          if (col === "id") g.scrollLeft = 0;
+        }
+        if (col !== "id") setTimeout(() => gridRef.current?.querySelector<HTMLElement>(`[data-cell="${ri}:${col}"]`)?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }), 30);
         if (col !== "id") gridRef.current?.focus();
         return;
       }
@@ -202,7 +221,17 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
     }
   };
 
-  const cellText = (c: { v: string | null; k: CellKind; c?: string }) => (c.k === "unclear" && c.v == null ? `${c.c ?? ""}?` : c.v === "" ? "–" : c.v ?? "");
+  // Virtual rows: draw what is on screen (+ a margin).
+  const ncols = data.questions.length + (multiV ? 3 : 2);
+  const first = Math.max(0, Math.floor(view.top / ROW_H) - 8);
+  const last = Math.min(rows.length, Math.ceil((view.top + view.h) / ROW_H) + 8);
+  handlersRef.current = {
+    selId: (ri) => { setSel({ row: ri, col: "id" }); setIdDraft(rows[ri].student_number ?? rows[ri].student_number_read ?? ""); },
+    selCell: (ri, ci) => { setSel({ row: ri, col: ci }); gridRef.current?.focus(); },
+    approve: (id) => void approveAll([id]),
+    view: (id) => navigate(`/scan/${examId}/review/${id}`),
+    version: (r, v) => void saveVersion(r, v),
+  };
 
   return (
     <Card className="overflow-hidden">
@@ -217,6 +246,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
         <span className="flex-1" />
         <Switch label={t("grid.onlyProblems")} checked={onlyProblems} onChange={setOnlyProblems} />
         <Switch label={t("grid.showCorrect")} checked={showCorrect} onChange={setShowCorrect} />
+        <Switch label={t("grid.stopAll")} checked={stopAll} onChange={setStopAll} />
         {omr && <Switch label={t("grid.unclearSwitch")} checked={omr.unclear_policy === "wrong"} onChange={(v) => void setUnclear(v)} />}
         <Button onClick={() => nextProblem(1)} title="Enter"><ArrowDownToLine />{t("grid.nextProblem")} <kbd className="rounded border border-border px-1 text-[10.5px] text-muted">Enter</kbd></Button>
         <Button variant="primary" disabled={busy} onClick={() => approveAll()}><CheckCheck />{t("grid.approveReady")}</Button>
@@ -288,66 +318,83 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, ri) => {
-              const idSel = sel?.row === ri && sel.col === "id";
+            {/* Only the rows in view are drawn (thousands of sheets stay smooth). */}
+            {first > 0 && <tr aria-hidden style={{ height: first * ROW_H }}><td colSpan={ncols} /></tr>}
+            {rows.slice(first, last).map((r, k) => {
+              const ri = first + k;
               return (
-                <tr key={r.id} className="group">
-                  <td className={cn("sticky start-0 z-10 border-b border-border bg-surface px-2 py-1", idSel && "outline outline-2 -outline-offset-2 outline-accent")}>
-                    <div className="flex items-center gap-2">
-                      <StatusDot status={r.status} />
-                      <button type="button" data-cell={`${ri}:id`} onClick={() => { setSel({ row: ri, col: "id" }); setIdDraft(r.student_number ?? r.student_number_read ?? ""); }}
-                        className={cn("min-w-0 flex-1 rounded-lg px-2 py-1 text-start", r.id_problem ? KIND_STYLE.noid : "hover:bg-surface-2")}
-                        title={r.id_problem ? t(`flag.${r.id_problem}` as TKey) : undefined}>
-                        <div className="truncate font-medium" dir="auto">{r.full_name ?? (r.id_problem ? t(`flag.${r.id_problem}` as TKey) : "—")}</div>
-                        <div className="tabular text-[11px] text-muted"><span dir="ltr">{r.student_number ?? r.student_number_read ?? "—"}</span></div>
-                      </button>
-                      {r.status === "needs_review" && (
-                        <button type="button" title={t("grid.approveRow")} aria-label={t("grid.approveRow")} onClick={() => approveAll([r.id])}
-                          className="rounded-full p-1.5 text-success hover:bg-success-soft"><Check className="size-4" /></button>
-                      )}
-                      <button type="button" title={t("grid.viewSheet")} aria-label={t("grid.viewSheet")} onClick={() => navigate(`/scan/${examId}/review/${r.id}`)}
-                        className="rounded-full p-1.5 text-muted hover:bg-surface-2 hover:text-fg"><Eye className="size-4" /></button>
-                    </div>
-                  </td>
-                  <td className="tabular border-b border-border px-2 text-center">{r.status === "failed" ? <Badge tone="danger">{t("sc.status.failed")}</Badge> : r.score == null ? "—" : <span dir="ltr">{r.score}</span>}</td>
-                  {multiV && (
-                    <td className="border-b border-border px-1 text-center">
-                      <Select compact aria-label={t("ex.version")} title={r.exam_version ? t("ex.version") : t("flag.version_missing")} value={r.exam_version ?? ""}
-                        onChange={(e) => void saveVersion(r, e.target.value)}
-                        className={cn(data.key_by === "version" || !data.key_by ? "w-14 font-bold" : "w-36", !r.exam_version && KIND_STYLE.noid)}>
-                        <option value="">?</option>
-                        {data.versions.map((v) => <option key={v} value={v}>{data.key_by === "version" || !data.key_by ? v : groupLabel(data.key_by, v, t)}</option>)}
-                      </Select>
-                    </td>
-                  )}
-                  {r.status === "failed" ? (
-                    <td colSpan={data.questions.length} className="border-b border-border px-3 text-[12px] text-danger">{r.error_message}</td>
-                  ) : r.cells.map((c, ci) => {
-                    const q = data.questions[ci];
-                    const isSel = sel?.row === ri && sel.col === ci;
-                    const qkey = multiV ? (data.keys?.[r.exam_version ?? ""]?.[String(q.q)] ?? "") : q.key;
-                    const right = showCorrect && qkey && c.v && c.k !== "unclear" ? (c.v.length === 1 && qkey.includes(c.v) ? "text-success font-bold" : "text-danger font-bold") : "";
-                    return (
-                      <td key={ci} className="border-b border-border p-0.5">
-                        <button type="button" dir="ltr" data-cell={`${ri}:${ci}`} onClick={() => { setSel({ row: ri, col: ci }); gridRef.current?.focus(); }}
-                          title={c.u ? t("grid.autoWrong") : undefined}
-                          className={cn("relative flex h-8 w-full min-w-[30px] items-center justify-center rounded-lg font-semibold transition-[outline-color,background-color] duration-150", KIND_STYLE[c.k], right,
-                            isSel && "outline outline-2 outline-offset-0 outline-accent")}>
-                          {cellText(c)}
-                          {c.u ? <span className="absolute end-0.5 top-0.5 size-1.5 rounded-full bg-amber-500" /> : null}
-                        </button>
-                      </td>
-                    );
-                  })}
-                </tr>
+                <GridRowView key={r.id} r={r} ri={ri} selCol={sel?.row === ri ? sel.col : null} multiV={multiV} showCorrect={showCorrect}
+                  questions={data.questions} keys={data.keys} keyBy={data.key_by} versions={data.versions} h={handlers} />
               );
             })}
+            {last < rows.length && <tr aria-hidden style={{ height: (rows.length - last) * ROW_H }}><td colSpan={ncols} /></tr>}
           </tbody>
         </table>
       </div>
     </Card>
   );
 }
+
+const ROW_H = 46;
+type RowHandlers = { selId: (ri: number) => void; selCell: (ri: number, ci: number) => void; approve: (id: number) => void; view: (id: number) => void; version: (r: GridRow, v: string) => void };
+
+/** One student's row; re-drawn only when that row (or its selection) changes. */
+const GridRowView = memo(function GridRowView({ r, ri, selCol, multiV, showCorrect, questions, keys, keyBy, versions, h }: {
+  r: GridRow; ri: number; selCol: number | "id" | null; multiV: boolean; showCorrect: boolean; questions: AnswerGridData["questions"];
+  keys: AnswerGridData["keys"]; keyBy: AnswerGridData["key_by"]; versions: string[]; h: RowHandlers;
+}) {
+  const { t } = useI18n();
+  const cellText = (c: GridCell) => (c.k === "unclear" && c.v == null ? `${c.c ?? ""}?` : c.v === "" ? "–" : c.v ?? "");
+  return (
+    <tr className="group" style={{ height: ROW_H }}>
+      <td className={cn("sticky start-0 z-10 border-b border-border bg-surface px-2 py-1", selCol === "id" && "outline outline-2 -outline-offset-2 outline-accent")}>
+        <div className="flex items-center gap-2">
+          <StatusDot status={r.status} />
+          <button type="button" data-cell={`${ri}:id`} onClick={() => h.selId(ri)}
+            className={cn("min-w-0 flex-1 rounded-lg px-2 py-0.5 text-start", r.id_problem ? KIND_STYLE.noid : "hover:bg-surface-2")}
+            title={r.id_problem ? t(`flag.${r.id_problem}` as TKey) : undefined}>
+            <div className="truncate font-medium leading-5" dir="auto">{r.full_name ?? (r.id_problem ? t(`flag.${r.id_problem}` as TKey) : "—")}</div>
+            <div className="tabular text-[11px] leading-4 text-muted"><span dir="ltr">{r.student_number ?? r.student_number_read ?? "—"}</span></div>
+          </button>
+          {r.status === "needs_review" && (
+            <button type="button" title={t("grid.approveRow")} aria-label={t("grid.approveRow")} onClick={() => h.approve(r.id)}
+              className="rounded-full p-1.5 text-success hover:bg-success-soft"><Check className="size-4" /></button>
+          )}
+          <button type="button" title={t("grid.viewSheet")} aria-label={t("grid.viewSheet")} onClick={() => h.view(r.id)}
+            className="rounded-full p-1.5 text-muted hover:bg-surface-2 hover:text-fg"><Eye className="size-4" /></button>
+        </div>
+      </td>
+      <td className="tabular border-b border-border px-2 text-center">{r.status === "failed" ? <Badge tone="danger">{t("sc.status.failed")}</Badge> : r.score == null ? "—" : <span dir="ltr">{r.score}</span>}</td>
+      {multiV && (
+        <td className="border-b border-border px-1 text-center">
+          <Select compact aria-label={t("ex.version")} title={r.exam_version ? t("ex.version") : t("flag.version_missing")} value={r.exam_version ?? ""}
+            onChange={(e) => h.version(r, e.target.value)}
+            className={cn(keyBy === "version" || !keyBy ? "w-14 font-bold" : "w-36", !r.exam_version && KIND_STYLE.noid)}>
+            <option value="">?</option>
+            {versions.map((v) => <option key={v} value={v}>{keyBy === "version" || !keyBy ? v : groupLabel(keyBy, v, t)}</option>)}
+          </Select>
+        </td>
+      )}
+      {r.status === "failed" ? (
+        <td colSpan={questions.length} className="border-b border-border px-3 text-[12px] text-danger">{r.error_message}</td>
+      ) : r.cells.map((c, ci) => {
+        const q = questions[ci];
+        const qkey = multiV ? (keys?.[r.exam_version ?? ""]?.[String(q.q)] ?? "") : q.key;
+        const right = showCorrect && qkey && c.v && c.k !== "unclear" ? (c.v.length === 1 && qkey.includes(c.v) ? "text-success font-bold" : "text-danger font-bold") : "";
+        return (
+          <td key={ci} className="border-b border-border p-0.5">
+            <button type="button" dir="ltr" data-cell={`${ri}:${ci}`} onClick={() => h.selCell(ri, ci)} title={c.u ? t("grid.autoWrong") : undefined}
+              className={cn("relative flex h-8 w-full min-w-[30px] items-center justify-center rounded-lg font-semibold", KIND_STYLE[c.k], right,
+                selCol === ci && "outline outline-2 outline-offset-0 outline-accent")}>
+              {cellText(c)}
+              {c.u ? <span className="absolute end-0.5 top-0.5 size-1.5 rounded-full bg-amber-500" /> : null}
+            </button>
+          </td>
+        );
+      })}
+    </tr>
+  );
+});
 
 function StatusDot({ status }: { status: GridRow["status"] }) {
   const { t } = useI18n();

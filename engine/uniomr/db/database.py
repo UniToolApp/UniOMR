@@ -85,15 +85,21 @@ class Database:
         with self._lock:
             return self._conn.execute(sql, params)
 
+    # Rows are fetched while the lock is held: the connection is shared by the
+    # RPC threads and the background grading thread.
     def one(self, sql: str, params: tuple | dict = ()) -> dict[str, Any] | None:
-        row = self.execute(sql, params).fetchone()
+        with self._lock:
+            row = self._conn.execute(sql, params).fetchone()
         return dict(row) if row else None
 
     def all(self, sql: str, params: tuple | dict = ()) -> list[dict[str, Any]]:
-        return [dict(r) for r in self.execute(sql, params).fetchall()]
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
 
     def scalar(self, sql: str, params: tuple | dict = ()) -> Any:
-        row = self.execute(sql, params).fetchone()
+        with self._lock:
+            row = self._conn.execute(sql, params).fetchone()
         return row[0] if row else None
 
     def log(self, level: str, source: str, message: str, context: Any = None) -> None:

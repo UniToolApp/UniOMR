@@ -38,7 +38,7 @@ def test_unclear_policy_roundtrip(tmp_path):
     svc.db.execute("UPDATE scanned_papers SET status = 'needs_review' WHERE id = ?", (pid,))
 
     p = call(svc, "omr.params_get")["params"]
-    assert p["unclear_policy"] == "ask"
+    assert p["unclear_policy"] == "wrong"  # default: unclear marks count as no answer
     call(svc, "omr.params_set", params={**p, "unclear_policy": "wrong"})
     assert call(svc, "scan.apply_unclear", exam_id=exam["id"])["papers_changed"] == 1
     row = call(svc, "scan.grid", exam_id=exam["id"])["rows"][0]
@@ -63,3 +63,62 @@ def test_bad_policy_rejected(tmp_path):
     p = call(svc, "omr.params_get")["params"]
     r = Dispatcher(svc).handle({"id": 1, "method": "omr.params_set", "params": {"params": {**p, "unclear_policy": "maybe"}}})
     assert "error" in r
+
+
+def test_background_job_grades_everything(tmp_path):
+    """scan.job_start grades all pending papers in the background; progress
+    is readable meanwhile and the counts add up."""
+    import time
+
+    svc = Services(DataDirs(tmp_path))
+    tpl = call(svc, "templates.create", name="Q10", question_count=10, options=4)
+    exam = call(svc, "exams.create", name="E", template_id=tpl["id"], marks_per_question=1)
+    call(svc, "exams.set_key", id=exam["id"], answers={str(i + 1): "A" for i in range(10)})
+    design = json.loads(svc.db.scalar("SELECT design_json FROM sheet_layouts WHERE layout_id = ?", (exam["layout_id"],)))
+    from uniomr.pdf.renderer import render_pdf
+    _, lay = render_pdf(design, {})
+    files = []
+    for k in range(5):
+        spec = random_spec(lay, seed=k, blank_rate=0.0)
+        img, _ = make_scan(design, spec, dpi=200, serial=k + 1, seed=k)
+        files.append({"name": f"s{k}.png", "data_base64": base64.b64encode(cv2.imencode(".png", img)[1].tobytes()).decode()})
+    call(svc, "scan.import", exam_id=exam["id"], files=files)
+    st = call(svc, "scan.job_start", exam_id=exam["id"])
+    assert st["total"] == 5
+    for _ in range(600):
+        st = call(svc, "scan.job_status")
+        if not st["running"]:
+            break
+        time.sleep(0.05)
+    assert not st["running"] and st["done"] == 5 and st["ok"] + st["review"] + st["failed"] == 5 and st["failed"] == 0
+    assert all(p["status"] != "pending" for p in call(svc, "scan.list", exam_id=exam["id"]))
+    from uniomr.services import parallel
+    parallel.shutdown()
+
+
+def test_db_reads_are_thread_safe(tmp_path):
+    """RPC threads and the grading thread share one connection: a read must
+    never get another thread's rows (regression: 'no sheet layout')."""
+    import threading
+
+    svc = Services(DataDirs(tmp_path))
+    tpl = call(svc, "templates.create", name="T", question_count=5, options=4)
+    bad = []
+
+    def reader():
+        for _ in range(400):
+            r = svc.db.one("SELECT id, name FROM templates WHERE id = ?", (tpl["id"],))
+            if not r or r["name"] != "T":
+                bad.append(r)
+
+    def writer():
+        for i in range(400):
+            svc.db.log("info", "t", f"m{i}")
+            svc.db.all("SELECT * FROM event_log ORDER BY id DESC LIMIT 20")
+
+    ts = [threading.Thread(target=reader) for _ in range(4)] + [threading.Thread(target=writer) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert not bad

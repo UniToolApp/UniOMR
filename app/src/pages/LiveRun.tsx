@@ -12,6 +12,8 @@ export interface Run {
   start: number;
   papers: PaperRow[];
   finished?: number; // ms timestamp
+  elapsed?: number; // seconds, from the engine
+  counts?: { ok: number; review: number; failed: number };
 }
 
 /** Live view of a grading run: a ring with the count and time left, the
@@ -19,10 +21,10 @@ export interface Run {
  *  when the run completes. */
 export function LiveRun({ run, onStop, onClose, onReview }: { run: Run; onStop: () => void; onClose: () => void; onReview: () => void }) {
   const { t } = useI18n();
-  const ok = run.papers.filter((p) => p.status === "processed" || p.status === "approved").length;
-  const review = run.papers.filter((p) => p.status === "needs_review").length;
-  const failed = run.papers.filter((p) => p.status === "failed").length;
-  const elapsed = ((run.finished ?? Date.now()) - run.start) / 1000;
+  const ok = run.counts?.ok ?? run.papers.filter((p) => p.status === "processed" || p.status === "approved").length;
+  const review = run.counts?.review ?? run.papers.filter((p) => p.status === "needs_review").length;
+  const failed = run.counts?.failed ?? run.papers.filter((p) => p.status === "failed").length;
+  const elapsed = run.elapsed ?? ((run.finished ?? Date.now()) - run.start) / 1000;
   const rate = run.done > 0 ? elapsed / run.done : 0;
   const left = Math.max(0, Math.round(rate * (run.n - run.done)));
   const done = !!run.finished;

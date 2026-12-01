@@ -504,7 +504,7 @@ class GridMixin:
     db: Any
     dirs: Any
 
-    def scan_grid(self, exam_id: int) -> dict:
+    def scan_grid(self, exam_id: int, paper_ids: list[int] | None = None) -> dict:
         exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
         layout = self._exam_layout(exam)  # type: ignore[attr-defined]
         params = self._params()  # type: ignore[attr-defined]
@@ -514,11 +514,17 @@ class GridMixin:
         questions = [{"q": q["question"], "options": len(q["options"]), "key": keys.get(q["question"], ("", None))[0]}
                      for q in layout["answers"]]
         papers = self.scan_list(exam["id"])  # type: ignore[attr-defined]
+        if paper_ids is not None:  # just these rows (after an edit)
+            want = {int(i) for i in paper_ids}
+            papers = [p for p in papers if p["id"] in want]
         answers: dict[int, dict[int, dict]] = {}
-        ids = [p["id"] for p in papers]
-        if ids:
-            for r in self.db.all(f"SELECT * FROM recognized_answers WHERE paper_id IN ({','.join('?' * len(ids))})", tuple(ids)):
-                answers.setdefault(r["paper_id"], {})[r["question_no"]] = r
+        if paper_ids is not None:
+            ids = [p["id"] for p in papers]
+            rows = self.db.all(f"SELECT * FROM recognized_answers WHERE paper_id IN ({','.join('?' * len(ids))})", tuple(ids)) if ids else []
+        else:
+            rows = self.db.all("SELECT a.* FROM recognized_answers a JOIN scanned_papers p ON p.id = a.paper_id WHERE p.exam_id = ?", (exam["id"],))
+        for r in rows:
+            answers.setdefault(r["paper_id"], {})[r["question_no"]] = r
         rows = []
         for p in papers:
             cells = []
@@ -584,8 +590,8 @@ class GridMixin:
                        version: str | None = None) -> dict:
         """Edit cells (and the student / exam version) of one paper without approving it."""
         self.scan_review(paper_id, answers=answers or {}, student_number=student_number, approve=False, version=version)  # type: ignore[attr-defined]
-        grid = self.scan_grid(self.db.scalar("SELECT exam_id FROM scanned_papers WHERE id = ?", (int(paper_id),)))
-        return next(r for r in grid["rows"] if r["id"] == int(paper_id))
+        grid = self.scan_grid(self.db.scalar("SELECT exam_id FROM scanned_papers WHERE id = ?", (int(paper_id),)), [int(paper_id)])
+        return grid["rows"][0]
 
     def scan_approve(self, exam_id: int, paper_ids: list[int] | None = None) -> dict:
         """Approve papers that have no unresolved answers and an identified

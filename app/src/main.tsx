@@ -14,6 +14,7 @@ try {
 }
 import { ToastProvider } from "./components/ui/toast";
 import { ConfirmProvider } from "./components/ui/confirm";
+import { JobProvider } from "./lib/job";
 
 // Splash: shown at least briefly (the logo animation), then fades out once
 // the first screen has rendered and the fonts are ready.
@@ -33,7 +34,9 @@ createRoot(document.getElementById("root")!).render(
       <I18nProvider>
         <ToastProvider>
           <ConfirmProvider>
-            <App />
+            <JobProvider>
+              <App />
+            </JobProvider>
           </ConfirmProvider>
         </ToastProvider>
       </I18nProvider>

@@ -41,6 +41,8 @@ STUDENTS = [("20230001", "أحمد علي", "Computer"), ("20230002", "Sara Hass
 def env(tmp_path_factory):
     svc = Services(DataDirs(tmp_path_factory.mktemp("wf")))
     call(svc, "profile.save", profile={"university_name": "جامعة الاختبار", "college_name": "كلية الهندسة"})
+    # This workflow exercises manual review of unclear marks ("ask me").
+    call(svc, "omr.params_set", params={**call(svc, "omr.params_get")["params"], "unclear_policy": "ask"})
     tpl = call(svc, "templates.create", name="Quiz 20", question_count=20, options=4)
 
     wb = Workbook()

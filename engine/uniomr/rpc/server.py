@@ -39,7 +39,15 @@ class Dispatcher:
         self.services = services
         self._lock = threading.Lock()
 
+    # Quick, database-only reads the UI polls (progress, lists, the grid):
+    # they never wait behind a long call. The database has its own lock.
+    UNLOCKED = frozenset({"scan.job_status", "scan.job_cancel", "scan.list", "scan.grid", "exams.list", "exams.get", "folders.list",
+                          "students.list", "students.facets", "results.summary", "results.list", "templates.list", "system.info",
+                          "omr.params_get"})
+
     def handle(self, request: Any) -> dict:
+        if isinstance(request, dict) and request.get("method") in self.UNLOCKED:
+            return self._handle(request)
         with self._lock:
             return self._handle(request)
 
@@ -87,6 +95,11 @@ def serve_stdio(dispatcher: Dispatcher) -> None:
             out.write(json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n")
             out.flush()
 
+    # Requests are handled concurrently (responses carry their id), so a long
+    # call never holds up the quick ones the UI makes meanwhile.
+    from concurrent.futures import ThreadPoolExecutor
+
+    pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="rpc")
     send({"event": "ready"})
     for raw in iter(inp.readline, b""):
         line = raw.decode("utf-8", errors="replace").strip()
@@ -97,7 +110,8 @@ def serve_stdio(dispatcher: Dispatcher) -> None:
         except json.JSONDecodeError:
             send({"id": None, "error": {"code": "parse_error", "message": "Invalid JSON", "data": None}})
             continue
-        send(dispatcher.handle(req))
+        pool.submit(lambda r=req: send(dispatcher.handle(r)))
+    pool.shutdown(wait=True)
 
 
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
