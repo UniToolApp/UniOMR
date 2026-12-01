@@ -162,7 +162,7 @@ def test_full_scan_workflow(env):
     from openpyxl import load_workbook
 
     wb = load_workbook(io.BytesIO(base64.b64decode(x["data_base64"])))
-    assert [w.title for w in wb.worksheets] == ["درجات الطلاب", "إجابات الطلاب", "تحليل الأسئلة", "إحصاءات الاختبار", "توزيع التقديرات"]
+    assert [w.title for w in wb.worksheets] == ["درجات الطلاب", "إجابات الطلاب", "تحليل الأسئلة", "إحصاءات الاختبار", "توزيع التقديرات", "حسب القسم والشعبة", "تحليل تشابه الإجابات"]
     grades, resp = wb.worksheets[0], wb.worksheets[1]
     assert grades.max_row == 4 + 4 + 1  # title, info, blank, header, 4 students, class average
     assert resp.cell(5, 1).value == "مفتاح الإجابة" and resp.cell(5, 6).value

@@ -27,6 +27,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+import functools
+
 import cv2
 import numpy as np
 
@@ -204,10 +206,20 @@ def find_markers(gray: np.ndarray, layout: dict) -> tuple[list[Marker], int]:
 # ----------------------------------------------------------------- reference alignment
 _REF_CACHE: dict[str, dict] = {}
 _WORK_PX = 1400  # working width for feature matching
+SCREEN_PPM = 2.0  # resolution for checking alignment candidates
+SCREEN_OK = 0.45
+# ECC refinement is off: the per-region (and per-strip) template matching
+# below is both more accurate on old sheets and ~3x faster. Kept for tests.
+ECC_LEVELS: tuple = ()  # e.g. ((0.15, 50), (0.3, 30)): (scale, iterations)
+TILE_MM = 40.0  # tall regions are aligned in strips of about this height
+ECC_MOTION = cv2.MOTION_HOMOGRAPHY  # low-resolution match score that accepts a candidate
 
 
-def _orb():
-    return cv2.ORB_create(nfeatures=8000, scaleFactor=1.2, nlevels=8, fastThreshold=8)
+def _orb(n: int = 8000):
+    return cv2.ORB_create(nfeatures=n, scaleFactor=1.2, nlevels=8, fastThreshold=8)
+
+
+SCAN_FEATURES = 4000  # the blank reference keeps 8000; half on each scan is plenty and 2x faster to match
 
 
 def _flat_small(small: np.ndarray, layout: dict) -> np.ndarray:
@@ -235,6 +247,8 @@ def _reference(layout: dict, ppm: float) -> dict:
     canon = cv2.warpPerspective(gray, to_canon, (int(round(W * ppm)), int(round(H * ppm))), flags=cv2.INTER_AREA, borderValue=255)
     ref = {"gray": gray, "s": s, "kps": kps, "des": des, "to_canon": to_canon, "canon": canon,
            "canon_norm": normalise_illumination(canon, ppm), "baseline": {}}
+    ref["canon_norm_lo"] = normalise_illumination(
+        cv2.resize(canon, None, fx=SCREEN_PPM / ppm, fy=SCREEN_PPM / ppm, interpolation=cv2.INTER_AREA), SCREEN_PPM)
     _REF_CACHE[key] = ref
     return ref
 
@@ -249,26 +263,32 @@ def _near(Ha: np.ndarray, Hb: np.ndarray, shape: tuple) -> bool:
 
 
 def _ecc_refine(gray: np.ndarray, ref: dict, Hm: np.ndarray, size: tuple, ppm: float) -> tuple[np.ndarray, np.ndarray]:
-    """Warp with ``Hm`` and refine by ECC on lighting-normalised images,
-    coarse to fine (sub-pixel accurate; full resolution is ~15x slower)."""
-    warped = cv2.warpPerspective(gray, Hm, size, flags=cv2.INTER_LINEAR, borderValue=255)
-    norm_w = normalise_illumination(warped, ppm)
-    warp = np.eye(3, dtype=np.float32)
+    """Refine ``Hm`` by ECC on small, lighting-normalised images (coarse to
+    fine), then warp the full-resolution scan once."""
+    warp = np.eye(3, dtype=np.float64)
     try:
-        for f, iters in ((0.15, 50), (0.3, 30)):
-            tmpl = cv2.resize(ref["canon_norm"], None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
-            inp = cv2.resize(norm_w, None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
-            S = np.diag([f, f, 1.0]).astype(np.float32)
+        for f, iters in ECC_LEVELS:
+            key = f"ecc_tmpl_{f}"
+            if key not in ref:
+                ref[key] = cv2.resize(ref["canon_norm"], None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
+            tmpl = ref[key]
+            S = np.diag([f, f, 1.0])
+            small = cv2.warpPerspective(gray, S @ Hm, (tmpl.shape[1], tmpl.shape[0]), flags=cv2.INTER_AREA, borderValue=255)
+            inp = normalise_illumination(small, ppm * f).astype(np.float32)
             w0 = S @ warp @ np.linalg.inv(S)  # current estimate at this scale
-            _, w0 = cv2.findTransformECC(tmpl, inp, w0.astype(np.float32), cv2.MOTION_HOMOGRAPHY,
-                                         (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, iters, 1e-6), None, 3)
-            warp = np.linalg.inv(S) @ w0 @ S
-        if np.abs(warp[:2, 2]).max() < 4 * ppm:  # ignore implausible refinements
-            warped = cv2.warpPerspective(warped, warp, size, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=255)
-            Hm = np.linalg.inv(warp.astype(np.float64)) @ Hm
+            if ECC_MOTION == cv2.MOTION_HOMOGRAPHY:
+                _, w = cv2.findTransformECC(tmpl, inp, w0.astype(np.float32), ECC_MOTION,
+                                            (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, iters, 1e-5), None, 3)
+            else:
+                _, w = cv2.findTransformECC(tmpl, inp, w0[:2].astype(np.float32), ECC_MOTION,
+                                            (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, iters, 1e-5), None, 3)
+                w = np.vstack([w, [0, 0, 1]])
+            warp = np.linalg.inv(S) @ w.astype(np.float64) @ S
+        if ECC_LEVELS and np.abs(warp[:2, 2]).max() < 4 * ppm:  # ignore implausible refinements
+            Hm = np.linalg.inv(warp) @ Hm
     except cv2.error:
         pass
-    return warped, Hm
+    return cv2.warpPerspective(gray, Hm, size, flags=cv2.INTER_LINEAR, borderValue=255), Hm
 
 
 def align_reference(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> AlignResult:
@@ -284,7 +304,7 @@ def align_reference(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> A
         raise SheetReadError("reference_featureless", "The blank sheet has too little printed detail to align scans")
     t = _WORK_PX / max(gray.shape)
     small = _flat_small(cv2.resize(gray, None, fx=t, fy=t, interpolation=cv2.INTER_AREA), layout)
-    kps, des = _orb().detectAndCompute(small, None)
+    kps, des = _orb(SCAN_FEATURES).detectAndCompute(small, None)
     if des is None or len(kps) < 30:
         raise SheetReadError("alignment_failed", "The scan is blank or unreadable")
     pairs = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(des, ref["des"], k=2)
@@ -298,35 +318,46 @@ def align_reference(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> A
     # that first is far more robust than a free homography, which can lock
     # onto the repeated bubble pattern with a skewed, wrong solution.
     A, amask = cv2.estimateAffinePartial2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=3.0, maxIters=5000, confidence=0.999)
-    candidates: list[np.ndarray] = []
-    inliers = 0
-    if A is not None and amask is not None and int(amask.sum()) >= 20:
-        inliers = int(amask.sum())
-        A3 = np.vstack([A, [0, 0, 1]])
-        keep = amask.ravel().astype(bool)
-        Hh, hmask = cv2.findHomography(src[keep], dst[keep], cv2.RANSAC, 3.0, maxIters=2000, confidence=0.999)
-        if Hh is not None and _near(Hh, A3, small.shape):
-            candidates.append(Hh)
-        candidates.append(A3)
-    H_free, mask = cv2.findHomography(src, dst, cv2.RANSAC, 3.0, maxIters=5000, confidence=0.999)
-    if H_free is not None and mask is not None and int(mask.sum()) >= 20:
-        inliers = max(inliers, int(mask.sum()))
-        candidates.append(H_free)
-    if not candidates:
-        raise SheetReadError("alignment_failed", "This scan does not match the sheet layout", {"inliers": inliers})
     S_scan = np.diag([t, t, 1.0])
     S_ref = np.diag([1 / ref["s"], 1 / ref["s"], 1.0])
     W, H = layout["page"]["width"], layout["page"]["height"]
     size = (int(round(W * ppm)), int(round(H * ppm)))
-    best = None
-    for H_small in candidates:
-        warped, Hm = _ecc_refine(gray, ref, ref["to_canon"] @ S_ref @ H_small @ S_scan, size, ppm)
-        score = region_match(normalise_illumination(warped, ppm), ref["canon_norm"], layout)
-        if best is None or score > best[0]:
-            best = (score, warped, Hm)
-        if score >= 0.5:  # verified: the page matches the blank sheet
-            break
-    _, warped, Hm = best
+    lo = SCREEN_PPM
+    size_lo = (int(round(W * lo)), int(round(H * lo)))
+    S_lo = np.diag([lo / ppm, lo / ppm, 1.0])
+
+    def screen(H_small: np.ndarray) -> tuple[float, np.ndarray]:
+        """Cheap check of one candidate at 2 px/mm: does the page match?"""
+        Hm = ref["to_canon"] @ S_ref @ H_small @ S_scan
+        w = cv2.warpPerspective(small_raw, S_lo @ Hm @ np.linalg.inv(S_scan_raw), size_lo, flags=cv2.INTER_AREA, borderValue=255)
+        return region_match(normalise_illumination(w, lo), ref["canon_norm_lo"], layout, lo), Hm
+
+    # Screening input: the scan downsized once (warping the full image per
+    # candidate was most of the old cost).
+    small_raw = cv2.resize(gray, None, fx=t, fy=t, interpolation=cv2.INTER_AREA)
+    S_scan_raw = S_scan
+    inliers = 0
+    best: tuple[float, np.ndarray] | None = None
+    if A is not None and amask is not None and int(amask.sum()) >= 20:
+        inliers = int(amask.sum())
+        A3 = np.vstack([A, [0, 0, 1]])
+        keep = amask.ravel().astype(bool)
+        Hh, _ = cv2.findHomography(src[keep], dst[keep], cv2.RANSAC, 3.0, maxIters=2000, confidence=0.999)
+        for cand in ([Hh] if Hh is not None and _near(Hh, A3, small.shape) else []) + [A3]:
+            sc = screen(cand)
+            if best is None or sc[0] > best[0]:
+                best = sc
+    if best is None or best[0] < SCREEN_OK:
+        # Last resort: a free homography over all matches.
+        H_free, mask = cv2.findHomography(src, dst, cv2.RANSAC, 3.0, maxIters=5000, confidence=0.999)
+        if H_free is not None and mask is not None and int(mask.sum()) >= 20:
+            inliers = max(inliers, int(mask.sum()))
+            sc = screen(H_free)
+            if best is None or sc[0] > best[0]:
+                best = sc
+    if best is None:
+        raise SheetReadError("alignment_failed", "This scan does not match the sheet layout", {"inliers": inliers})
+    warped, Hm = _ecc_refine(gray, ref, best[1], size, ppm)
     angle = float(np.degrees(np.arctan2(Hm[1, 0], Hm[0, 0])))
     rotation = int(round(-angle / 90.0)) % 4 * 90
     return AlignResult(warped, Hm, rotation, 0.0, {"inliers": [inliers, len(good)]})
@@ -339,6 +370,7 @@ def reference_offsets(norm: np.ndarray, ref_norm: np.ndarray, layout: dict, ppm:
     less than half a bubble pitch so repeated rows cannot be confused).
     Returns offsets in mm and the weakest match peak (alignment confidence)."""
     offsets: dict[str, tuple[float, float]] = {}
+    tiles: dict[str, list] = {}
     worst = 1.0
     sm = (0, 0)
     blur = lambda im: cv2.GaussianBlur(im, sm, 1.2)  # noqa: E731
@@ -357,7 +389,47 @@ def reference_offsets(norm: np.ndarray, ref_norm: np.ndarray, layout: dict, ppm:
         _, peak, _, loc = cv2.minMaxLoc(res)
         offsets[b["id"]] = ((loc[0] + sx0 - tx0) / ppm, (loc[1] + sy0 - ty0) / ppm)
         worst = min(worst, float(peak))
-    return offsets, round(worst, 3)
+        if b["h"] > TILE_MM * 1.4:
+            tiles[b["id"]] = _tile_offsets(norm, ref_norm, b, offsets[b["id"]], ppm, pad_mm, blur)
+    return offsets, round(worst, 3), tiles
+
+
+def _tile_offsets(norm: np.ndarray, ref_norm: np.ndarray, b: dict, base: tuple[float, float], ppm: float, pad_mm: float, blur) -> list:
+    """Offsets of horizontal strips of a tall region, searched within ±1.5 mm
+    of the whole region's offset: follows paper stretch or a scanner's uneven
+    feed along the page. Returns [(strip centre y in mm, dx, dy), ...]."""
+    H, W = norm.shape
+    n = int(np.ceil(b["h"] / TILE_MM))
+    step = b["h"] / n
+    out = []
+    for i in range(n):
+        y0 = b["y"] + i * step - 1.5
+        y1 = b["y"] + (i + 1) * step + 1.5
+        tx0, tx1 = int(max(0, (b["x"] - pad_mm) * ppm)), int(min(W, (b["x"] + b["w"] + pad_mm) * ppm))
+        ty0, ty1 = int(max(0, y0 * ppm)), int(min(H, y1 * ppm))
+        bx, by = int(round(base[0] * ppm)), int(round(base[1] * ppm))
+        sr = int(1.5 * ppm)
+        sx0, sy0 = max(0, tx0 + bx - sr), max(0, ty0 + by - sr)
+        sx1, sy1 = min(W, tx1 + bx + sr), min(H, ty1 + by + sr)
+        tmpl = blur(ref_norm[ty0:ty1, tx0:tx1].astype(np.float32))
+        area = blur(norm[sy0:sy1, sx0:sx1].astype(np.float32))
+        if tmpl.std() < 1 or area.shape[0] < tmpl.shape[0] or area.shape[1] < tmpl.shape[1]:
+            continue
+        _, peak, _, loc = cv2.minMaxLoc(cv2.matchTemplate(area, tmpl, cv2.TM_CCOEFF_NORMED))
+        if peak < 0.3:
+            continue
+        out.append(((y0 + y1) / 2, (loc[0] + sx0 - tx0) / ppm, (loc[1] + sy0 - ty0) / ppm))
+    return out
+
+
+def offset_at(offsets: dict, tiles: dict, block: str, cy: float) -> tuple[float, float]:
+    """Offset for a bubble: interpolated between strip offsets when the region
+    was measured in strips, else the whole region's offset."""
+    t = tiles.get(block)
+    if not t or len(t) < 2:
+        return offsets.get(block, (0.0, 0.0))
+    ys = [p[0] for p in t]
+    return (float(np.interp(cy, ys, [p[1] for p in t])), float(np.interp(cy, ys, [p[2] for p in t])))
 
 
 def region_match(norm: np.ndarray, ref_norm: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> float:
@@ -421,6 +493,11 @@ def normalise_illumination(warped: np.ndarray, ppm: float = PX_PER_MM) -> np.nda
 
 
 def _disk_offsets(radius_px: float) -> tuple[np.ndarray, np.ndarray]:
+    return _disk_offsets_cached(round(float(radius_px), 2))
+
+
+@functools.lru_cache(maxsize=256)
+def _disk_offsets_cached(radius_px: float) -> tuple[np.ndarray, np.ndarray]:
     r = max(1.0, radius_px)
     ri = int(np.ceil(r))
     yy, xx = np.mgrid[-ri : ri + 1, -ri : ri + 1]
@@ -579,10 +656,13 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
     # outline search assumes UniOMR's own circle geometry, so skip it there.
     match = None
     if reference:
-        offsets, match = reference_offsets(norm, _reference(layout, PX_PER_MM)["canon_norm"], layout)
+        offsets, match, tiles = reference_offsets(norm, _reference(layout, PX_PER_MM)["canon_norm"], layout)
         al.markers["match"] = match
     else:
-        offsets = refine_offsets(norm, layout)
+        offsets, tiles = refine_offsets(norm, layout), {}
+
+    def off(block: str, cy: float) -> tuple[float, float]:
+        return offset_at(offsets, tiles, block, cy)
 
     # Per-sheet adaptive scores (handles light pencil): imported sheets.
     adaptive: dict = {}
@@ -590,23 +670,20 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         base_img = _reference(layout, PX_PER_MM)["canon_norm"]
         dark_vals = {}
         for q in layout["answers"]:
-            dx, dy = offsets.get(q["block"], (0.0, 0.0))
             for o in q["options"]:
-                dark_vals[("q", q["question"], o["index"])] = mean_darkness(norm, base_img, o["cx"], o["cy"], o["r"], inner, dx, dy)
+                dark_vals[("q", q["question"], o["index"])] = mean_darkness(norm, base_img, o["cx"], o["cy"], o["r"], inner, *off(q["block"], o["cy"]))
         adaptive = adaptive_scores(dark_vals)
         id_vals = {}
         for f in layout["id_fields"]:
-            dx, dy = offsets.get(f["block"], (0.0, 0.0))
             for col in f["columns"]:
                 for o in col["options"]:
-                    id_vals[("id", f["kind"], col["position"], o["value"])] = mean_darkness(norm, base_img, o["cx"], o["cy"], o["r"], inner, dx, dy)
+                    id_vals[("id", f["kind"], col["position"], o["value"])] = mean_darkness(norm, base_img, o["cx"], o["cy"], o["r"], inner, *off(f["block"], o["cy"]))
         adaptive.update(adaptive_scores(id_vals))
     local_error = max((float(np.hypot(*v)) for v in offsets.values()), default=0.0)
 
     answers = []
     for q in layout["answers"]:
-        dx, dy = offsets.get(q["block"], (0.0, 0.0))
-        ratios = [ratio(("q", q["question"], o["index"]), o["cx"], o["cy"], o["r"], dx, dy) for o in q["options"]]
+        ratios = [ratio(("q", q["question"], o["index"]), o["cx"], o["cy"], o["r"], *off(q["block"], o["cy"])) for o in q["options"]]
         c = classify(ratios, p)
         if reference and c["flag"] == "ok" and max(ratios) < 0.8:
             # Much lighter than this student's other marks (scores are relative
@@ -633,9 +710,8 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
     ids = {}
     for f in layout["id_fields"]:
         digits, flags, confs, ratios_all = [], [], [], []
-        dx, dy = offsets.get(f["block"], (0.0, 0.0))
         for col in f["columns"]:
-            ratios = [ratio(("id", f["kind"], col["position"], o["value"]), o["cx"], o["cy"], o["r"], dx, dy) for o in col["options"]]
+            ratios = [ratio(("id", f["kind"], col["position"], o["value"]), o["cx"], o["cy"], o["r"], *off(f["block"], o["cy"])) for o in col["options"]]
             c = classify(ratios, p)
             ratios_all.append([round(r, 3) for r in ratios])
             flags.append(c["flag"])
@@ -656,8 +732,7 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
     version = None
     vf = layout.get("version_field")
     if vf:
-        dx, dy = offsets.get(vf["block"], (0.0, 0.0))
-        ratios = [ratio(("v", o["value"]), o["cx"], o["cy"], o["r"], dx, dy) for o in vf["options"]]
+        ratios = [ratio(("v", o["value"]), o["cx"], o["cy"], o["r"], *off(vf["block"], o["cy"])) for o in vf["options"]]
         c = classify(ratios, p)
         version = {"value": vf["options"][c["marked"][0]]["value"] if c["flag"] == "ok" else "", "flag": c["flag"],
                    "confidence": c["confidence"], "ratios": [round(r, 3) for r in ratios]}
@@ -678,6 +753,7 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         "rotation": al.rotation,
         "alignment_error_mm": round(local_error, 3),
         "block_offsets_mm": {k: [round(v[0], 3), round(v[1], 3)] for k, v in offsets.items()},
+        **({"strip_offsets_mm": {k: [[round(c, 2) for c in p] for p in v] for k, v in tiles.items()}} if tiles else {}),
         "skew_residual_mm": al.residual_mm,
         "markers": al.markers,
         "qr": qr_info,

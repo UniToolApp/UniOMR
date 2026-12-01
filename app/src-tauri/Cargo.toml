@@ -1,6 +1,6 @@
 [package]
 name = "uniomr"
-version = "0.8.0"
+version = "0.9.0"
 description = "UniOMR — offline university OMR answer sheets"
 edition = "2021"
 license = "MIT"

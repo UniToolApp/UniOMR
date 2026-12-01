@@ -1,15 +1,16 @@
-import { FileSpreadsheet, FileText } from "lucide-react";
+import { FileSpreadsheet, FileText, TableProperties } from "lucide-react";
+import { SimilarityView } from "./Similarity";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
-import { Badge, Card, CardHeader, EmptyState, PageHeader, Segmented, Spinner } from "@/components/ui/misc";
+import { Badge, Card, CardHeader, EmptyState, PageHeader, Segmented, Spinner, Switch } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { api, saveGenerated } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
-import type { QuestionStat, ResultRow, ResultSummary, StudentResult } from "@/lib/types";
+import type { GroupsResult, QuestionStat, ResultRow, ResultSummary, StudentResult } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
 import { cn } from "@/lib/utils";
 import { ExamPicker, NoExams } from "./Scan";
@@ -34,7 +35,7 @@ function ResultsView({ examId }: { examId: number }) {
   const { t } = useI18n();
   const summary = useAsync(() => api.results.summary(examId), [examId]);
   const exam = useAsync(() => api.exams.get(examId), [examId]);
-  const [tab, setTab] = useState<"students" | "questions">("students");
+  const [tab, setTab] = useState<"students" | "questions" | "groups" | "similarity">("students");
   if (summary.error) return <ErrorPanel error={summary.error} onRetry={summary.reload} />;
   const s = summary.data;
   if (!s) return <Spinner />;
@@ -74,8 +75,14 @@ function ResultsView({ examId }: { examId: number }) {
               </ul>
             </Card>
           </div>
-          <Segmented className="mb-3" value={tab} onChange={setTab} options={[{ value: "students", label: t("rs.tab.students") }, { value: "questions", label: t("rs.tab.questions") }]} />
-          {tab === "students" ? <StudentTable examId={examId} /> : <QuestionTable examId={examId} versions={exam.data?.version_letters ?? ["A"]} />}
+          <Segmented className="mb-3" value={tab} onChange={setTab} options={[
+            { value: "students", label: t("rs.tab.students") }, { value: "questions", label: t("rs.tab.questions") },
+            { value: "groups", label: t("rs.tab.groups") }, { value: "similarity", label: t("rs.tab.similarity") },
+          ]} />
+          {tab === "students" && <StudentTable examId={examId} />}
+          {tab === "questions" && <QuestionTable examId={examId} versions={exam.data?.version_letters ?? ["A"]} />}
+          {tab === "groups" && <GroupsView examId={examId} />}
+          {tab === "similarity" && <SimilarityView examId={examId} />}
         </>
       )}
     </>
@@ -239,6 +246,46 @@ function QuestionTable({ examId, versions }: { examId: number; versions: string[
   );
 }
 
+function GroupsView({ examId }: { examId: number }) {
+  const { t } = useI18n();
+  const [by, setBy] = useState<"department" | "section" | "stage" | "exam_version">("department");
+  const { data } = useAsync<GroupsResult>(() => api.results.groups(examId, by), [examId, by]);
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
+        <span className="text-[13px] text-muted">{t("gr.by")}</span>
+        <Segmented value={by} onChange={setBy} options={(["department", "section", "stage", "exam_version"] as const).map((v) => ({ value: v, label: t(`gr.${v}` as TKey) }))} />
+      </div>
+      {!data ? <div className="p-6"><Spinner /></div> : (
+        <div className="overflow-auto">
+          <table className="w-full text-[13px]">
+            <thead className="bg-surface-2 text-[12px] text-muted">
+              <tr>
+                {["gr.group", "gr.count", "rs.mean", "rs.median", "rs.highest", "rs.lowest", "rs.passRate"].map((k) => <th key={k} className="px-3 py-2 text-start font-medium">{t(k as TKey)}</th>)}
+                {data.grades.map((g) => <th key={g} className="px-3 py-2 text-start font-medium" dir="auto">{g}</th>)}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {data.groups.map((g) => (
+                <tr key={g.group}>
+                  <td className="px-3 py-2 font-medium" dir="auto">{g.group}</td>
+                  <td className="tabular px-3 py-2">{g.count}</td>
+                  <td className="tabular px-3 py-2 font-semibold">{g.mean}%</td>
+                  <td className="tabular px-3 py-2">{g.median}%</td>
+                  <td className="tabular px-3 py-2">{g.highest}%</td>
+                  <td className="tabular px-3 py-2">{g.lowest}%</td>
+                  <td className="tabular px-3 py-2">{g.pass_rate}%</td>
+                  {data.grades.map((gr) => <td key={gr} className="tabular px-3 py-2 text-muted">{g.grades[gr] ?? 0}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function ReportsPage({ examId }: { examId?: number }) {
   const { t, lang } = useI18n();
   const toast = useToast();
@@ -253,7 +300,10 @@ export function ReportsPage({ examId }: { examId?: number }) {
     { kind: "students", title: "rp.students", hint: "rp.studentsHint", ext: "pdf", icon: FileText },
     { kind: "questions", title: "rp.questions", hint: "rp.questionsHint", ext: "pdf", icon: FileText },
     { kind: "statistics", title: "rp.statistics", hint: "rp.statisticsHint", ext: "pdf", icon: FileText },
+    { kind: "groups", title: "rp.groups", hint: "rp.groupsHint", ext: "pdf", icon: FileText },
+    { kind: "similarity", title: "rp.similarity", hint: "rp.similarityHint", ext: "pdf", icon: FileText },
   ];
+  const [exportOpen, setExportOpen] = useState(false);
   const run = async (kind: string, ext: string) => {
     if (!exam) return;
     setBusy(kind);
@@ -288,9 +338,81 @@ export function ReportsPage({ examId }: { examId?: number }) {
                 <Button className="self-start" variant="primary" disabled={!exam.graded || !!busy} onClick={() => run(it.kind, it.ext)}>{busy === it.kind ? <Spinner /> : null}{t("rp.generate")}</Button>
               </Card>
             ))}
+            <Card className="flex flex-col gap-3 border-accent/40 p-4">
+              <div className="flex items-start gap-3">
+                <TableProperties className="mt-0.5 size-5 text-accent" />
+                <div><div className="font-semibold">{t("rp.export")}</div><div className="text-[12.5px] text-muted">{t("rp.exportHint")}</div></div>
+              </div>
+              <Button className="self-start" variant="primary" disabled={!exam.graded || !!busy} onClick={() => setExportOpen(true)}>{t("rp.exportChoose")}</Button>
+            </Card>
           </div>
+          <CustomExportDialog open={exportOpen} onClose={() => setExportOpen(false)} examId={exam.id} examName={exam.name} lang={rlang} />
         </>
       )}
     </>
+  );
+}
+
+function CustomExportDialog({ open, onClose, examId, examName, lang }: { open: boolean; onClose: () => void; examId: number; examName: string; lang: "ar" | "en" }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const cols = useAsync(() => api.reports.exportColumns(), []);
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const [fmt, setFmt] = useState<"xlsx" | "csv">("xlsx");
+  const [absent, setAbsent] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const list = chosen ?? cols.data?.default ?? [];
+  const label = (k: string) => { const c = cols.data?.columns.find((x) => x.key === k); return c ? (lang === "ar" ? c.ar : c.en) : k; };
+  const move = (k: string, d: number) => {
+    const i = list.indexOf(k), j = i + d;
+    if (j < 0 || j >= list.length) return;
+    const n = [...list]; [n[i], n[j]] = [n[j], n[i]]; setChosen(n);
+  };
+  const run = async () => {
+    setBusy(true);
+    try {
+      const r = await saveGenerated((o) => api.reports.export({ exam_id: examId, columns: list, fmt, lang, include_absent: absent, header: true, ...o }),
+        `${examName}-export.${fmt}`, fmt, fmt === "csv" ? "text/csv" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      if (r) { toast("success", t("rp.done", { file: r.file_name })); onClose(); }
+    } catch (e) {
+      toast("error", (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open={open} onClose={onClose} title={t("rp.export")} className="w-[min(94vw,640px)]"
+      footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button><Button variant="primary" disabled={busy || !list.length} onClick={run}>{busy && <Spinner />}{t("rp.generate")}</Button></>}>
+      {!cols.data ? <Spinner /> : (
+        <div className="grid gap-4 text-[13px] sm:grid-cols-2">
+          <div>
+            <div className="mb-2 font-medium">{t("rp.exportOrder")}</div>
+            <ol className="space-y-1">
+              {list.map((k, i) => (
+                <li key={k} className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1">
+                  <span className="tabular w-5 text-muted">{i + 1}</span><span className="flex-1">{label(k)}</span>
+                  <button type="button" aria-label="↑" className="px-1 text-muted hover:text-fg" onClick={() => move(k, -1)}>↑</button>
+                  <button type="button" aria-label="↓" className="px-1 text-muted hover:text-fg" onClick={() => move(k, 1)}>↓</button>
+                  <button type="button" aria-label={t("common.delete")} className="px-1 text-muted hover:text-danger" onClick={() => setChosen(list.filter((x) => x !== k))}>×</button>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="space-y-4">
+            <div>
+              <div className="mb-2 font-medium">{t("rp.exportAdd")}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {cols.data.columns.filter((c) => !list.includes(c.key)).map((c) => (
+                  <button key={c.key} type="button" onClick={() => setChosen([...list, c.key])} className="rounded-md border border-dashed border-border-strong px-2 py-1 text-[12.5px] hover:border-accent hover:text-accent-strong">+ {lang === "ar" ? c.ar : c.en}</button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2"><span>{t("rp.exportFormat")}</span>
+              <Segmented value={fmt} onChange={setFmt} options={[{ value: "xlsx", label: "Excel" }, { value: "csv", label: "CSV" }]} /></div>
+            <Switch label={t("rp.exportAbsent")} checked={absent} onChange={setAbsent} />
+          </div>
+        </div>
+      )}
+    </Dialog>
   );
 }

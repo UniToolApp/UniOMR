@@ -72,6 +72,27 @@ L = {
     "everyone": ("Marks for all", "درجة للجميع"),
     "correction": ("Correction", "التصحيح"),
     "bonus": ("Bonus marks for all students", "درجات مضافة لكل الطلاب"),
+    "sim": ("Answer Similarity", "تحليل تشابه الإجابات"),
+    "groups": ("By Department & Section", "حسب القسم والشعبة"),
+    "by_department": ("By department", "حسب القسم"), "by_section": ("By section", "حسب الشعبة"),
+    "by_stage": ("By stage", "حسب المرحلة"), "by_exam_version": ("By version", "حسب النموذج"),
+    "group": ("Group", "المجموعة"), "mean_pct": ("Average %", "المتوسط %"),
+    "sim_note": ("Pairs of papers with unusually many identical WRONG answers. A statistical indication to check the two papers "
+                 "and the seating, not proof of copying.",
+                 "أزواج أوراق فيها عدد كبير غير طبيعي من الإجابات الخاطئة المتطابقة. هذا مؤشر إحصائي لمراجعة الورقتين وأماكن الجلوس، وليس دليلاً على الغش."),
+    "sim_level": ("Level", "الدرجة"),
+    "sim_high": ("Strong", "قوي"),
+    "sim_check": ("Check", "للمراجعة"),
+    "sim_a": ("Student 1", "الطالب الأول"),
+    "sim_b": ("Student 2", "الطالب الثاني"),
+    "sim_eeic": ("Identical wrong answers", "أخطاء متطابقة"),
+    "sim_expected": ("Expected by chance", "المتوقع بالصدفة"),
+    "sim_both": ("Both wrong", "خطأ عند الاثنين"),
+    "sim_diff": ("Different answers", "إجابات مختلفة"),
+    "sim_z": ("z", "z"),
+    "sim_hh": ("Harpp-Hogan", "مؤشر Harpp-Hogan"),
+    "sim_qs": ("Questions", "الأسئلة"),
+    "sim_none": ("No pair of papers is suspiciously similar.", "لا توجد أوراق متشابهة بشكل مريب."),
     "legend": ("Legend:", "دليل الألوان:"),
     "unknown": ("(unidentified)", "(غير معروف)"),
     "s_n": ("Number of graded papers", "عدد الأوراق المصححة"),
@@ -420,6 +441,48 @@ def build_workbook(svc: Any, exam_id: int, lang: str = "ar") -> bytes:
         hi_txt = f"{hi:g}" if i == 0 else f"<{hi:g}"
         for j, v in enumerate([s.get("grade", ""), f"{float(s.get('min', 0)):g} – {hi_txt}", cnt, cnt / n if n else 0, cum / n if n else 0], start=1):
             put(ws, 5 + i, j, v, fill=z, fmt="0.0%" if j >= 4 else None)
+
+    # ---------------------------------------- 6. by department / section
+    ws = new_sheet("groups", 8)
+    r0 = 4
+    for by in ("department", "section", "stage", "exam_version"):
+        g = svc.results_groups(exam_id, by)
+        if len(g["groups"]) < 2 and by != "department":
+            continue
+        put(ws, r0, 1, t(f"by_{by}"), bold=True, align=start)
+        r0 += 1
+        heads = [t("group"), t("count"), t("mean_pct"), t("s_median"), t("s_high"), t("s_low"), t("s_pass")] + g["grades"]
+        header(ws, r0, heads, [24, 9, 12, 11, 11, 11, 12] + [11] * len(g["grades"]))
+        for i, x in enumerate(g["groups"]):
+            vals = [x["group"], x["count"], x["mean"] / 100, x["median"] / 100, x["highest"] / 100, x["lowest"] / 100, x["pass_rate"] / 100] \
+                + [x["grades"].get(gr, 0) for gr in g["grades"]]
+            for j, v in enumerate(vals, start=1):
+                put(ws, r0 + 1 + i, j, v, fill=ZEBRA if i % 2 else None, align=start if j == 1 else center,
+                    fmt="0.0%" if 3 <= j <= 7 else None)
+        r0 += len(g["groups"]) + 3
+
+    # ------------------------------------------------- 7. answer similarity
+    sim = svc.results_similarity(exam_id, limit=500)
+    cols = ["sim_level", "version", "sim_a", "sim_b", "sim_eeic", "sim_expected", "sim_both", "sim_diff", "sim_z", "sim_hh", "sim_qs"]
+    ws = new_sheet("sim", len(cols))
+    ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=len(cols))
+    c = ws.cell(3, 1, t("sim_note"))
+    c.alignment, c.font = Alignment(wrap_text=True, vertical="center", horizontal="right" if ar else "left"), Font(size=10, color="404040")
+    ws.row_dimensions[3].height = 30
+    header(ws, 4, [t(k) for k in cols], [11, 9, 30, 30, 12, 12, 11, 11, 8, 12, 40])
+    for i, pr in enumerate(sim["pairs"]):
+        def who(p):
+            return f"{p['name'] or t('unknown')} ({p['number'] or '—'}){' #' + str(p['serial']) if p.get('serial') else ''}"
+        vals = [t("sim_high") if pr["level"] == "high" else t("sim_check"), pr["version"], who(pr["a"]), who(pr["b"]),
+                pr["identical_wrong"], pr["expected"], pr["both_wrong"], pr["differences"], pr["z"], pr["harpp_hogan"],
+                ", ".join(str(q) for q in pr["questions"])]
+        for j, v in enumerate(vals, start=1):
+            put(ws, 5 + i, j, v, fill=("F8CBAD" if pr["level"] == "high" else "FFE699") if j == 1 else (ZEBRA if i % 2 else None),
+                align=start if j in (3, 4, 11) else center, bold=j == 1)
+    if not sim["pairs"]:
+        put(ws, 5, 1, t("sim_none"), align=start)
+        ws.merge_cells(start_row=5, start_column=1, end_row=5, end_column=len(cols))
+    ws.freeze_panes = "A5"
 
     buf = io.BytesIO()
     wb.save(buf)

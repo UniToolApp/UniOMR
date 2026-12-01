@@ -27,6 +27,8 @@ from ..pdf.renderer import SheetRenderError, render_pdf, render_preview_png
 from .base import ServiceError, b64, safe_filename
 from .exams import ExamsMixin
 from .grading import GradingMixin
+from .analysis import AnalysisMixin
+from .similarity import SimilarityMixin
 from .updates import UpdatesMixin
 from .reports import ReportsMixin
 from .scanning import GridMixin, ScanningMixin
@@ -53,7 +55,7 @@ def _safe_filename(name: str) -> str:
     return safe_filename(name)
 
 
-class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin, ReportsMixin, UpdatesMixin):
+class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin, ReportsMixin, UpdatesMixin, SimilarityMixin, AnalysisMixin):
     def __init__(self, dirs: DataDirs | None = None) -> None:
         self.dirs = (dirs or DataDirs()).ensure()
         self._backup_before_upgrade()
@@ -695,6 +697,10 @@ METHODS = {
     "designer.snap": "designer_snap",
     "updates.check": "updates_check",
     "backup.auto": "backup_auto",
+    "results.similarity": "results_similarity",
+    "results.groups": "results_groups",
+    "reports.export": "reports_export",
+    "reports.export_columns": "reports_export_columns",
     "updates.download": "updates_download",
     "updates.status": "updates_status",
     "designer.detect_region": "designer_detect_region",

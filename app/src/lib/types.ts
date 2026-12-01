@@ -194,3 +194,12 @@ export interface ImportedDesign {
   kind: "imported"; version: number; image: string; image_sha: string; img_w: number; img_h: number;
   page_w: number; page_h: number; regions: Region[];
 }
+
+export interface SimilarityPerson { paper_id: number; name: string | null; number: string | null; score: number; percentage: number; serial: number | null }
+export interface SimilarityPair {
+  version: string; level: "high" | "check"; a: SimilarityPerson; b: SimilarityPerson;
+  identical_wrong: number; both_wrong: number; differences: number; expected: number; z: number; harpp_hogan: number;
+  questions: number[]; answers_a: string; answers_b: string; key: string; qs: number[];
+}
+export interface SimilarityResult { exam_id: number; papers: number; pairs_compared: number; flagged: number; high: number; pairs: SimilarityPair[] }
+export interface GroupsResult { exam_id: number; by: string; grades: string[]; groups: { group: string; count: number; mean: number; median: number; stdev: number | null; highest: number; lowest: number; pass_rate: number; grades: Record<string, number> }[] }

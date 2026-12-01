@@ -189,10 +189,14 @@ editor preview). The compiled layout carries
 `registration = {"mode": "reference"}`. For such layouts the reader
 (`omr/reader.py: align_reference`) aligns each scan to the reference by ORB
 feature matching with RANSAC (any rotation, scale, shift, perspective), refines
-with ECC on lighting-normalised images (a similarity transform is fitted
-first, because a free homography can lock onto the repeated bubble pattern;
-each candidate is verified against the blank sheet and the best one kept), then refines each region by
-normalised template matching within ±3 mm. The weakest region match is a
+(a similarity transform is fitted first, because a free homography can lock
+onto the repeated bubble pattern; candidates are verified cheaply at 2 px/mm
+against the blank sheet and the best one kept; ECC refinement was dropped in
+v0.9 — it cost ~1.6 s per page and the region matching below is more
+accurate), then refines each region by
+normalised template matching within ±3 mm, and tall regions again in ~40 mm
+strips within ±1.5 mm (follows paper stretch and uneven scanner feed; bubble
+offsets are interpolated between strips). About 0.2 s per page. The weakest region match is a
 confidence score: scans below 0.30 are flagged `alignment_poor` for review.
 Fill ratios have the blank sheet's own ink (printed letters) subtracted, and
 are combined with a per-sheet adaptive score (Otsu split of each bubble's added
@@ -220,3 +224,15 @@ student's other marks go to review instead of being decided automatically.
 * **Data safety.** Before a schema migration the database is copied to
   `backups/uniomr-before-upgrade-v<N>-….sqlite3`; the app also makes one
   automatic backup per day (`backup.auto`, newest 7 kept).
+
+## Answer similarity (copying indication)
+
+`services/similarity.py` compares every pair of papers of the same version
+with matrix arithmetic (fast for 1000+ papers): identical wrong answers
+(EEIC), both-wrong count, differing answers (D), the chance expectation of
+EEIC from each question's distribution of wrong options among all students,
+a z score, and the Harpp-Hogan index EEIC/D. Flags: strong (H-H >= 1,
+z >= 3.5, EEIC >= 8), check (H-H >= 0.8, z >= 3.5, EEIC >= 6). On simulated
+classes (80 students, 50 questions) a student copying 70 % of a weak
+student's paper is caught 19/20 times with about one false flag per ten
+classes. It is presented as an indication, never proof.

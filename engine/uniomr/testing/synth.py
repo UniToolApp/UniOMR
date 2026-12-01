@@ -110,9 +110,27 @@ def degrade(
     blur: int = 0,
     jpeg_quality: int = 0,
     seed: int = 0,
+    border: int = 0,
+    crop: tuple[float, float, float, float] = (0, 0, 0, 0),
+    photocopy: bool = False,
+    dpi_scale: float = 1.0,
+    stretch_y: float = 1.0,
 ) -> np.ndarray:
+    """``border``: dark scanner-lid frame (px) around the page; ``crop``:
+    fraction cut from (top, right, bottom, left); ``photocopy``: grey,
+    contrasty copy with toner speckle; ``dpi_scale``: resample (e.g. 0.5)."""
     rng = np.random.default_rng(seed)
     out = img
+    if dpi_scale != 1.0:
+        out = cv2.resize(out, None, fx=dpi_scale, fy=dpi_scale, interpolation=cv2.INTER_AREA)
+    if stretch_y != 1.0:  # uneven paper feed in a sheet-fed scanner
+        out = cv2.resize(out, (out.shape[1], int(round(out.shape[0] * stretch_y))), interpolation=cv2.INTER_LINEAR)
+    if photocopy:
+        f = out.astype(np.float32)
+        f = np.clip((f - 128) * 1.35 + 118, 0, 255) * 0.93
+        speck = rng.random(f.shape) < 0.0015
+        f[speck] = rng.uniform(0, 90, int(speck.sum()))
+        out = cv2.GaussianBlur(f.astype(np.uint8), (3, 3), 0)
     if pad:
         out = cv2.copyMakeBorder(out, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=250)
     h, w = out.shape
@@ -135,6 +153,12 @@ def degrade(
         out = np.clip(out.astype(np.float32) + rng.normal(0, noise, out.shape), 0, 255).astype(np.uint8)
     if blur:
         out = cv2.GaussianBlur(out, (blur | 1, blur | 1), 0)
+    if any(crop):
+        h, w = out.shape
+        t, r, b, left = crop
+        out = np.ascontiguousarray(out[int(h * t): h - int(h * b), int(w * left): w - int(w * r)])
+    if border:
+        out = cv2.copyMakeBorder(out, border, border, border, border, cv2.BORDER_CONSTANT, value=25)
     if jpeg_quality:
         ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality])
         out = cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
@@ -163,7 +187,7 @@ def make_scan(design: dict, spec: MarkSpec, dpi: int = 200, profile: dict | None
 
 # ---------------------------------------------------------------------------
 # "Foreign" sheets (not made by UniOMR) for testing imported layouts.
-def make_foreign_sheet(dpi: int = 200, seed: int = 0, uneven: bool = False, sloppy: float = 0.0) -> tuple[np.ndarray, dict]:
+def make_foreign_sheet(dpi: int = 200, seed: int = 0, uneven: bool = False, sloppy: float = 0.0, sparse: bool = False) -> tuple[np.ndarray, dict]:
     """Draw a vendor-style answer sheet without UniOMR markers: text header,
     ruled boxes, 2 answer columns of 20 questions x 4 options with *dark*
     letters inside the bubbles, and an 8-digit ID grid. Returns the blank
@@ -180,14 +204,18 @@ def make_foreign_sheet(dpi: int = 200, seed: int = 0, uneven: bool = False, slop
     f_txt = ImageFont.truetype(str(FONTS_DIR / "IBMPlexSansArabic-Regular.ttf"), int(2.6 * s))
     f_bub = ImageFont.truetype(str(FONTS_DIR / "IBMPlexSansArabic-Regular.ttf"), int(2.2 * s))
     rng = np.random.default_rng(seed)
-    dr.text((20 * s, 12 * s), "GENERAL ANSWER SHEET  —  FORM 882-E", font=f_big, fill=0)
-    for i, line in enumerate(["Name: ______________________________", "Course: ____________   Date: __________", "Use No. 2 pencil only. Erase cleanly."]):
-        dr.text((20 * s, (26 + i * 6) * s), line, font=f_txt, fill=30)
-    dr.rectangle([15 * s, 8 * s, 195 * s, 46 * s], outline=0, width=int(0.5 * s))
-    # decorative texture lines that give the matcher distinctive structure
-    for k in range(12):
-        x = (150 + rng.integers(0, 40)) * s
-        dr.line([x, (12 + k * 2.5) * s, x + 8 * s, (12 + k * 2.5) * s], fill=60, width=2)
+    if sparse:
+        # A minimal old form: one short title line, nothing else but bubbles.
+        dr.text((70 * s, 20 * s), "ANSWER SHEET", font=f_big, fill=60)
+    else:
+        dr.text((20 * s, 12 * s), "GENERAL ANSWER SHEET  —  FORM 882-E", font=f_big, fill=0)
+        for i, line in enumerate(["Name: ______________________________", "Course: ____________   Date: __________", "Use No. 2 pencil only. Erase cleanly."]):
+            dr.text((20 * s, (26 + i * 6) * s), line, font=f_txt, fill=30)
+        dr.rectangle([15 * s, 8 * s, 195 * s, 46 * s], outline=0, width=int(0.5 * s))
+        # decorative texture lines that give the matcher distinctive structure
+        for k in range(12):
+            x = (150 + rng.integers(0, 40)) * s
+            dr.line([x, (12 + k * 2.5) * s, x + 8 * s, (12 + k * 2.5) * s], fill=60, width=2)
 
     # uneven: an extra 2.6 mm gap after every 5 rows, as on many printed forms.
     def row_y(y0, i, pitch_y, gaps=True):
@@ -212,7 +240,8 @@ def make_foreign_sheet(dpi: int = 200, seed: int = 0, uneven: bool = False, slop
     # ID grid: 8 digits x 10 rows
     dr.text((150 * s, 52 * s), "STUDENT ID", font=f_txt, fill=0)
     bubble_grid(150, 60, 10, 8, 5.5, 6.0, "")
-    dr.rectangle([145 * s, 55 * s, 197 * s, 119 * s], outline=0, width=int(0.4 * s))
+    if not sparse:
+        dr.rectangle([145 * s, 55 * s, 197 * s, 119 * s], outline=0, width=int(0.4 * s))
     gray = np.array(img)
     extra = (19 // 5) * 2.6 if uneven else 0.0  # added height of a 20-row block
     design = {

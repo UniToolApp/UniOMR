@@ -8,7 +8,7 @@ import type {
   Calibration, Exam, FileOut, ImportSummary, KeyData, KeyPolicy, OmrParams, PaperDetail, PaperRow, QuestionStat,
   ResultRow, ResultSummary, Student, StudentFacets, StudentResult,
   BackupFile, DashboardStats, Design, ExportResult, Issue, Layout, LogEntry, Profile,
-  SelfTestResult, SystemInfo, Template, TemplateSummary,
+  SelfTestResult, SystemInfo, Template, TemplateSummary, SimilarityResult, GroupsResult,
 } from "./types";
 
 export class EngineError extends Error {
@@ -145,11 +145,16 @@ export const api = {
     summary: (exam_id: number) => call<ResultSummary>("results.summary", { exam_id }),
     questions: (exam_id: number, version?: string) => call<QuestionStat[]>("results.questions", { exam_id, version }),
     student: (paper_id: number) => call<StudentResult>("results.student", { paper_id }),
+    similarity: (exam_id: number) => call<SimilarityResult>("results.similarity", { exam_id }),
+    groups: (exam_id: number, by: string) => call<GroupsResult>("results.groups", { exam_id, by }),
   },
   reports: {
     excel: (p: { exam_id: number; lang: string; out_path?: string; return_data?: boolean }) => call<FileOut>("reports.excel", p),
     pdf: (p: { exam_id: number; kind: string; lang: string; paper_ids?: number[]; out_path?: string; return_data?: boolean }) =>
       call<FileOut>("reports.pdf", p),
+    exportColumns: () => call<{ columns: { key: string; en: string; ar: string }[]; default: string[] }>("reports.export_columns"),
+    export: (p: { exam_id: number; columns: string[]; fmt: "xlsx" | "csv"; lang: string; include_absent: boolean; header: boolean; out_path?: string; return_data?: boolean }) =>
+      call<FileOut>("reports.export", p),
   },
 };
 
