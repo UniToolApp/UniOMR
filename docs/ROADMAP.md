@@ -14,8 +14,11 @@
 | 8 | Grading, analytics, reports | Done: policy-driven scoring with automatic regrade, ranking, statistics, question analysis, Excel + 4 PDF reports |
 | 9 | Testing, optimisation, packaging | Done in software (175 automated tests, browser end-to-end run, frozen sidecar smoke test, CI installer build). **Open: validation on real scanned sheets and code signing.** |
 
-Performance on this machine: recognition takes about 0.1–0.25 s per page (A4,
-150–300 dpi), so a batch of 200 papers takes well under a minute.
+Performance: recognition takes about 0.1–0.25 s per page (A4, 150–300 dpi) on
+one core. Batches run in parallel worker processes (one per core, minus one
+for the UI): 2.4x faster on a 4-core machine, identical results. The engine is
+a one-folder build that starts in ~0.35 s (the earlier one-file build needed
+2–5 s to unpack on every launch).
 
 ## Technical risks
 

@@ -199,3 +199,26 @@ def test_omr_params_validation(env):
     p = call(svc, "omr.params_set", params={"filled_threshold": 0.45})
     assert p["params"]["filled_threshold"] == 0.45
     call(svc, "omr.params_set", params=p["defaults"])
+
+
+def test_parallel_processing_matches_sequential(env, monkeypatch):
+    """Batch recognition in worker processes must give exactly the same
+    answers as one-by-one processing."""
+    monkeypatch.setenv("UNIOMR_WORKERS", "2")
+    from uniomr.services import parallel
+
+    parallel.shutdown()
+    svc, exam, design = env["svc"], env["exam"], env["design"]
+    layout = svc._exam_layout(svc._exam_row(exam["id"]))
+    from uniomr.testing.synth import random_spec
+
+    files = [{"name": f"par{i}.png", "data_base64": png_b64(make_scan(design, random_spec(layout, seed=100 + i), dpi=150, seed=i, serial=0)[0])}
+             for i in range(5)]
+    ids = call(svc, "scan.import", exam_id=exam["id"], files=files)["added"]
+    seq = {p: [(a["question_no"], a["detected"], a["flag"]) for a in call(svc, "scan.process", paper_id=p)["answers"]] for p in ids}
+    out = call(svc, "scan.process_many", paper_ids=ids)
+    assert [p["id"] for p in out] == ids
+    for p in ids:
+        par = [(a["question_no"], a["detected"], a["flag"]) for a in call(svc, "scan.paper", paper_id=p, include_image=False)["answers"]]
+        assert par == seq[p]
+    parallel.shutdown()

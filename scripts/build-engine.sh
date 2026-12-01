@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Build the engine sidecar and place it where Tauri expects it:
-#   app/src-tauri/binaries/uniomr-engine-<target-triple>[.exe]
+# Build the engine (one-folder PyInstaller build) and place it where the
+# Tauri bundle picks it up as a resource: app/src-tauri/engine-bin/
 set -euo pipefail
 cd "$(dirname "$0")/.."
-TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
 python -m PyInstaller --noconfirm --clean --distpath engine/dist --workpath engine/build engine/uniomr-engine.spec
-mkdir -p app/src-tauri/binaries
-EXT=""; [[ "$TRIPLE" == *windows* ]] && EXT=".exe"
-cp "engine/dist/uniomr-engine$EXT" "app/src-tauri/binaries/uniomr-engine-$TRIPLE$EXT"
-echo "Sidecar: app/src-tauri/binaries/uniomr-engine-$TRIPLE$EXT"
+rm -rf app/src-tauri/engine-bin
+cp -r engine/dist/uniomr-engine app/src-tauri/engine-bin
+echo "Engine: app/src-tauri/engine-bin/"

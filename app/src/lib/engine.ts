@@ -119,6 +119,8 @@ export const api = {
     import: (exam_id: number, files: ({ path: string } | { name: string; data_base64: string })[]) =>
       call<{ added: number[]; duplicates: { file: string; page: number; paper_id: number }[]; errors: { file: string; error: string }[] }>("scan.import", { exam_id, files }),
     process: (paper_id: number) => call<PaperDetail>("scan.process", { paper_id }),
+    processMany: (paper_ids: number[]) => call<PaperRow[]>("scan.process_many", { paper_ids }),
+    warmUp: () => call<{ workers: number }>("scan.warm_up"),
     list: (exam_id: number, status = "") => call<PaperRow[]>("scan.list", { exam_id, status }),
     paper: (paper_id: number, include_image = true) => call<PaperDetail>("scan.paper", { paper_id, include_image }),
     review: (paper_id: number, p: { answers?: Record<string, string>; student_number?: string; approve?: boolean }) =>

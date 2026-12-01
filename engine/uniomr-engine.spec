@@ -1,4 +1,4 @@
-# PyInstaller spec for the UniOMR engine sidecar (one-file executable).
+# PyInstaller spec for the UniOMR engine (one-folder build, shipped as a Tauri resource).
 # Build:  pyinstaller --noconfirm --clean engine/uniomr-engine.spec
 import os
 import sys
@@ -34,9 +34,14 @@ a = Analysis(
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "lxml"],  # openpyxl works without lxml
 )
 pyz = PYZ(a.pure)
+# One-folder build: nothing is unpacked at start-up (a one-file build extracts
+# ~110 MB to a temp folder on every launch, which is slow, especially with
+# antivirus scanning). The folder is shipped as a Tauri resource.
 exe = EXE(
-    pyz, a.scripts, a.binaries, a.datas, [],
+    pyz, a.scripts, [],
+    exclude_binaries=True,
     name="uniomr-engine",
     console=True,  # stdio transport; Tauri hides the window
     upx=False,
 )
+coll = COLLECT(exe, a.binaries, a.datas, name="uniomr-engine", upx=False)

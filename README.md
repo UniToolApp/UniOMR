@@ -125,8 +125,8 @@ cd app; npm install; npm run tauri build
 ```
 
 `build-engine` freezes the engine into
-`app/src-tauri/binaries/uniomr-engine-<target-triple>.exe`, which Tauri
-bundles as a sidecar. The output is an NSIS installer (Arabic and English) and
+`app/src-tauri/engine-bin/` (a one-folder build that starts in well under a
+second), which Tauri bundles as a resource. The output is an NSIS installer (Arabic and English) and
 an MSI. The packaged app stores data in `%APPDATA%\edu.uniomr.desktop\`.
 
 ## Printing guidance

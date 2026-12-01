@@ -67,8 +67,8 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Spawn the engine. In release builds this is the bundled
-    /// `uniomr-engine` sidecar. For development, setting `UNIOMR_ENGINE_PYTHON`
+    /// Spawn the engine. In release builds this is the bundled one-folder
+    /// engine in the app's resources. For development, setting `UNIOMR_ENGINE_PYTHON`
     /// (e.g. to `python`) runs `python -m uniomr` from the repository's
     /// `engine/` folder instead.
     pub fn start(&self, app: &AppHandle) -> Result<(), String> {
@@ -105,11 +105,21 @@ impl Engine {
                     .args(["-m", "uniomr", "--stdio", "--data-dir", &data_arg])
                     .current_dir(engine_dir)
             }
-            _ => app
-                .shell()
-                .sidecar("uniomr-engine")
-                .map_err(|e| format!("engine executable not found: {e}"))?
-                .args(["--stdio", "--data-dir", &data_arg]),
+            _ => {
+                // The engine is a one-folder build bundled as a resource
+                // (<resources>/engine/uniomr-engine[.exe]): it starts in well
+                // under a second because nothing has to be unpacked.
+                let exe = if cfg!(windows) { "uniomr-engine.exe" } else { "uniomr-engine" };
+                let dir = app.path().resource_dir().map_err(|e| e.to_string())?.join("engine");
+                let path = dir.join(exe);
+                if !path.exists() {
+                    return Err(format!("engine executable not found at {}", path.display()));
+                }
+                app.shell()
+                    .command(path.to_string_lossy().to_string())
+                    .args(["--stdio", "--data-dir", &data_arg])
+                    .current_dir(dir)
+            }
         }
         // Force UTF-8 for any text the Python runtime prints.
         .env("PYTHONIOENCODING", "utf-8")

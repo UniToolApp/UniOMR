@@ -70,14 +70,24 @@ function ScanBoard({ examId }: { examId: number }) {
     return c;
   }, [rows]);
 
+  // Papers are sent in batches; the engine recognises each batch in parallel
+  // on all CPU cores. Batch size = 2 x workers keeps every core busy while the
+  // progress bar still moves often.
+  const workers = useRef(1);
+  useEffect(() => {
+    api.scan.warmUp().then((r) => { workers.current = Math.max(1, r.workers); }).catch(() => {});
+  }, []);
   const process = useCallback(async (ids: number[]) => {
     stopRef.current = false;
-    for (let i = 0; i < ids.length; i++) {
+    const size = Math.max(2, workers.current * 2);
+    for (let i = 0; i < ids.length; i += size) {
       if (stopRef.current) break;
-      setProgress({ i: i + 1, n: ids.length });
+      const chunk = ids.slice(i, i + size);
+      setProgress({ i: Math.min(ids.length, i + chunk.length), n: ids.length });
       try {
-        const d = await api.scan.process(ids[i]);
-        papers.setData((old) => old?.map((p) => (p.id === ids[i] ? { ...p, ...d.paper, file_name: p.file_name, score: d.result?.score ?? null, percentage: d.result?.percentage ?? null, grade: d.result?.grade ?? null } : p)));
+        const done = await api.scan.processMany(chunk);
+        const byId = new Map(done.map((p) => [p.id, p]));
+        papers.setData((old) => old?.map((p) => (byId.has(p.id) ? { ...p, ...byId.get(p.id)!, file_name: p.file_name } : p)));
       } catch (e) {
         toast("error", (e as Error).message);
       }

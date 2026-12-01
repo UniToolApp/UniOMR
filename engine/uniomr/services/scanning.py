@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from dataclasses import asdict
+
 import cv2
 import numpy as np
 
@@ -32,6 +34,16 @@ def _page_count(data: bytes, ext: str) -> int:
     if img is None:
         raise ServiceError("bad_image", "File is not a readable image or PDF")
     return 1
+
+
+def recognize(source_file: str, page_index: int, layout: dict, params: dict) -> dict:
+    """Pure recognition step (no database): safe to run in a worker process."""
+    try:
+        return {"ok": True, "result": read_sheet(Path(source_file), layout, ReadParams.from_dict(params), page_index=page_index)}
+    except SheetReadError as exc:
+        return {"ok": False, "code": exc.code, "message": str(exc), "diagnostics": exc.diagnostics}
+    except Exception as exc:  # noqa: BLE001 - recorded, never crashes the batch
+        return {"ok": False, "code": "internal", "message": f"{type(exc).__name__}: {exc}", "diagnostics": {}}
 
 
 class ScanningMixin:
@@ -105,22 +117,42 @@ class ScanningMixin:
         return {"added": added, "duplicates": duplicates, "errors": errors}
 
     # ---------------------------------------------------------------- process
-    def scan_process(self, paper_id: int) -> dict:
-        """Recognise one paper (idempotent; used for first run and retries)."""
+    def _paper_job(self, paper_id: int) -> tuple[dict, dict, dict]:
         paper = self.db.one("SELECT * FROM scanned_papers WHERE id = ?", (int(paper_id),))
         if not paper:
             raise ServiceError("not_found", "Paper not found")
         exam = self._exam_row(paper["exam_id"])  # type: ignore[attr-defined]
         layout = self._exam_layout(exam)  # type: ignore[attr-defined]
-        try:
-            result = read_sheet(Path(paper["source_file"]), layout, self._params(), page_index=paper["page_index"])
-        except SheetReadError as exc:
-            self._fail(paper, exc.code, str(exc), exc.diagnostics)
+        return paper, exam, layout
+
+    def scan_process(self, paper_id: int) -> dict:
+        """Recognise one paper (idempotent; used for first run and retries)."""
+        paper, exam, layout = self._paper_job(paper_id)
+        outcome = recognize(paper["source_file"], paper["page_index"], layout, asdict(self._params()))
+        return self._store_outcome(paper, exam, outcome)
+
+    def scan_warm_up(self) -> dict:
+        from .parallel import warm_up
+
+        return {"workers": warm_up()}
+
+    def scan_process_many(self, paper_ids: list[int]) -> list[dict]:
+        """Recognise several papers in parallel (one worker process per CPU
+        core); results are saved here, one after another, in order."""
+        from .parallel import run_parallel
+
+        jobs = [self._paper_job(p) for p in paper_ids]
+        params = asdict(self._params())
+        outcomes = run_parallel(recognize, [(paper["source_file"], paper["page_index"], layout, params) for paper, _, layout in jobs])
+        return [self._store_outcome(paper, exam, out)["paper"] for (paper, exam, _), out in zip(jobs, outcomes)]
+
+    def _store_outcome(self, paper: dict, exam: dict, outcome: dict) -> dict:
+        if not outcome["ok"]:
+            if outcome["code"] == "internal":
+                self.db.log("error", "scan", f"Recognition crashed: {outcome['message']}", {"paper": paper["id"]})
+            self._fail(paper, outcome["code"], outcome["message"], outcome.get("diagnostics") or {})
             return self.scan_paper(paper["id"], include_image=False)
-        except Exception as exc:  # noqa: BLE001 - recorded, never crashes the batch
-            self.db.log("error", "scan", f"Recognition crashed: {exc}", {"paper": paper["id"]})
-            self._fail(paper, "internal", f"{type(exc).__name__}: {exc}", {})
-            return self.scan_paper(paper["id"], include_image=False)
+        result = outcome["result"]
 
         flags = [w["code"] for w in result["warnings"]]
         if "layout_mismatch" in flags:

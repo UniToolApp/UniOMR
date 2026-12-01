@@ -58,13 +58,14 @@ jobs:
       - name: Smoke-test the frozen engine
         shell: pwsh
         run: |
-          $exe = (Get-ChildItem app/src-tauri/binaries/uniomr-engine-*.exe | Select-Object -First 1).FullName
+          $exe = (Resolve-Path app/src-tauri/engine-bin/uniomr-engine.exe).Path
           # Data folder with an Arabic name (as under an Arabic Windows user name).
           $dir = Join-Path $env:RUNNER_TEMP "بيانات UniOMR"
           $req = @(
             '{"id":1,"method":"system.info"}',
             '{"id":2,"method":"profile.save","params":{"profile":{"university_name":"جامعة بغداد — الاختبار"}}}',
-            '{"id":3,"method":"designer.default_design","params":{"question_count":20}}'
+            '{"id":3,"method":"designer.default_design","params":{"question_count":20}}',
+            '{"id":4,"method":"scan.warm_up"}'
           ) -join "`n"
           $psi = New-Object System.Diagnostics.ProcessStartInfo $exe
           $psi.ArgumentList.Add("--stdio"); $psi.ArgumentList.Add("--data-dir"); $psi.ArgumentList.Add($dir)
@@ -80,13 +81,17 @@ jobs:
           if (-not ($out -match 'جامعة بغداد — الاختبار')) { throw "Arabic round-trip failed" }
           if (-not ($out -match '"id": 3, "result"')) { throw "default_design failed" }
           if (-not (Test-Path (Join-Path $dir "uniomr.sqlite3"))) { throw "database not created" }
+          if (-not ($out -match '"id": 4, "result"')) { throw "worker pool failed to start" }
       - name: Check bundled C++ runtime
         shell: pwsh
         run: |
-          pip install pyinstaller
-          $exe = (Get-ChildItem app/src-tauri/binaries/uniomr-engine-*.exe | Select-Object -First 1).FullName
-          $list = pyi-archive_viewer --list --brief $exe
-          foreach ($d in "vcruntime140.dll", "msvcp140.dll") { if (-not ($list -match $d)) { throw "$d missing from engine" } }
+          $files = Get-ChildItem -Recurse app/src-tauri/engine-bin -Include vcruntime140.dll, msvcp140.dll | Select-Object -ExpandProperty Name
+          Write-Host $files
+          foreach ($d in "vcruntime140.dll", "msvcp140.dll") { if (-not ($files -contains $d)) { throw "$d missing from engine" } }
+      - name: Parallel recognition in the frozen engine
+        shell: pwsh
+        run: |
+          python scripts/ci_parallel_smoke.py app/src-tauri/engine-bin/uniomr-engine.exe
       - name: Build installer
         working-directory: app
         run: |

@@ -67,6 +67,7 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
             "data_dir": str(self.dirs.root),
             "database": str(self.dirs.db_file),
             "offline": True,
+            "workers": __import__("uniomr.services.parallel", fromlist=["worker_count"]).worker_count(),
             "question_count_presets": list(QUESTION_COUNT_PRESETS),
         }
 
@@ -623,6 +624,8 @@ METHODS = {
     # phases 5-7: scanning, review, calibration
     "scan.import": "scan_import",
     "scan.process": "scan_process",
+    "scan.process_many": "scan_process_many",
+    "scan.warm_up": "scan_warm_up",
     "scan.list": "scan_list",
     "scan.paper": "scan_paper",
     "scan.review": "scan_review",
