@@ -1,5 +1,7 @@
 import { FileSpreadsheet, FileText, TableProperties } from "lucide-react";
+import { groupLabel, groupTitle } from "@/lib/groups";
 import { SimilarityView } from "./Similarity";
+import { RemarkCompare } from "./RemarkCompare";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
@@ -35,7 +37,7 @@ function ResultsView({ examId }: { examId: number }) {
   const { t } = useI18n();
   const summary = useAsync(() => api.results.summary(examId), [examId]);
   const exam = useAsync(() => api.exams.get(examId), [examId]);
-  const [tab, setTab] = useState<"students" | "questions" | "groups" | "similarity">("students");
+  const [tab, setTab] = useState<"students" | "questions" | "groups" | "similarity" | "remark">("students");
   if (summary.error) return <ErrorPanel error={summary.error} onRetry={summary.reload} />;
   const s = summary.data;
   if (!s) return <Spinner />;
@@ -77,12 +79,13 @@ function ResultsView({ examId }: { examId: number }) {
           </div>
           <Segmented className="mb-3" value={tab} onChange={setTab} options={[
             { value: "students", label: t("rs.tab.students") }, { value: "questions", label: t("rs.tab.questions") },
-            { value: "groups", label: t("rs.tab.groups") }, { value: "similarity", label: t("rs.tab.similarity") },
+            { value: "groups", label: t("rs.tab.groups") }, { value: "similarity", label: t("rs.tab.similarity") }, { value: "remark", label: t("rs.tab.remark") },
           ]} />
           {tab === "students" && <StudentTable examId={examId} />}
-          {tab === "questions" && <QuestionTable examId={examId} versions={exam.data?.version_letters ?? ["A"]} />}
+          {tab === "questions" && <QuestionTable examId={examId} versions={exam.data?.version_letters ?? ["A"]} keyBy={exam.data?.key_by} />}
           {tab === "groups" && <GroupsView examId={examId} />}
           {tab === "similarity" && <SimilarityView examId={examId} />}
+          {tab === "remark" && <RemarkCompare examId={examId} />}
         </>
       )}
     </>
@@ -189,7 +192,7 @@ function StudentDialog({ row, onClose }: { row: ResultRow; onClose: () => void }
   );
 }
 
-function QuestionTable({ examId, versions }: { examId: number; versions: string[] }) {
+function QuestionTable({ examId, versions, keyBy }: { examId: number; versions: string[]; keyBy?: "version" | "stage" | "shift" }) {
   const { t } = useI18n();
   const [version, setVersion] = useState(versions[0] ?? "A");
   const { data } = useAsync<QuestionStat[]>(() => api.results.questions(examId, version), [examId, version]);
@@ -201,8 +204,8 @@ function QuestionTable({ examId, versions }: { examId: number; versions: string[
     <div className="grid gap-4 xl:grid-cols-[1fr_300px]">
       {versions.length > 1 && (
         <div className="flex items-center gap-2 xl:col-span-2">
-          <span className="text-[13px] text-muted">{t("ex.version")}</span>
-          <Segmented value={version} onChange={setVersion} options={versions.map((v) => ({ value: v, label: v }))} />
+          <span className="text-[13px] text-muted">{groupTitle(keyBy, t)}</span>
+          <Segmented value={version} onChange={setVersion} options={versions.map((v) => ({ value: v, label: !keyBy || keyBy === "version" ? v : groupLabel(keyBy, v, t) }))} />
         </div>
       )}
       <Card className="overflow-hidden">

@@ -107,7 +107,7 @@ export interface Exam {
   allow_negative_total: number; status: string; created_at: string; updated_at: string;
   keyed_questions: number; enrolled: number; papers: number; review: number; failed: number; graded: number;
   average_percentage: number | null;
-  versions: number; bonus_marks: number; version_letters: string[]; sheet_versions: string[]; academic_year: string; term: string; keyed_by_version: Record<string, number>; corrections: number;
+  versions: number; bonus_marks: number; version_letters: string[]; sheet_versions: string[]; academic_year: string; term: string; folder_id: number | null; key_by: "version" | "stage" | "shift"; keyed_by_version: Record<string, number>; corrections: number;
 }
 export type KeyPolicy = "normal" | "everyone" | "dropped";
 export interface KeyQuestion { question: number; options: number; labels: string[]; correct: string; marks: number | null; policy: KeyPolicy }
@@ -117,7 +117,7 @@ export interface PaperRow {
   sheet_serial: number | null; student_number_read: string | null; student_id: number | null; alignment_error_mm: number | null;
   error_message: string | null; flags: string[]; full_name: string | null; student_number: string | null;
   score: number | null; percentage: number | null; grade: string | null; unresolved: number;
-  exam_version?: string | null; version_read?: string | null; version_letters?: string[];
+  exam_version?: string | null; version_read?: string | null; version_letters?: string[]; key_by?: "version" | "stage" | "shift";
 }
 export interface RecognizedAnswer {
   paper_id: number; question_no: number; detected: string; ratios: number[]; confidence: number;
@@ -174,7 +174,7 @@ export interface GridRow {
   score: number | null; percentage: number | null; grade: string | null; error_message: string | null; sheet_serial: number | null;
   id_problem: string | null; cells: GridCell[]; exam_version: string | null;
 }
-export interface AnswerGridData { exam_id: number; questions: { q: number; options: number; key: string }[]; rows: GridRow[]; versions: string[]; keys: Record<string, Record<string, string>> }
+export interface AnswerGridData { exam_id: number; questions: { q: number; options: number; key: string }[]; rows: GridRow[]; versions: string[]; key_by?: "version" | "stage" | "shift"; keys: Record<string, Record<string, string>> }
 export interface KeyRead { answers: { question: number; answer: string | null; flag: string; options: number; candidate?: string }[]; version: string | null; unresolved: number; blank: number; multiple: number; file_name: string }
 
 // ------------------------------------------------------------ imported (existing) sheets
@@ -203,3 +203,13 @@ export interface SimilarityPair {
 }
 export interface SimilarityResult { exam_id: number; papers: number; pairs_compared: number; flagged: number; high: number; pairs: SimilarityPair[] }
 export interface GroupsResult { exam_id: number; by: string; grades: string[]; groups: { group: string; count: number; mean: number; median: number; stdev: number | null; highest: number; lowest: number; pass_rate: number; grades: Record<string, number> }[] }
+export interface ExamFolder { id: number; name: string; parent_id: number | null; exams: number; active: number }
+export interface RemarkComparison {
+  file_name: string;
+  detected: { header_row: number; header: string[]; questions: Record<string, number>; id_col: number | null; name_col: number | null; score_col: number | null };
+  students_remark: number; students_uniomr: number; matched: number; only_remark: string[]; only_uniomr: string[];
+  answers_compared: number; answers_agree: number; answer_agreement: number | null; students_identical: number;
+  score_compared: number; score_identical: number; score_agreement: number | null; mean_abs_score_diff: number | null;
+  students: { student_number: string; name: string | null; paper_id: number; uniomr_score: number; remark_score: number | null; score_diff: number | null;
+    differences: { question: number; uniomr: string; remark: string; reviewed: boolean }[] }[];
+}

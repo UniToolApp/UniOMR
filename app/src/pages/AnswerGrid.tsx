@@ -1,4 +1,5 @@
 import { Check, CheckCheck, Eye, FileCheck2, FileUp, KeyRound, RotateCcw } from "lucide-react";
+import { groupLabel, groupTitle } from "@/lib/groups";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -204,7 +205,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
             <tr>
               <th className="sticky start-0 z-30 min-w-[260px] border-b border-border bg-surface px-3 py-2 text-start font-medium text-muted">{t("sc.student")}</th>
               <th className="border-b border-border bg-surface px-2 py-2 font-medium text-muted">{t("sc.score")}</th>
-              {multiV && <th className="border-b border-border bg-surface px-1 py-2 font-medium text-muted">{t("ex.version")}</th>}
+              {multiV && <th className="border-b border-border bg-surface px-1 py-2 font-medium text-muted">{groupTitle(data.key_by, t)}</th>}
               {data.questions.map((q) => (
                 <th key={q.q} className="min-w-[34px] border-b border-border px-0.5 py-1 text-center font-medium">
                   <div className="tabular text-muted">{q.q}</div>
@@ -240,9 +241,9 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
                     <td className="border-b border-border px-1 text-center">
                       <Select compact aria-label={t("ex.version")} title={r.exam_version ? t("ex.version") : t("flag.version_missing")} value={r.exam_version ?? ""}
                         onChange={(e) => void saveVersion(r, e.target.value)}
-                        className={cn("w-14 font-bold", !r.exam_version && KIND_STYLE.noid)}>
+                        className={cn(data.key_by === "version" || !data.key_by ? "w-14 font-bold" : "w-36", !r.exam_version && KIND_STYLE.noid)}>
                         <option value="">?</option>
-                        {data.versions.map((v) => <option key={v} value={v}>{v}</option>)}
+                        {data.versions.map((v) => <option key={v} value={v}>{data.key_by === "version" || !data.key_by ? v : groupLabel(data.key_by, v, t)}</option>)}
                       </Select>
                     </td>
                   )}
@@ -280,7 +281,7 @@ function StatusDot({ status }: { status: GridRow["status"] }) {
 }
 
 /** Step 1 card: read the model-answer sheet and turn it into the answer key. */
-export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"] }: { examId: number; keyed: number; total: number; onSaved: () => void; versions?: string[] }) {
+export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"], keyBy }: { examId: number; keyed: number; total: number; onSaved: () => void; versions?: string[]; keyBy?: "version" | "stage" | "shift" }) {
   const { t } = useI18n();
   const toast = useToast();
   const ref = useRef<HTMLInputElement>(null);
@@ -349,7 +350,7 @@ export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"] }
             {versions.length > 1 && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl bg-accent-soft/50 px-3 py-2 text-[13px]">
                 <span>{t("grid.keyForVersion")}</span>
-                <Segmented value={keyVersion} onChange={setKeyVersion} options={versions.map((v) => ({ value: v, label: v }))} />
+                <Segmented value={keyVersion} onChange={setKeyVersion} options={versions.map((v) => ({ value: v, label: !keyBy || keyBy === "version" ? v : groupLabel(keyBy, v, t) }))} />
                 {read.version ? <span className="text-[12px] text-muted">{t("grid.versionRead", { v: read.version })}</span> : <span className="text-[12px] text-warning">{t("grid.versionNotRead")}</span>}
               </div>
             )}

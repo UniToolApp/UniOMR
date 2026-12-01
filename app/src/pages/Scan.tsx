@@ -1,4 +1,5 @@
 import { Users, AlertTriangle, ArrowLeft, Bug, Check, ChevronRight, FileUp, KeyRound, Play, RotateCcw, ScanLine, Square, Trash2 } from "lucide-react";
+import { groupLabel, groupTitle } from "@/lib/groups";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,8 @@ import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, EmptyState, PageHeader, Segmented, Spinner, Switch } from "@/components/ui/misc";
 import { AnswerGrid, KeySheetCard } from "./AnswerGrid";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/confirm";
+import { Checkbox } from "@/components/ui/check";
 import { api, fileToBase64, isTauri, pickOpenPaths } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
@@ -52,6 +55,8 @@ export function ScanPage({ examId, reviewId }: { examId?: number; reviewId?: num
 
 function ScanBoard({ examId }: { examId: number }) {
   const { t } = useI18n();
+  const [shift, setShift] = useState("M");
+  const confirm = useConfirm();
   const toast = useToast();
   const exam = useAsync(() => api.exams.get(examId), [examId]);
   const papers = useAsync(() => api.scan.list(examId), [examId]);
@@ -100,7 +105,7 @@ function ScanBoard({ examId }: { examId: number }) {
 
   const importFiles = async (files: ({ path: string } | { name: string; data_base64: string })[]) => {
     try {
-      const r = await api.scan.import(examId, files);
+      const r = await api.scan.import(examId, files, exam.data?.key_by === "shift" ? shift : undefined);
       toast("success", `${t("sc.imported", { n: r.added.length })}${r.duplicates.length ? ` · ${t("sc.dupSkipped", { n: r.duplicates.length })}` : ""}`);
       for (const e of r.errors) toast("error", `${e.file}: ${e.error}`);
       await papers.reload();
@@ -124,7 +129,7 @@ function ScanBoard({ examId }: { examId: number }) {
   return (
     <>
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
-        {exam.data && <KeySheetCard examId={examId} versions={exam.data.version_letters} keyed={exam.data.keyed_questions} total={exam.data.question_count} onSaved={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
+        {exam.data && <KeySheetCard examId={examId} versions={exam.data.version_letters} keyBy={exam.data.key_by} keyed={exam.data.keyed_questions} total={exam.data.question_count} onSaved={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
         <Card className="flex flex-col gap-3 p-5">
           <div className="flex items-start gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong"><Users className="size-5" /></span>
@@ -140,6 +145,12 @@ function ScanBoard({ examId }: { examId: number }) {
             e.target.value = "";
             if (fs.length) await importFiles(await Promise.all(fs.map(async (f) => ({ name: f.name, data_base64: await fileToBase64(f) }))));
           }} />
+          {exam.data?.key_by === "shift" && (exam.data.version_letters?.length ?? 1) > 1 && (
+            <div className="flex w-full items-center gap-2 text-[13px]">
+              <span className="text-muted">{t("grp.importShift")}</span>
+              <Segmented value={shift} onChange={setShift} options={exam.data.version_letters.map((v) => ({ value: v, label: groupLabel("shift", v, t) }))} />
+            </div>
+          )}
           <Button variant="primary" size="lg" onClick={pick} disabled={!!progress}><FileUp />{t("sc.import")}</Button>
           <Button onClick={() => process(pending)} disabled={!!progress || !pending.length}><Play />{t("sc.processAll", { n: pending.length })}</Button>
           <Button onClick={() => process(failed)} disabled={!!progress || !failed.length}><RotateCcw />{t("sc.retryFailed", { n: failed.length })}</Button>
@@ -152,7 +163,7 @@ function ScanBoard({ examId }: { examId: number }) {
           )}
           <span className="flex-1" />
           {selected.size > 0 && <Button size="sm" variant="danger" onClick={async () => {
-            if (!confirm(t("sc.deleteConfirm", { n: selected.size }))) return;
+            if (!(await confirm({ message: t("sc.deleteConfirm", { n: selected.size }), danger: true, ok: t("common.delete") }))) return;
             await api.scan.remove([...selected]);
             setSelected(new Set());
             await papers.reload();
@@ -185,7 +196,7 @@ function ScanBoard({ examId }: { examId: number }) {
             <table className="w-full text-[13px]">
               <thead className="sticky top-0 bg-surface-2 text-[12px] text-muted">
                 <tr>
-                  <th className="w-8 px-3 py-2"><input type="checkbox" aria-label="all" onChange={(e) => setSelected(e.target.checked ? new Set(shown.map((r) => r.id)) : new Set())} /></th>
+                  <th className="w-8 px-3 py-2"><Checkbox aria-label="all" checked={shown.length > 0 && selected.size === shown.length} indeterminate={selected.size > 0 && selected.size < shown.length} onChange={(v) => setSelected(v ? new Set(shown.map((r) => r.id)) : new Set())} /></th>
                   {["sc.file", "sc.serial", "sc.student", "sc.score", "sc.flags"].map((k) => <th key={k} className="px-3 py-2 text-start font-medium">{t(k as TKey)}</th>)}
                   <th />
                 </tr>
@@ -207,7 +218,7 @@ function PaperLine({ p, examId, checked, onCheck }: { p: PaperRow; examId: numbe
   const canReview = p.status !== "pending" && p.status !== "failed";
   return (
     <tr className="hover:bg-surface-2/60">
-      <td className="px-3 py-2"><input type="checkbox" aria-label={p.file_name} checked={checked} onChange={(e) => onCheck(e.target.checked)} /></td>
+      <td className="px-3 py-2"><Checkbox aria-label={p.file_name} checked={checked} onChange={onCheck} /></td>
       <td className="px-3 py-2"><div className="max-w-56 truncate" dir="ltr">{p.file_name}{p.page_index ? ` · p${p.page_index + 1}` : ""}</div>
         <Badge tone={STATUS_TONE[p.status]}>{t(`sc.status.${p.status}` as TKey)}</Badge></td>
       <td className="tabular px-3 py-2 text-muted">{p.sheet_serial ?? "—"}</td>
@@ -228,6 +239,7 @@ function PaperLine({ p, examId, checked, onCheck }: { p: PaperRow; examId: numbe
 // ------------------------------------------------------------------ review
 function Review({ examId, paperId }: { examId: number; paperId: number }) {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const toast = useToast();
   const { data, error, reload, setData } = useAsync(() => api.scan.paper(paperId), [paperId]);
   const exam = useAsync<Exam>(() => api.exams.get(examId), [examId]);
@@ -294,7 +306,7 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
         <span className="flex-1" />
         <Button size="sm" variant="ghost" onClick={async () => { try { setDebug(await api.scan.debug(paperId)); } catch (e) { toast("error", (e as Error).message); } }}><Bug />{t("rv.debug")}</Button>
         <Button size="sm" variant="ghost" onClick={async () => {
-          if (!confirm(t("rv.keyConfirm"))) return;
+          if (!(await confirm({ message: t("rv.keyConfirm") }))) return;
           try { await save(false); await api.exams.keyFromPaper(examId, paperId); toast("success", t("ex.keySaved")); void reload(); } catch (e) { toast("error", (e as Error).message); }
         }}><KeyRound />{t("rv.useAsKey")}</Button>
         <Button onClick={() => save(false)} disabled={busy}>{t("rv.saveOnly")}</Button>
@@ -349,8 +361,8 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
             <div className="text-[12px] text-muted">{t("rv.read")}: <span className="tabular">{data.paper.student_number_read ?? "—"}</span>{data.paper.full_name && <> · <span dir="auto" className="font-medium text-fg">{data.paper.full_name}</span></>}</div>
             {(data.paper.version_letters?.length ?? 1) > 1 && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-[13px] font-medium">{t("ex.version")}</span>
-                <Segmented value={ver} onChange={setVer} options={data.paper.version_letters!.map((v) => ({ value: v, label: v }))} />
+                <span className="text-[13px] font-medium">{groupTitle(data.paper.key_by, t)}</span>
+                <Segmented value={ver} onChange={setVer} options={data.paper.version_letters!.map((v) => ({ value: v, label: data.paper.key_by === "version" ? v : groupLabel(data.paper.key_by, v, t) }))} />
                 {!ver && <span className="text-[12px] text-warning">{t("flag.version_missing")}</span>}
                 {data.paper.version_read && <span className="text-[12px] text-muted">{t("grid.versionRead", { v: data.paper.version_read })}</span>}
               </div>

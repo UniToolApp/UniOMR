@@ -8,7 +8,7 @@ import type {
   Calibration, Exam, FileOut, ImportSummary, KeyData, KeyPolicy, OmrParams, PaperDetail, PaperRow, QuestionStat,
   ResultRow, ResultSummary, Student, StudentFacets, StudentResult,
   BackupFile, DashboardStats, Design, ExportResult, Issue, Layout, LogEntry, Profile,
-  SelfTestResult, SystemInfo, Template, TemplateSummary, SimilarityResult, GroupsResult,
+  SelfTestResult, SystemInfo, Template, TemplateSummary, SimilarityResult, GroupsResult, ExamFolder, RemarkComparison,
 } from "./types";
 
 export class EngineError extends Error {
@@ -94,6 +94,15 @@ export const api = {
     restore: (path: string) => call<{ restored: boolean }>("backup.restore", { path }),
   },
   logs: (limit = 50) => call<LogEntry[]>("logs.recent", { limit }),
+  compare: {
+    remark: (exam_id: number, file: { path: string } | { name: string; data_base64: string }, id_col?: number, score_col?: number) =>
+      call<RemarkComparison>("compare.remark", { exam_id, file, id_col, score_col }),
+  },
+  folders: {
+    list: () => call<ExamFolder[]>("folders.list"),
+    save: (name: string, id?: number) => call<ExamFolder>("folders.save", { name, id }),
+    remove: (id: number) => call<{ deleted: boolean; exams_moved_out: number }>("folders.delete", { id }),
+  },
   students: {
     list: (p: { search?: string; department?: string; exam_id?: number } = {}) => call<Student[]>("students.list", p),
     facets: () => call<StudentFacets>("students.facets"),
@@ -120,8 +129,8 @@ export const api = {
       call<ExportResult>("exams.export_sheets", p),
   },
   scan: {
-    import: (exam_id: number, files: ({ path: string } | { name: string; data_base64: string })[]) =>
-      call<{ added: number[]; duplicates: { file: string; page: number; paper_id: number }[]; errors: { file: string; error: string }[] }>("scan.import", { exam_id, files }),
+    import: (exam_id: number, files: ({ path: string } | { name: string; data_base64: string })[], group?: string) =>
+      call<{ added: number[]; duplicates: { file: string; page: number; paper_id: number }[]; errors: { file: string; error: string }[] }>("scan.import", { exam_id, files, group }),
     process: (paper_id: number) => call<PaperDetail>("scan.process", { paper_id }),
     processMany: (paper_ids: number[]) => call<PaperRow[]>("scan.process_many", { paper_ids }),
     warmUp: () => call<{ workers: number }>("scan.warm_up"),

@@ -478,25 +478,32 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
               </>
             )}
           </div>
-          {/* Layout check: one status line, details on demand. */}
-          <div className="border-t border-border">
-            <button type="button" onClick={() => setShowIssues((v) => !v)} aria-expanded={showIssues}
-              className={cn("flex w-full items-center gap-2 px-4 py-2.5 text-start text-[12.5px]", errors ? "text-danger" : issues.length ? "text-warning" : "text-success")}>
-              {errors ? <XCircle className="size-4" /> : <CheckCircle2 className="size-4" />}
-              <span className="flex-1 font-medium">
-                {errors ? t("sd.statusErrors", { n: errors }) : issues.length ? t("sd.statusWarnings", { n: issues.length }) : t("sd.statusOk")}
-              </span>
-              {preview && <span className="mono text-[11px] text-muted">{preview.layout.layout_id}</span>}
-            </button>
-            {showIssues && issues.length > 0 && (
-              <div className="max-h-56 overflow-y-auto border-t border-border">
-                <IssuesList issues={issues} onSelect={setSelected} />
-              </div>
-            )}
-          </div>
         </aside>
-        <div ref={scrollRef} className="flex min-w-0 flex-1 overflow-auto bg-canvas" onPointerDown={(e) => e.target === e.currentTarget && setSelected(undefined)}>
+        <div className="relative flex min-w-0 flex-1">
+        <div ref={scrollRef} className="designer-desk flex min-w-0 flex-1 overflow-auto" onPointerDown={(e) => e.target === e.currentTarget && setSelected(undefined)}>
           <Canvas design={design} layout={preview?.layout} png={preview?.png} issues={issues} zoom={zoom} selection={selection} rendering={rendering} onSelect={setSelected} onChangeBlock={changeBlock} onMoveGroup={moveGroup} sameSizeLabel={{ w: t("sd.sameW"), h: t("sd.sameH") }} />
+        </div>
+        {/* Layout check: hidden until asked for. */}
+        <div className="pointer-events-none absolute bottom-4 end-5 flex flex-col items-end gap-2">
+          {showIssues && (
+            <div role="dialog" aria-label={t("des.issues")} className="pointer-events-auto w-[360px] overflow-hidden rounded-xl border border-border bg-surface shadow-[0_18px_48px_-12px_rgb(15_23_42/0.35)]">
+              <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+                <span className="text-[13px] font-semibold">{t("des.issues")}</span>
+                {preview && <span className="mono text-[11px] text-muted">{preview.layout.layout_id}</span>}
+              </div>
+              <div className="max-h-72 overflow-y-auto">
+                {issues.length ? <IssuesList issues={issues} onSelect={(id) => { setSelected(id ?? undefined); setShowIssues(false); }} />
+                  : <p className="flex items-center gap-2 px-4 py-4 text-[13px] text-success"><CheckCircle2 className="size-4" />{t("sd.statusOk")}</p>}
+              </div>
+            </div>
+          )}
+          <button type="button" onClick={() => setShowIssues((v) => !v)} aria-expanded={showIssues}
+            className={cn("pointer-events-auto flex items-center gap-2 rounded-full border bg-surface/95 px-3.5 py-2 text-[12.5px] font-medium shadow-[0_6px_20px_-6px_rgb(15_23_42/0.35)] backdrop-blur transition-colors hover:bg-surface",
+              errors ? "border-danger/40 text-danger" : issues.length ? "border-warning/40 text-warning" : "border-border text-success")}>
+            {errors ? <XCircle className="size-4" /> : <CheckCircle2 className="size-4" />}
+            {errors ? t("sd.statusErrors", { n: errors }) : issues.length ? t("sd.statusWarnings", { n: issues.length }) : t("sd.checkOk")}
+          </button>
+        </div>
         </div>
       </div>
 

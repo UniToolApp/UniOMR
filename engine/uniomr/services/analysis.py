@@ -80,7 +80,7 @@ class AnalysisMixin:
         data = []
         for r in self.results_list(exam["id"]):  # type: ignore[attr-defined]
             d = {**r, "student_number": r["student_number"] or r["student_number_read"] or "", "attendance": present,
-                 "passed": yes if r["percentage"] >= row["pass_percentage"] else no, "exam_version": r.get("exam_version") or "A"}
+                 "passed": yes if r["percentage"] >= row["pass_percentage"] else no, "exam_version": r.get("exam_version") or ""}
             data.append(d)
         if include_absent:
             for s in self.db.all("""SELECT s.* FROM exam_students es JOIN students s ON s.id = es.student_id

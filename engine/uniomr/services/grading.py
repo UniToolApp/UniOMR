@@ -20,6 +20,7 @@ from typing import Any
 
 from ..db.database import utcnow
 from .base import ServiceError
+from .groups import default_group, group_ids
 from .exams import grade_for
 
 LETTERS = "ABCDE"
@@ -65,10 +66,11 @@ class GradingMixin:
 
     @staticmethod
     def _paper_version(paper: dict, exam: dict) -> str | None:
-        """The version a paper is graded with; None = unknown (needs review)."""
-        if int(exam["versions"] or 1) <= 1:
-            return "A"
-        return paper["exam_version"] or None
+        """The key group a paper is graded with; None = unknown (needs review)."""
+        ids = group_ids(exam)
+        if len(ids) == 1:
+            return ids[0]
+        return paper["exam_version"] if paper["exam_version"] in ids else None
 
     def grade_paper(self, paper_id: int) -> dict | None:
         paper = self.db.one("SELECT * FROM scanned_papers WHERE id = ?", (int(paper_id),))
@@ -192,11 +194,11 @@ class GradingMixin:
         exam = self.db.one("SELECT * FROM exams WHERE id = ?", (int(exam_id),))
         if not exam:
             raise ServiceError("not_found", "Examination not found")
-        version = (version or "A").upper()[:1]
+        version = (version or default_group(exam)).upper()[:1]
         krows = self._key_rows(exam["id"], version)
         keys = {q: (k["correct"], k["marks"]) for q, k in krows.items()}
-        papers = self.db.all("SELECT r.paper_id, r.score FROM results r WHERE r.exam_id = ? AND COALESCE(r.exam_version, 'A') = ? "
-                             "ORDER BY r.score DESC", (exam["id"], version))
+        papers = self.db.all("SELECT r.paper_id, r.score FROM results r WHERE r.exam_id = ? AND COALESCE(r.exam_version, ?) = ? "
+                             "ORDER BY r.score DESC", (exam["id"], default_group(exam), version))
         n = len(papers)
         k = max(1, math.ceil(n * 0.27)) if n >= 4 else 0
         upper = {p["paper_id"] for p in papers[:k]}
@@ -253,7 +255,7 @@ class GradingMixin:
         if not paper:
             raise ServiceError("not_found", "Paper not found")
         exam = self.db.one("SELECT * FROM exams WHERE id = ?", (paper["exam_id"],))
-        version = self._paper_version(paper, exam) or "A"
+        version = self._paper_version(paper, exam) or default_group(exam)
         keys = self._key_rows(exam["id"], version)
         res = self.db.one("SELECT * FROM results WHERE paper_id = ?", (paper["id"],))
         items = []

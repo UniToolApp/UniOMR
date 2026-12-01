@@ -1,5 +1,6 @@
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { RadioDot } from "./ui/check";
 
 /** Which exam version to print on the sheets: none (the student shades it),
  * one fixed version (printed already shaded), or alternating A, B, A, B … */
@@ -18,7 +19,8 @@ export function PrintVersionPicker({ letters, value, onChange }: { letters: stri
         {options.map((o) => (
           <label key={o.value || "none"} className={cn("flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-[13px]",
             value === o.value ? "border-accent bg-accent-soft/60" : "border-border hover:bg-surface-2")}>
-            <input type="radio" name="print-version" checked={value === o.value} onChange={() => onChange(o.value)} className="mt-0.5 accent-[var(--accent)]" />
+            <input type="radio" name="print-version" checked={value === o.value} onChange={() => onChange(o.value)} className="sr-only" />
+            <RadioDot checked={value === o.value} />
             <span><span className="block font-medium">{o.label}</span><span className="block text-[12px] text-muted">{o.hint}</span></span>
           </label>
         ))}

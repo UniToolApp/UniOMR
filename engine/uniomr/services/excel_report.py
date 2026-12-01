@@ -31,6 +31,7 @@ from datetime import datetime
 from typing import Any
 
 from .grading import effective_answer, score_answer
+from .groups import group_ids
 
 L = {
     "grades": ("Student Grades", "درجات الطلاب"),
@@ -142,7 +143,7 @@ def build_workbook(svc: Any, exam_id: int, lang: str = "ar") -> bytes:
     exam_row = svc.db.one("SELECT * FROM exams WHERE id = ?", (int(exam_id),))
     exam = svc.exams_get(exam_id)
     rows = svc.results_list(exam_id)
-    vletters = list("ABCD"[: int(exam_row["versions"] or 1)])
+    vletters = group_ids(exam_row)
     multi_v = len(vletters) > 1
     vkeys = {v: svc._key_rows(exam_row["id"], v) for v in vletters}
     lay = svc.db.one("SELECT layout_json FROM sheet_layouts WHERE id = ?", (exam_row["layout_ref"],))
@@ -150,7 +151,7 @@ def build_workbook(svc: Any, exam_id: int, lang: str = "ar") -> bytes:
     questions = sorted(n_opts) or sorted({q for k in vkeys.values() for q in k})
 
     def pver(r) -> str:
-        return r.get("exam_version") or "A"
+        return r.get("exam_version") or vletters[0]
 
     def kinfo(v: str, q: int) -> dict | None:
         return vkeys.get(v, {}).get(q)
@@ -391,7 +392,7 @@ def build_workbook(svc: Any, exam_id: int, lang: str = "ar") -> bytes:
     # ---------------------------------------------------- 4. test statistics
     ws = new_sheet("stats", 2)
     header(ws, 4, [t("statistic"), t("value")], [42, 18])
-    possible = sum(qmarks("A", q) for q, k in vkeys["A"].items() if k["policy"] != "dropped")
+    possible = sum(qmarks(vletters[0], q) for q, k in vkeys[vletters[0]].items() if k["policy"] != "dropped")
     var = statistics.pvariance(totals) if n > 1 else 0.0
     sum_pq = sum(p * (1 - p) for p in p_values)
     kq = len(p_values)

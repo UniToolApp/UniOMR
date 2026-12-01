@@ -236,3 +236,20 @@ z >= 3.5, EEIC >= 8), check (H-H >= 0.8, z >= 3.5, EEIC >= 6). On simulated
 classes (80 students, 50 questions) a student copying 70 % of a weak
 student's paper is caught 19/20 times with about one false flag per ten
 classes. It is presented as an indication, never proof.
+
+## Answer-key groups, folders and the Remark comparison
+
+* `services/groups.py`: an exam's keys are grouped by `exams.key_by` —
+  `version` (A-D, read from the sheet's version field), `stage` (1-4, from the
+  matched student's stage in the student list, Arabic ordinals or digits) or
+  `shift` (M/E, chosen when scans are imported, `scan.import(group=…)`). Group
+  ids live where version letters did (answer_keys.version,
+  scanned_papers.exam_version, results.exam_version). Switching the grouping
+  keeps keys by position (first group's key stays the first group's key).
+* `exam_folders` (migration 005) organise exams; deleting a folder keeps its
+  exams. Name, folder, year and term changes no longer trigger a regrade.
+* `services/remark_compare.py` reads a Remark Office OMR export (xlsx/csv),
+  detects the header row and the student-ID / question / score columns
+  (overridable), normalises answers (A-E, Arabic letters, 1-5, multiples,
+  blanks), matches students by ID and reports answer agreement, identical
+  papers, score agreement and every differing question.

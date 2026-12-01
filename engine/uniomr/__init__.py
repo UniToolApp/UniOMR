@@ -13,4 +13,4 @@ The engine is a self-contained, fully offline Python package. It owns:
 It has no network code and no machine-learning dependencies.
 """
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"

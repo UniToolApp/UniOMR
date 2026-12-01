@@ -5,6 +5,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { portalHost } from "./overlay";
 
 /**
  * Drop-down list drawn by the app (the browser's native list cannot be
@@ -190,7 +191,7 @@ export function Select({ value, onChange, children, className, id, disabled, tit
             );
           })}
         </ul>,
-        document.body,
+        portalHost(btn.current),
       )}
     </>
   );

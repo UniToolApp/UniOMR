@@ -10,6 +10,7 @@ import { useI18n } from "@/lib/i18n";
 import type { ExportResult } from "@/lib/types";
 import { cn, formatBytes } from "@/lib/utils";
 import { PrintVersionPicker } from "@/components/PrintVersion";
+import { RadioDot } from "@/components/ui/check";
 
 export function ExportDialog({ templateId, templateName, open, onClose, onExported, versions = [] }: { templateId: number; templateName: string; open: boolean; onClose: () => void; onExported?: () => void; versions?: string[] }) {
   const { t } = useI18n();
@@ -81,7 +82,8 @@ export function ExportDialog({ templateId, templateName, open, onClose, onExport
             <legend className="mb-1.5 text-[13px] font-medium">{t("exp.mode")}</legend>
             {[false, true].map((n) => (
               <label key={String(n)} className={cn("flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-[13px]", numbered === n ? "border-accent bg-accent-soft/50" : "border-border")}>
-                <input type="radio" name="exp-mode" checked={numbered === n} onChange={() => setNumbered(n)} className="mt-0.5 accent-[var(--accent)]" />
+                <input type="radio" name="exp-mode" checked={numbered === n} onChange={() => setNumbered(n)} className="sr-only" />
+                <RadioDot checked={numbered === n} />
                 {n ? t("exp.numbered") : t("exp.master")}
               </label>
             ))}

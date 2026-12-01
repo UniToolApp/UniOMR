@@ -81,9 +81,11 @@ export function Sidebar({ active }: { active: string }) {
         </a>
       )}
       <div className="border-t border-white/5 px-5 py-3.5 text-[11.5px] leading-snug text-sidebar-muted">
-        <span className="me-1.5 inline-block size-1.5 rounded-full bg-accent-on-dark align-middle" />
-        {t("app.offline")}
-        <div className="tabular mt-1 opacity-80" dir="ltr">v{__APP_VERSION__}</div>
+        <div dir="ltr" className="text-start leading-relaxed">
+          <div className="text-[10.5px] uppercase tracking-[0.08em] text-sidebar-muted/80">Designed by</div>
+          <div className="text-[12.5px] font-semibold text-sidebar-fg">Eng. Ali Ahmed Ali</div>
+          <div className="tabular mt-0.5 text-[11px] opacity-70">UniOMR v{__APP_VERSION__}</div>
+        </div>
       </div>
     </aside>
   );

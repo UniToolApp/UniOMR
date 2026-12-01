@@ -13,6 +13,7 @@ from ..db.database import utcnow
 from ..design.compiler import has_errors
 from ..design.imported import compile_any, is_imported, normalize_any
 from ..pdf.renderer import SheetRenderError, render_pdf
+from .groups import KEY_BY, default_group, group_ids, key_by
 from .base import ServiceError, b64, clean_str, safe_filename
 
 DEFAULT_SCALE = [
@@ -69,7 +70,8 @@ class ExamsMixin:
         lay_json = self.db.scalar("SELECT layout_json FROM sheet_layouts WHERE id = ?", (row["layout_ref"],))
         vf = (json.loads(lay_json).get("version_field") if lay_json else None) or {}
         out["sheet_versions"] = [o["value"] for o in vf.get("options", [])]
-        out["version_letters"] = list("ABCD"[: int(row["versions"] or 1)])
+        out["version_letters"] = group_ids(row)
+        out["key_by"] = key_by(row)
         out["keyed_by_version"] = {v: by_version.get(v, 0) for v in out["version_letters"]}
         out["corrections"] = self.db.scalar("SELECT COUNT(*) FROM answer_keys WHERE exam_id = ? AND policy != 'normal'", (row["id"],))
         out["enrolled"] = self.db.scalar("SELECT COUNT(*) FROM exam_students WHERE exam_id = ?", (row["id"],))
@@ -98,6 +100,22 @@ class ExamsMixin:
         for k, n in (("description", 1000), ("exam_code", 40), ("exam_date", 40), ("academic_year", 20), ("term", 40)):
             if k in p:
                 out[k] = clean_str(p[k], n)
+        if "folder_id" in p:
+            fid = p["folder_id"]
+            if fid in (None, "", 0):
+                out["folder_id"] = None
+            else:
+                try:
+                    out["folder_id"] = int(fid)
+                except (TypeError, ValueError):
+                    errors["folder_id"] = "Invalid folder"
+                else:
+                    if not self.db.scalar("SELECT 1 FROM exam_folders WHERE id = ?", (out["folder_id"],)):
+                        errors["folder_id"] = "Folder not found"
+        if "key_by" in p:
+            if p["key_by"] not in KEY_BY:
+                errors["key_by"] = "Invalid"
+            out["key_by"] = p["key_by"]
         if "versions" in p:
             try:
                 out["versions"] = int(p["versions"])
@@ -148,6 +166,34 @@ class ExamsMixin:
         return [self._exam_out(r) for r in self.db.all(
             "SELECT * FROM exams ORDER BY academic_year DESC, term, created_at DESC, id DESC")]
 
+    # ---------------------------------------------------------------- folders
+    def folders_list(self) -> list[dict]:
+        return self.db.all("""SELECT f.id, f.name, f.parent_id, f.created_at,
+                                     (SELECT COUNT(*) FROM exams e WHERE e.folder_id = f.id) AS exams,
+                                     (SELECT COUNT(*) FROM exams e WHERE e.folder_id = f.id AND e.status != 'closed') AS active
+                              FROM exam_folders f ORDER BY f.name COLLATE NOCASE""")
+
+    def folders_save(self, name: str, id: int | None = None, parent_id: int | None = None) -> dict:
+        name = clean_str(name, 80)
+        if not name:
+            raise ServiceError("validation", "A folder needs a name", {"name": "Required"})
+        if id:
+            if not self.db.scalar("SELECT 1 FROM exam_folders WHERE id = ?", (int(id),)):
+                raise ServiceError("not_found", "Folder not found")
+            self.db.execute("UPDATE exam_folders SET name = ? WHERE id = ?", (name, int(id)))
+            fid = int(id)
+        else:
+            fid = self.db.execute("INSERT INTO exam_folders(name, parent_id, created_at) VALUES (?,?,?)",
+                                  (name, int(parent_id) if parent_id else None, utcnow())).lastrowid
+        return next(f for f in self.folders_list() if f["id"] == fid)
+
+    def folders_delete(self, id: int) -> dict:
+        """Delete a folder; its examinations are kept (moved out of it)."""
+        n = self.db.scalar("SELECT COUNT(*) FROM exams WHERE folder_id = ?", (int(id),))
+        self.db.execute("UPDATE exams SET folder_id = NULL WHERE folder_id = ?", (int(id),))
+        self.db.execute("DELETE FROM exam_folders WHERE id = ?", (int(id),))
+        return {"deleted": True, "exams_moved_out": n}
+
     def exams_years(self) -> dict:
         """Academic years and terms in use (newest first) for the archive filter."""
         rows = self.db.all("SELECT academic_year, term, COUNT(*) AS n, SUM(status = 'closed') AS archived FROM exams "
@@ -180,7 +226,22 @@ class ExamsMixin:
         if vals:
             sets = ", ".join(f"{k} = ?" for k in vals)
             self.db.execute(f"UPDATE exams SET {sets}, updated_at = ? WHERE id = ?", (*vals.values(), utcnow(), row["id"]))
-            self.results_recompute(row["id"])  # type: ignore[attr-defined]
+            new = {**row, **vals}
+            old_ids, new_ids = group_ids(row), group_ids(new)
+            if old_ids != new_ids:
+                # Keys follow their position: the first group's key stays the
+                # first group's key when switching e.g. versions -> stages.
+                with self.db.transaction() as c:
+                    for o, n in zip(old_ids, new_ids):
+                        if o != n:
+                            c.execute("UPDATE OR IGNORE answer_keys SET version = ? WHERE exam_id = ? AND version = ?", (n, row["id"], o))
+                            c.execute("UPDATE scanned_papers SET exam_version = ? WHERE exam_id = ? AND exam_version = ?", (n, row["id"], o))
+                if key_by(new) == "stage":
+                    self._assign_stage_groups(row["id"])  # type: ignore[attr-defined]
+            grading = {"marks_per_question", "negative_marking", "unanswered_policy", "multi_mark_policy", "allow_negative_total",
+                       "grading_scale_json", "pass_percentage", "versions", "bonus_marks", "key_by"}
+            if grading & set(vals):  # name, folder, year… don't need a regrade
+                self.results_recompute(row["id"])  # type: ignore[attr-defined]
         return self.exams_get(row["id"])
 
     def exams_delete(self, id: int) -> dict:
@@ -196,7 +257,7 @@ class ExamsMixin:
         cols = {k: row[k] for k in ("description", "exam_code", "exam_date", "template_id", "layout_ref", "question_count",
                                     "marks_per_question", "negative_marking", "unanswered_policy", "multi_mark_policy",
                                     "grading_scale_json", "pass_percentage", "allow_negative_total", "versions", "bonus_marks",
-                                    "academic_year", "term")}
+                                    "academic_year", "term", "folder_id")}
         cols.update(name=new_name, status="draft", created_at=now, updated_at=now)
         with self.db.transaction() as c:
             new_id = c.execute(f"INSERT INTO exams({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
@@ -209,8 +270,8 @@ class ExamsMixin:
 
     # ---------------------------------------------------------------- key
     def _version(self, row: dict, version: str | None) -> str:
-        v = str(version or "A").upper()[:1]
-        if v not in "ABCD"[: int(row["versions"] or 1)]:
+        v = str(version or default_group(row)).upper()[:1]
+        if v not in group_ids(row):
             raise ServiceError("validation", f"This examination has no version {v}")
         return v
 
@@ -230,7 +291,7 @@ class ExamsMixin:
                 "marks": k["marks"] if k else None,
                 "policy": k["policy"] if k else "normal",
             })
-        return {"exam_id": row["id"], "version": v, "versions": list("ABCD"[: int(row["versions"] or 1)]), "questions": questions}
+        return {"exam_id": row["id"], "version": v, "versions": group_ids(row), "key_by": key_by(row), "questions": questions}
 
     def exams_set_key(self, id: int, answers: dict[str, Any], version: str = "A") -> dict:
         """``answers``: {question_no: "B" | "AC" | "" | {"correct": "B", "marks": 2, "policy": "normal"}}.

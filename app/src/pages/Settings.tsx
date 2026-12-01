@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardHeader, Field, PageHeader, Segmented, Spinner } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/confirm";
 import { api, isTauri, pickOpenPath, pickSavePath } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { ACCENTS, useTheme, type ThemeMode } from "@/lib/theme";
@@ -12,6 +13,7 @@ import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 export function SettingsPage() {
   const { t, lang, setLang } = useI18n();
+  const confirm = useConfirm();
   const { mode, setMode, accent, setAccent } = useTheme();
   const toast = useToast();
   const info = useAsync(() => api.systemInfo(), []);
@@ -103,7 +105,7 @@ export function SettingsPage() {
                     <div dir="ltr" className="truncate text-start text-[12px]">{b.name}</div>
                     <div className="text-[11.5px] text-muted">{formatDate(b.created, lang)} · {formatBytes(b.bytes)}</div>
                   </div>
-                  <Button size="sm" variant="danger" disabled={busy} onClick={() => { if (confirm(t("set.restoreConfirm"))) void run(() => api.backup.restore(b.path), t("set.restored")); }}>
+                  <Button size="sm" variant="danger" disabled={busy} onClick={async () => { if (await confirm({ message: t("set.restoreConfirm"), danger: true, ok: t("set.restore") })) void run(() => api.backup.restore(b.path), t("set.restored")); }}>
                     <RotateCcw />{t("set.restore")}
                   </Button>
                 </li>
@@ -114,7 +116,7 @@ export function SettingsPage() {
             <div className="border-t border-border px-5 py-3">
               <Button size="sm" variant="ghost" disabled={busy} onClick={async () => {
                 const p = await pickOpenPath(["sqlite3", "db"], "SQLite");
-                if (p && confirm(t("set.restoreConfirm"))) await run(() => api.backup.restore(p), t("set.restored"));
+                if (p && (await confirm({ message: t("set.restoreConfirm"), danger: true, ok: t("set.restore") }))) await run(() => api.backup.restore(p), t("set.restored"));
               }}><FolderOpen />{t("set.restoreFile")}</Button>
             </div>
           )}

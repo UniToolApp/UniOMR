@@ -28,6 +28,7 @@ from .base import ServiceError, b64, safe_filename
 from .exams import ExamsMixin
 from .grading import GradingMixin
 from .analysis import AnalysisMixin
+from .remark_compare import RemarkCompareMixin
 from .similarity import SimilarityMixin
 from .updates import UpdatesMixin
 from .reports import ReportsMixin
@@ -55,7 +56,7 @@ def _safe_filename(name: str) -> str:
     return safe_filename(name)
 
 
-class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin, ReportsMixin, UpdatesMixin, SimilarityMixin, AnalysisMixin):
+class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin, ReportsMixin, UpdatesMixin, SimilarityMixin, AnalysisMixin, RemarkCompareMixin):
     def __init__(self, dirs: DataDirs | None = None) -> None:
         self.dirs = (dirs or DataDirs()).ensure()
         self._backup_before_upgrade()
@@ -735,7 +736,11 @@ METHODS = {
     "updates.check": "updates_check",
     "backup.auto": "backup_auto",
     "results.similarity": "results_similarity",
+    "compare.remark": "compare_remark",
     "exams.years": "exams_years",
+    "folders.list": "folders_list",
+    "folders.save": "folders_save",
+    "folders.delete": "folders_delete",
     "results.groups": "results_groups",
     "reports.export": "reports_export",
     "reports.export_columns": "reports_export_columns",

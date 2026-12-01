@@ -13,13 +13,16 @@ try {
   /* storage unavailable */
 }
 import { ToastProvider } from "./components/ui/toast";
+import { ConfirmProvider } from "./components/ui/confirm";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ThemeProvider>
       <I18nProvider>
         <ToastProvider>
-          <App />
+          <ConfirmProvider>
+            <App />
+          </ConfirmProvider>
         </ToastProvider>
       </I18nProvider>
     </ThemeProvider>

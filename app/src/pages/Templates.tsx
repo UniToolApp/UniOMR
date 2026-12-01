@@ -7,6 +7,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, EmptyState, Field, PageHeader, Segmented, Spinner } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/confirm";
 import { api, EngineError, fileToBase64 } from "@/lib/engine";
 import { useI18n } from "@/lib/i18n";
 import { hashQuery, navigate } from "@/lib/router";
@@ -141,6 +142,7 @@ export function ImportSheetDialog({ open, onClose, onBack }: { open: boolean; on
 
 export function TemplatesPage() {
   const { t, lang } = useI18n();
+  const confirm = useConfirm();
   const toast = useToast();
   const { data, error, loading, reload } = useAsync(() => api.templates.list(), []);
   const [creating, setCreating] = useState(false);
@@ -204,7 +206,7 @@ export function TemplatesPage() {
                 <Button size="sm" variant="ghost" disabled={tp.error_count > 0 || tp.imported} title={tp.error_count ? t("des.fixErrors") : undefined} onClick={() => setExporting(tp)}><FileDown />{t("tpl.export")}</Button>
                 <span className="flex-1" />
                 <Button size="icon" variant="ghost" title={t("common.duplicate")} aria-label={t("common.duplicate")} onClick={() => act(() => api.templates.duplicate(tp.id))}><Copy /></Button>
-                <Button size="icon" variant="ghost" title={t("common.delete")} aria-label={t("common.delete")} onClick={() => { if (confirm(t("tpl.confirmArchive", { name: tp.name }))) void act(() => api.templates.remove(tp.id)); }}><Trash2 /></Button>
+                <Button size="icon" variant="ghost" title={t("common.delete")} aria-label={t("common.delete")} onClick={async () => { if (await confirm({ message: t("tpl.confirmArchive", { name: tp.name }), danger: true, ok: t("common.delete") })) void act(() => api.templates.remove(tp.id)); }}><Trash2 /></Button>
               </div>
             </Card>
           ))}

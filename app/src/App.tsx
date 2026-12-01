@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Sidebar } from "./components/shell/Sidebar";
 import { call } from "./lib/engine";
+import { TooltipLayer } from "./components/ui/tooltip";
 import { useRoute } from "./lib/router";
 import { DashboardPage } from "./pages/Dashboard";
 import { ProfilePage } from "./pages/Profile";
@@ -19,6 +20,16 @@ export function App() {
   useEffect(() => {
     const h = setTimeout(() => call("backup.auto").catch(() => {}), 3000);
     return () => clearTimeout(h);
+  }, []);
+  // A desktop app: no browser context menu except where text is edited/selected.
+  useEffect(() => {
+    const menu = (e: MouseEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.closest("input, textarea, [contenteditable=true]") || String(window.getSelection() ?? "").trim()) return;
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", menu);
+    return () => window.removeEventListener("contextmenu", menu);
   }, []);
   const page = route[0] || "dashboard";
   const fullBleed = page === "designer" && route[1];
@@ -40,6 +51,7 @@ export function App() {
 
   return (
     <div className="flex h-full">
+      <TooltipLayer />
       <Sidebar active={page} />
       <main className={fullBleed ? "flex min-w-0 flex-1 flex-col" : "min-w-0 flex-1 overflow-y-auto"}>
         {fullBleed ? content : <div className={page === "scan" && route[2] === "review" ? "w-full px-6 py-4" : "mx-auto w-full max-w-[1680px] px-8 py-8 2xl:px-12"}>{content}</div>}

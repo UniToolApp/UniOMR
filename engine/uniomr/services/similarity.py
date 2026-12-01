@@ -33,6 +33,7 @@ import numpy as np
 
 from .base import ServiceError
 from .grading import effective_answer
+from .groups import group_ids
 
 LETTERS = "ABCDE"
 HIGH = {"z": 3.5, "identical_wrong": 8, "harpp_hogan": 1.0}
@@ -76,8 +77,9 @@ class SimilarityMixin:
         rows = self.results_list(exam["id"])  # type: ignore[attr-defined]
         pairs: list[dict] = []
         compared = 0
-        for version in "ABCD"[: int(exam["versions"] or 1)]:
-            group = [r for r in rows if (r.get("exam_version") or "A") == version]
+        gids = group_ids(exam)
+        for version in gids:
+            group = [r for r in rows if (r.get("exam_version") or gids[0]) == version]
             if len(group) < 2:
                 continue
             keys = self._key_rows(exam["id"], version)  # type: ignore[attr-defined]

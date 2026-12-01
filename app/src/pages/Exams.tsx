@@ -1,4 +1,5 @@
-import { Archive, ArchiveRestore, BarChart3, ClipboardList, Copy, FileDown, Plus, ScanLine, Trash2, UserPlus, Wrench, X } from "lucide-react";
+import { Archive, ArchiveRestore, BarChart3, ClipboardList, Folder, FolderOpen, FolderPlus, Folders, Inbox, Pencil, Copy, FileDown, Plus, ScanLine, Trash2, UserPlus, Wrench, X } from "lucide-react";
+import { groupLabel, groupTitle } from "@/lib/groups";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
@@ -6,14 +7,16 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, NumberInput, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardHeader, EmptyState, Field, PageHeader, Segmented, Spinner, Switch } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/confirm";
 import { api, EngineError, saveGenerated } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
-import type { Exam, GradeBand, KeyPolicy, KeyQuestion } from "@/lib/types";
+import type { Exam, ExamFolder, GradeBand, KeyPolicy, KeyQuestion } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
 import { cn, formatDate } from "@/lib/utils";
 import { ImportDialog } from "./Students";
 import { PrintVersionPicker } from "@/components/PrintVersion";
+import { DateInput } from "@/components/ui/date";
 
 const LETTERS = "ABCDE";
 
@@ -36,13 +39,16 @@ export function yearChoices(extra: string[] = []) {
 function ExamList() {
   const { t, lang } = useI18n();
   const { data: all, error, loading, reload } = useAsync(() => api.exams.list(), []);
+  const folders = useAsync(() => api.folders.list(), []);
+  const [folder, setFolder] = useState<number | "all" | "none">("all");
   const [creating, setCreating] = useState(false);
   const [year, setYear] = useState("");
   const [term, setTerm] = useState("");
   const [archived, setArchived] = useState(false);
   if (error) return <ErrorPanel error={error} onRetry={reload} />;
   const years = [...new Set((all ?? []).map((e) => e.academic_year).filter(Boolean))].sort().reverse();
-  const data = all?.filter((e) => (archived || e.status !== "closed") && (!year || e.academic_year === year) && (!term || e.term === term));
+  const data = all?.filter((e) => (archived || e.status !== "closed") && (!year || e.academic_year === year) && (!term || e.term === term)
+    && (folder === "all" || (folder === "none" ? !e.folder_id : e.folder_id === folder)));
   const groups: { key: string; label: string; items: typeof data }[] = [];
   for (const e of data ?? []) {
     const key = `${e.academic_year}|${e.term}`;
@@ -56,6 +62,9 @@ function ExamList() {
   return (
     <>
       <PageHeader title={t("ex.title")} subtitle={t("ex.subtitle")} actions={<Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("ex.new")}</Button>} />
+      <div className="flex gap-5">
+      <FolderPanel folders={folders.data ?? []} exams={all ?? []} value={folder} onChange={setFolder} onChanged={() => { void folders.reload(); void reload(); }} />
+      <div className="min-w-0 flex-1">
       {!!all?.length && (
         <div className="mb-4 flex flex-wrap items-center gap-3 text-[13px]">
           <Select className="w-44" aria-label={t("arc.year")} value={year} onChange={(e) => setYear(e.target.value)}>
@@ -98,15 +107,80 @@ function ExamList() {
           </table>
         </Card>
       )}
-      {creating && <NewExamDialog onClose={() => setCreating(false)} />}
+      </div>
+      </div>
+      {creating && <NewExamDialog onClose={() => setCreating(false)} folderId={typeof folder === "number" ? folder : null} folders={folders.data ?? []} />}
     </>
   );
 }
 
-export function NewExamDialog({ onClose }: { onClose: () => void }) {
+function FolderPanel({ folders, exams, value, onChange, onChanged }: {
+  folders: ExamFolder[]; exams: Exam[]; value: number | "all" | "none"; onChange: (v: number | "all" | "none") => void; onChanged: () => void;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [editing, setEditing] = useState<{ id?: number; name: string } | null>(null);
+  const save = async () => {
+    if (!editing?.name.trim()) return setEditing(null);
+    try {
+      const f = await api.folders.save(editing.name.trim(), editing.id);
+      setEditing(null);
+      onChanged();
+      onChange(f.id);
+    } catch (e) { toast("error", (e as Error).message); }
+  };
+  const item = (key: number | "all" | "none", label: string, count: number, icon = <Folder className="size-4" />) => (
+    <button type="button" onClick={() => onChange(key)}
+      className={cn("flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-start text-[13px] transition-colors",
+        value === key ? "bg-accent-soft font-semibold text-accent-strong" : "text-fg/85 hover:bg-surface-2")}>
+      {icon}<span className="min-w-0 flex-1 truncate" dir="auto">{label}</span><span className="tabular text-[11.5px] text-muted">{count}</span>
+    </button>
+  );
+  return (
+    <aside className="w-56 shrink-0">
+      <div className="mb-2 flex items-center justify-between px-1">
+        <span className="text-[12px] font-semibold text-muted">{t("fd.title")}</span>
+        <button type="button" title={t("fd.new")} onClick={() => setEditing({ name: "" })} className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-fg"><FolderPlus className="size-4" /></button>
+      </div>
+      <div className="space-y-0.5">
+        {item("all", t("fd.all"), exams.length, <Folders className="size-4" />)}
+        {folders.map((f) => (
+          <div key={f.id} className="group relative">
+            {editing?.id === f.id ? (
+              <Input autoFocus dir="auto" className="h-8" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") void save(); if (e.key === "Escape") setEditing(null); }} />
+            ) : (
+              <>
+                {item(f.id, f.name, f.exams, value === f.id ? <FolderOpen className="size-4" /> : <Folder className="size-4" />)}
+                <div className="absolute end-1 top-1/2 hidden -translate-y-1/2 gap-0.5 bg-inherit group-hover:flex">
+                  <button type="button" title={t("fd.rename")} onClick={() => setEditing({ id: f.id, name: f.name })} className="rounded p-1 text-muted hover:bg-surface hover:text-fg"><Pencil className="size-3.5" /></button>
+                  <button type="button" title={t("fd.delete")} onClick={async () => {
+                    if (!(await confirm({ message: t("fd.deleteConfirm", { name: f.name }), danger: true, ok: t("fd.delete") }))) return;
+                    await api.folders.remove(f.id);
+                    if (value === f.id) onChange("all");
+                    onChanged();
+                  }} className="rounded p-1 text-muted hover:bg-surface hover:text-danger"><Trash2 className="size-3.5" /></button>
+                </div>
+              </>
+            )}
+          </div>
+        ))}
+        {editing && !editing.id && (
+          <Input autoFocus dir="auto" className="h-8" placeholder={t("fd.namePlaceholder")} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+            onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") void save(); if (e.key === "Escape") setEditing(null); }} />
+        )}
+        {item("none", t("fd.none"), exams.filter((e) => !e.folder_id).length, <Inbox className="size-4" />)}
+      </div>
+      {!folders.length && !editing && <p className="mt-3 px-1 text-[12px] leading-relaxed text-muted">{t("fd.hint")}</p>}
+    </aside>
+  );
+}
+
+export function NewExamDialog({ onClose, folderId = null, folders = [] }: { onClose: () => void; folderId?: number | null; folders?: ExamFolder[] }) {
   const { t } = useI18n();
   const templates = useAsync(() => api.templates.list(), []);
-  const [form, setForm] = useState({ name: "", template_id: 0, exam_date: "", exam_code: "", description: "", academic_year: currentAcademicYear(), term: "first" });
+  const [form, setForm] = useState({ name: "", template_id: 0, exam_date: "", exam_code: "", description: "", academic_year: currentAcademicYear(), term: "first", folder_id: folderId ?? 0 });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -142,7 +216,7 @@ export function NewExamDialog({ onClose }: { onClose: () => void }) {
               {usable.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.question_count} / {x.max_options}</option>)}
             </Select>
           </Field>
-          <Field label={t("ex.date")} htmlFor="ne-date"><Input id="ne-date" type="date" value={form.exam_date} onChange={(e) => setForm({ ...form, exam_date: e.target.value })} /></Field>
+          <Field label={t("ex.date")} htmlFor="ne-date"><DateInput id="ne-date" value={form.exam_date} onChange={(v) => setForm({ ...form, exam_date: v })} /></Field>
           <Field label={t("ex.code")} htmlFor="ne-code"><Input id="ne-code" dir="auto" value={form.exam_code} onChange={(e) => setForm({ ...form, exam_code: e.target.value })} /></Field>
           <Field label={t("arc.year")}>
             <Select value={form.academic_year} onChange={(e) => setForm({ ...form, academic_year: e.target.value })}>
@@ -154,6 +228,14 @@ export function NewExamDialog({ onClose }: { onClose: () => void }) {
               {TERMS.map((k) => <option key={k} value={k}>{t(`arc.term.${k}` as TKey)}</option>)}
             </Select>
           </Field>
+          {folders.length > 0 && (
+            <Field label={t("fd.folder")} className="sm:col-span-2">
+              <Select value={form.folder_id} onChange={(e) => setForm({ ...form, folder_id: Number(e.target.value) })}>
+                <option value={0}>{t("fd.none")}</option>
+                {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </Select>
+            </Field>
+          )}
           <Field label={t("ex.description")} htmlFor="ne-desc" className="sm:col-span-2"><Textarea id="ne-desc" dir="auto" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
           {msg && <p className="text-[12.5px] text-danger sm:col-span-2">{msg}</p>}
           <button type="submit" className="hidden" />
@@ -167,6 +249,7 @@ type Tab = "key" | "marking" | "students" | "print";
 
 function ExamDetail({ id }: { id: number }) {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const toast = useToast();
   const { data: exam, error, reload, setData } = useAsync(() => api.exams.get(id), [id]);
   const [tab, setTab] = useState<Tab>("key");
@@ -179,13 +262,14 @@ function ExamDetail({ id }: { id: number }) {
         subtitle={<span>{exam.template_name} · {exam.question_count} {t("ex.questions")} · <span className="mono">{exam.layout_id}</span>{exam.exam_date ? ` · ${exam.exam_date}` : ""}</span>}
         actions={
           <>
+            <FolderMover exam={exam} onMoved={(e) => setData(e)} />
             <Button size="sm" variant="ghost" onClick={async () => {
               try { setData(await api.exams.update(id, { status: exam.status === "closed" ? "active" : "closed" })); toast("success", t(exam.status === "closed" ? "arc.restored" : "arc.done")); }
               catch (e) { toast("error", (e as Error).message); }
             }}>{exam.status === "closed" ? <ArchiveRestore /> : <Archive />}{t(exam.status === "closed" ? "arc.restore" : "arc.archive")}</Button>
             <Button size="icon" variant="ghost" title={t("ex.duplicate")} aria-label={t("ex.duplicate")} onClick={async () => { const d = await api.exams.duplicate(id); navigate(`/exams/${d.id}`); }}><Copy /></Button>
             <Button size="icon" variant="ghost" title={t("common.delete")} aria-label={t("common.delete")} onClick={async () => {
-              if (!confirm(t("ex.deleteConfirm", { name: exam.name }))) return;
+              if (!(await confirm({ message: t("ex.deleteConfirm", { name: exam.name }), danger: true, ok: t("common.delete") }))) return;
               try { await api.exams.remove(id); navigate("/exams"); } catch (e) { toast("error", (e as Error).message); }
             }}><Trash2 /></Button>
             <Button onClick={() => navigate(`/results/${id}`)}><BarChart3 />{t("ex.results")}</Button>
@@ -211,6 +295,7 @@ type KeyRow = { correct: string; marks: number | null; policy: KeyPolicy };
 
 function KeyEditor({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const toast = useToast();
   const versions = exam.version_letters?.length ? exam.version_letters : ["A"];
   const [version, setVersion] = useState(versions[0]);
@@ -261,8 +346,8 @@ function KeyEditor({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
       setBusy(false);
     }
   };
-  const switchVersion = (v: string) => {
-    if (dirty && !confirm(t("ex.unsavedKey"))) return;
+  const switchVersion = async (v: string) => {
+    if (dirty && !(await confirm({ message: t("ex.unsavedKey") }))) return;
     setVersion(v);
   };
   const corrected = Object.values(key).filter((k) => k.policy !== "normal").length;
@@ -270,13 +355,13 @@ function KeyEditor({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
   const cols = Array.from({ length: Math.ceil(qs.length / perCol) }, (_, i) => qs.slice(i * perCol, (i + 1) * perCol));
   return (
     <Card>
-      <CardHeader title={versions.length > 1 ? `${t("ex.tab.key")} — ${t("ex.version")} ${version}` : t("ex.tab.key")} description={t("ex.keyHint")}
+      <CardHeader title={versions.length > 1 ? `${t("ex.tab.key")} — ${groupLabel(exam.key_by, version, t)}` : t("ex.tab.key")} description={t("ex.keyHint")}
         actions={<Button variant="primary" disabled={!dirty || busy} onClick={save}>{busy && <Spinner />}{t("ex.saveKey")}</Button>} />
       {versions.length > 1 && (
         <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
-          <span className="text-[13px] text-muted">{t("ex.version")}</span>
+          <span className="text-[13px] text-muted">{groupTitle(exam.key_by, t)}</span>
           <Segmented value={version} onChange={switchVersion}
-            options={versions.map((v) => ({ value: v, label: `${v}  (${exam.keyed_by_version?.[v] ?? 0}/${exam.question_count})` }))} />
+            options={versions.map((v) => ({ value: v, label: `${groupLabel(exam.key_by, v, t)}  (${exam.keyed_by_version?.[v] ?? 0}/${exam.question_count})` }))} />
           <span className="text-[12px] text-muted">{t("ex.versionsHint")}</span>
         </div>
       )}
@@ -346,7 +431,7 @@ function MarkingForm({ exam, onSaved }: { exam: Exam; onSaved: (e: Exam) => void
         name: f.name, exam_date: f.exam_date ?? "", exam_code: f.exam_code, description: f.description,
         marks_per_question: f.marks_per_question, negative_marking: f.negative_marking, unanswered_policy: f.unanswered_policy,
         multi_mark_policy: f.multi_mark_policy, allow_negative_total: !!f.allow_negative_total, pass_percentage: f.pass_percentage,
-        grading_scale: f.grading_scale, bonus_marks: f.bonus_marks, versions: f.versions, academic_year: f.academic_year, term: f.term,
+        grading_scale: f.grading_scale, bonus_marks: f.bonus_marks, versions: f.versions, key_by: f.key_by, academic_year: f.academic_year, term: f.term,
       });
       onSaved(e);
       toast("success", t("ex.saved"));
@@ -363,7 +448,7 @@ function MarkingForm({ exam, onSaved }: { exam: Exam; onSaved: (e: Exam) => void
         <CardHeader title={t("ex.tab.marking")} actions={<Button variant="primary" disabled={busy} onClick={save}>{t("common.save")}</Button>} />
         <div className="grid gap-4 p-5 sm:grid-cols-2">
           <Field label={t("ex.name")} className="sm:col-span-2"><Input dir="auto" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-          <Field label={t("ex.date")}><Input type="date" value={f.exam_date ?? ""} onChange={(e) => setF({ ...f, exam_date: e.target.value })} /></Field>
+          <Field label={t("ex.date")}><DateInput value={f.exam_date ?? ""} onChange={(v) => setF({ ...f, exam_date: v })} /></Field>
           <Field label={t("ex.code")}><Input dir="auto" value={f.exam_code} onChange={(e) => setF({ ...f, exam_code: e.target.value })} /></Field>
           <Field label={t("arc.year")}>
             <Select value={f.academic_year} onChange={(e) => setF({ ...f, academic_year: e.target.value })}>
@@ -392,12 +477,24 @@ function MarkingForm({ exam, onSaved }: { exam: Exam; onSaved: (e: Exam) => void
           <Field label={t("ex.pass")}><NumberInput className="h-9" value={f.pass_percentage} min={0} max={100} step={1} onChange={(v) => setF({ ...f, pass_percentage: v })} /></Field>
           <div className="flex items-end"><Switch label={t("ex.allowNegative")} checked={!!f.allow_negative_total} onChange={(v) => setF({ ...f, allow_negative_total: v ? 1 : 0 })} /></div>
           <Field label={t("ex.bonus")} hint={t("ex.bonusHint")}><NumberInput className="h-9" value={f.bonus_marks ?? 0} min={0} step={0.5} onChange={(v) => setF({ ...f, bonus_marks: v })} /></Field>
-          <Field label={t("ex.versionsCount")} hint={t("ex.versionsCountHint")}>
-            <Select value={String(f.versions ?? 1)} onChange={(e) => setF({ ...f, versions: Number(e.target.value) })}>
-              <option value="1">{t("ex.versions1")}</option>
-              <option value="2">A · B</option><option value="3">A · B · C</option><option value="4">A · B · C · D</option>
-            </Select>
-          </Field>
+          <div className="grid gap-2 sm:col-span-2 sm:grid-cols-[1fr_120px]">
+            <Field label={t("grp.mode")} hint={(f.versions ?? 1) > 1 ? t(`grp.hint.${f.key_by ?? "version"}` as TKey) : undefined}>
+              <Select value={(f.versions ?? 1) > 1 ? f.key_by ?? "version" : "single"}
+                onChange={(e) => { const v = e.target.value; setF(v === "single" ? { ...f, versions: 1 } : { ...f, key_by: v as Exam["key_by"], versions: Math.max(2, Math.min(f.versions ?? 1, v === "shift" ? 2 : 4)) }); }}>
+                <option value="single">{t("grp.mode.single")}</option>
+                <option value="version">{t("grp.mode.version")}</option>
+                <option value="stage">{t("grp.mode.stage")}</option>
+                <option value="shift">{t("grp.mode.shift")}</option>
+              </Select>
+            </Field>
+            {(f.versions ?? 1) > 1 && f.key_by !== "shift" && (
+              <Field label={t("grp.count")}>
+                <Select value={String(f.versions)} onChange={(e) => setF({ ...f, versions: Number(e.target.value) })}>
+                  {[2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+                </Select>
+              </Field>
+            )}
+          </div>
         </div>
       </Card>
       <Card>
@@ -499,5 +596,22 @@ function PrintPanel({ exam }: { exam: Exam }) {
         {done && <p className="break-all text-[12px] text-success" dir="ltr">{done}</p>}
       </div>
     </Card>
+  );
+}
+
+function FolderMover({ exam, onMoved }: { exam: Exam; onMoved: (e: Exam) => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const folders = useAsync(() => api.folders.list(), []);
+  if (!folders.data?.length) return null;
+  return (
+    <Select compact className="w-44" aria-label={t("fd.folder")} title={t("fd.move")} value={exam.folder_id ?? 0}
+      onChange={async (e) => {
+        try { onMoved(await api.exams.update(exam.id, { folder_id: Number(e.target.value) || null })); toast("success", t("fd.moved")); }
+        catch (err) { toast("error", (err as Error).message); }
+      }}>
+      <option value={0}>{t("fd.none")}</option>
+      {folders.data.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+    </Select>
   );
 }

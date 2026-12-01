@@ -6,6 +6,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, EmptyState, Field, PageHeader, Spinner, Switch } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/confirm";
+import { Checkbox } from "@/components/ui/check";
 import { api, EngineError, fileToBase64 } from "@/lib/engine";
 import { useI18n } from "@/lib/i18n";
 import type { ImportSummary, Student } from "@/lib/types";
@@ -16,6 +18,7 @@ const LABEL = { student_number: "st.number", full_name: "st.name", department: "
 
 export function StudentsPage() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const toast = useToast();
   const [search, setSearch] = useState("");
   const [dept, setDept] = useState("");
@@ -61,7 +64,7 @@ export function StudentsPage() {
           <span className="text-[12.5px] text-muted">{t("st.count", { n: facets.data?.total ?? 0 })}</span>
           {selected.size > 0 && (
             <Button size="sm" variant="danger" onClick={async () => {
-              if (!confirm(t("st.deleteConfirm", { n: selected.size }))) return;
+              if (!(await confirm({ message: t("st.deleteConfirm", { n: selected.size }), danger: true, ok: t("common.delete") }))) return;
               try { await api.students.remove([...selected]); reload(); } catch (e) { toast("error", (e as Error).message); }
             }}><Trash2 />{t("common.delete")} ({selected.size})</Button>
           )}
@@ -73,7 +76,7 @@ export function StudentsPage() {
             <table className="w-full text-[13px]">
               <thead className="sticky top-0 bg-surface-2 text-start text-[12px] text-muted">
                 <tr>
-                  <th className="w-10 px-3 py-2"><input type="checkbox" aria-label="all" checked={selected.size === rows.length} onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>
+                  <th className="w-10 px-3 py-2"><Checkbox aria-label="all" checked={rows.length > 0 && selected.size === rows.length} indeterminate={selected.size > 0 && selected.size < rows.length} onChange={(v) => setSelected(v ? new Set(rows.map((r) => r.id)) : new Set())} /></th>
                   {FIELDS.map((f) => <th key={f} className="px-3 py-2 text-start font-medium">{t(LABEL[f])}</th>)}
                   <th className="w-12" />
                 </tr>
@@ -81,7 +84,7 @@ export function StudentsPage() {
               <tbody className="divide-y divide-border">
                 {rows.map((s) => (
                   <tr key={s.id} className="hover:bg-surface-2/60">
-                    <td className="px-3 py-2"><input type="checkbox" aria-label={s.full_name} checked={selected.has(s.id)} onChange={(e) => { const n = new Set(selected); if (e.target.checked) n.add(s.id); else n.delete(s.id); setSelected(n); }} /></td>
+                    <td className="px-3 py-2"><Checkbox aria-label={s.full_name} checked={selected.has(s.id)} onChange={(v) => { const n = new Set(selected); if (v) n.add(s.id); else n.delete(s.id); setSelected(n); }} /></td>
                     <td className="tabular px-3 py-2">{s.student_number}</td>
                     <td className="px-3 py-2 font-medium" dir="auto">{s.full_name}</td>
                     <td className="px-3 py-2" dir="auto">{s.department}</td>
