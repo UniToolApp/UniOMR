@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 /** Choose who this sheet belongs to: search the student list by name or
  *  number, or type a new number and add that student on the spot. */
-export function StudentPicker({ initial, read, onPick }: { initial: string; read?: string | null; onPick: (number: string) => Promise<void> }) {
+export function StudentPicker({ initial, read, onPick, onNext }: { initial: string; read?: string | null; onPick: (number: string) => Promise<void>; onNext?: () => void }) {
   const { t } = useI18n();
   const [q, setQ] = useState(initial);
   const [list, setList] = useState<Student[]>([]);
@@ -44,6 +44,8 @@ export function StudentPicker({ initial, read, onPick }: { initial: string; read
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(list.length - 1, s + 1)); }
             else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
+            // Enter on an untouched search = go on to the next problem.
+            else if (e.key === "Enter" && onNext && (q === initial || e.shiftKey)) { e.preventDefault(); onNext(); }
             else if (e.key === "Enter" && list[sel]) { e.preventDefault(); void pick(list[sel].student_number); }
           }} />
         {read && <span className="shrink-0 text-[12px] text-muted">{t("rv.read")}: <span className="tabular" dir="ltr">{read}</span></span>}

@@ -233,7 +233,7 @@ export const enMore = {
   "grid.approveReady": "Approve all ready papers",
   "grid.hint": "Click any cell to correct it. Coloured cells need attention.",
   "grid.probably": "Probably",
-  "grid.keysHint": "Keyboard: A–E to set, Shift+letter to add, Delete for blank, arrows to move.",
+  "grid.keysHint": "Keyboard: A–E to set, Shift+letter to add, Delete for blank, arrows to move, Enter for the next problem (Shift+Enter: previous).",
   "grid.approveRow": "Approve this paper",
   "grid.viewSheet": "View scanned sheet",
   "grid.legend.multiple": "Two answers or more",
@@ -576,6 +576,8 @@ export const enMore = {
   "set.unclearHint": "Light, partly shaded, X or ✓ marks. Ask me: they wait for your decision (shown in the grid). Count as wrong: scored zero without asking; you can still change any of them.",
   "set.unclear.ask": "Ask me",
   "set.unclear.wrong": "Count as wrong",
+  "grid.nextProblem": "Next problem",
+  "grid.noMoreProblems": "No more problems — everything is decided.",
 };
 
 export const arMore: typeof enMore = {
@@ -812,7 +814,7 @@ export const arMore: typeof enMore = {
   "grid.approveReady": "اعتماد كل الأوراق الجاهزة",
   "grid.hint": "انقر أي خانة لتصحيحها. الخانات الملونة تحتاج انتباهك.",
   "grid.probably": "على الأغلب",
-  "grid.keysHint": "لوحة المفاتيح: A–E للاختيار، Shift+حرف للإضافة، Delete للفارغ، الأسهم للتنقل.",
+  "grid.keysHint": "لوحة المفاتيح: A–E للاختيار، Shift+حرف للإضافة، Delete للفارغ، الأسهم للتنقل، Enter للخطأ التالي (Shift+Enter للسابق).",
   "grid.approveRow": "اعتماد هذه الورقة",
   "grid.viewSheet": "عرض الورقة الممسوحة",
   "grid.legend.multiple": "اختار إجابتين أو أكثر",
@@ -1155,4 +1157,6 @@ export const arMore: typeof enMore = {
   "set.unclearHint": "التظليل الخفيف أو الناقص أو علامة X أو ✓. «اسألني»: ينتظر قرارك ويظهر ملوناً بالجدول. «احسبه خطأ»: يُحسب صفراً بدون سؤال، وتقدر تغيّر أي واحد منها.",
   "set.unclear.ask": "اسألني",
   "set.unclear.wrong": "احسبه خطأ",
+  "grid.nextProblem": "الخطأ التالي",
+  "grid.noMoreProblems": "ماكو أخطاء ثانية — كلشي محسوم.",
 };

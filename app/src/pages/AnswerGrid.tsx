@@ -1,4 +1,4 @@
-import { Check, CheckCheck, Eye, FileCheck2, FileUp, KeyRound, RotateCcw } from "lucide-react";
+import { ArrowDownToLine, Check, CheckCheck, Eye, FileCheck2, FileUp, KeyRound, RotateCcw } from "lucide-react";
 import { groupLabel, groupTitle } from "@/lib/groups";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -91,6 +91,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
     if (row.status === "failed" || row.status === "pending") return toast("error", t("grid.cannotEdit"));
     try {
       replaceRow(await api.scan.setCells(row.id, { answers: { [String(data.questions[qi].q)]: value } }));
+      gridRef.current?.focus({ preventScroll: true });
       onChanged();
     } catch (e) {
       toast("error", (e as Error).message);
@@ -111,10 +112,44 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
       replaceRow(r);
       setIdDraft(r.student_number ?? number.trim());
       toast("success", t("pick.saved", { name: r.full_name ?? number }));
+      gridRef.current?.focus({ preventScroll: true });
       onChanged();
     } catch (e) {
       toast("error", (e as Error).message);
     }
+  };
+  // Enter: jump to the next thing that needs a decision (a wrong / unclear
+  // student number, several options shaded, an unclear mark), sheet by sheet.
+  const problemAt = (r: GridRow, col: number | "id") =>
+    col === "id" ? !!r.id_problem && r.status !== "failed" : r.status !== "failed" && ["multiple", "unclear"].includes(r.cells[col]?.k);
+  const nextProblem = (dir: 1 | -1 = 1) => {
+    const nq = data.questions.length;
+    const flat = (ri: number, c: number | "id") => ri * (nq + 1) + (c === "id" ? 0 : c + 1);
+    const total = rows.length * (nq + 1);
+    const start = sel ? flat(sel.row, sel.col) : dir === 1 ? -1 : total;
+    for (let k = 1; k <= total; k++) {
+      const i = (((start + dir * k) % total) + total) % total;
+      const ri = Math.floor(i / (nq + 1)), c = i % (nq + 1);
+      const col: number | "id" = c === 0 ? "id" : c - 1;
+      if (problemAt(rows[ri], col)) {
+        setSel(col === "id" ? { row: ri, col: "id" } : { row: ri, col });
+        if (col === "id") setIdDraft(rows[ri].student_number ?? rows[ri].student_number_read ?? "");
+        // keep the cell in view
+        setTimeout(() => {
+          const g = gridRef.current;
+          const el = g?.querySelector<HTMLElement>(`[data-cell="${ri}:${col}"]`);
+          if (!g || !el) return;
+          if (col === "id") {
+            // The student column is sticky: show the row from its first questions.
+            el.scrollIntoView({ block: "nearest", inline: "nearest" });
+            g.scrollLeft = 0;
+          } else el.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+        }, 0);
+        if (col !== "id") gridRef.current?.focus();
+        return;
+      }
+    }
+    toast("success", t("grid.noMoreProblems"));
   };
   const move = (dr: number, dc: number) => {
     if (!sel) return setSel({ row: 0, col: 0 });
@@ -127,8 +162,13 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
     // Grid is laid out right-to-left in Arabic, so arrow keys follow the screen.
     const rtl = document.documentElement.dir === "rtl";
     const map: Record<string, [number, number]> = {
-      ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, rtl ? 1 : -1], ArrowRight: [0, rtl ? -1 : 1], Enter: [1, 0], Tab: [0, 1],
+      ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, rtl ? 1 : -1], ArrowRight: [0, rtl ? -1 : 1], Tab: [0, 1],
     };
+    if (e.key === "Enter") {
+      e.preventDefault();
+      nextProblem(e.shiftKey ? -1 : 1);
+      return;
+    }
     if (map[e.key]) {
       e.preventDefault();
       move(...map[e.key]);
@@ -178,6 +218,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
         <Switch label={t("grid.onlyProblems")} checked={onlyProblems} onChange={setOnlyProblems} />
         <Switch label={t("grid.showCorrect")} checked={showCorrect} onChange={setShowCorrect} />
         {omr && <Switch label={t("grid.unclearSwitch")} checked={omr.unclear_policy === "wrong"} onChange={(v) => void setUnclear(v)} />}
+        <Button onClick={() => nextProblem(1)} title="Enter"><ArrowDownToLine />{t("grid.nextProblem")} <kbd className="rounded border border-border px-1 text-[10.5px] text-muted">Enter</kbd></Button>
         <Button variant="primary" disabled={busy} onClick={() => approveAll()}><CheckCheck />{t("grid.approveReady")}</Button>
       </div>
 
@@ -198,7 +239,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
               <div className="font-medium" dir="auto">{selRow.full_name ?? t("rs.unknownStudent")}</div>
               {selRow.id_problem && <div className="text-[12px] text-violet-700 dark:text-violet-300">{t(`flag.${selRow.id_problem}` as TKey)}</div>}
             </div>
-            <StudentPicker initial={idDraft} read={selRow.student_number_read} onPick={(n) => saveId(selRow, n)} />
+            <StudentPicker initial={idDraft} read={selRow.student_number_read} onPick={(n) => saveId(selRow, n)} onNext={() => nextProblem(1)} />
           </>
         ) : (
           <>
@@ -231,7 +272,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
         </div>
       </div>
 
-      <div ref={gridRef} tabIndex={0} onKeyDown={onKey} className="max-h-[calc(100vh-380px)] overflow-auto outline-none">
+      <div ref={gridRef} tabIndex={0} onKeyDown={onKey} style={{ scrollPaddingInlineStart: 380 }} className="max-h-[calc(100vh-380px)] overflow-auto outline-none">
         <table className="border-separate border-spacing-0 text-[12.5px]">
           <thead className="sticky top-0 z-20 bg-surface">
             <tr>
@@ -254,7 +295,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
                   <td className={cn("sticky start-0 z-10 border-b border-border bg-surface px-2 py-1", idSel && "outline outline-2 -outline-offset-2 outline-accent")}>
                     <div className="flex items-center gap-2">
                       <StatusDot status={r.status} />
-                      <button type="button" onClick={() => { setSel({ row: ri, col: "id" }); setIdDraft(r.student_number ?? r.student_number_read ?? ""); }}
+                      <button type="button" data-cell={`${ri}:id`} onClick={() => { setSel({ row: ri, col: "id" }); setIdDraft(r.student_number ?? r.student_number_read ?? ""); }}
                         className={cn("min-w-0 flex-1 rounded-lg px-2 py-1 text-start", r.id_problem ? KIND_STYLE.noid : "hover:bg-surface-2")}
                         title={r.id_problem ? t(`flag.${r.id_problem}` as TKey) : undefined}>
                         <div className="truncate font-medium" dir="auto">{r.full_name ?? (r.id_problem ? t(`flag.${r.id_problem}` as TKey) : "—")}</div>
@@ -288,7 +329,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
                     const right = showCorrect && qkey && c.v && c.k !== "unclear" ? (c.v.length === 1 && qkey.includes(c.v) ? "text-success font-bold" : "text-danger font-bold") : "";
                     return (
                       <td key={ci} className="border-b border-border p-0.5">
-                        <button type="button" dir="ltr" onClick={() => { setSel({ row: ri, col: ci }); gridRef.current?.focus(); }}
+                        <button type="button" dir="ltr" data-cell={`${ri}:${ci}`} onClick={() => { setSel({ row: ri, col: ci }); gridRef.current?.focus(); }}
                           title={c.u ? t("grid.autoWrong") : undefined}
                           className={cn("relative flex h-8 w-full min-w-[30px] items-center justify-center rounded-lg font-semibold transition-[outline-color,background-color] duration-150", KIND_STYLE[c.k], right,
                             isSel && "outline outline-2 outline-offset-0 outline-accent")}>

@@ -68,8 +68,10 @@ export function SheetPeek({ paperId, focus, value, keyLetters, height = 210 }:
   } else if (aligned && focus.kind === "id" && current.id_bubbles?.length) {
     const pts = current.id_bubbles.flatMap((f) => f.columns.flat());
     const r = pts[0]?.[2] ?? 2;
-    area = { x0: Math.min(...pts.map((p) => p[0])) - r - 4, x1: Math.max(...pts.map((p) => p[0])) + r + 4,
-      y0: Math.min(...pts.map((p) => p[1])) - r - 4, y1: Math.max(...pts.map((p) => p[1])) + r + 4 };
+    // Include the boxes above the grid where the number is written by hand.
+    const top = Math.min(...pts.map((p) => p[1]));
+    area = { x0: Math.min(...pts.map((p) => p[0])) - r - 5, x1: Math.max(...pts.map((p) => p[0])) + r + 5,
+      y0: Math.max(0, top - r - 17), y1: Math.max(...pts.map((p) => p[1])) + r + 3 };
   }
   // Fit the area into the box, centred.
   const s = Math.min(boxW / (area.x1 - area.x0), height / (area.y1 - area.y0));
