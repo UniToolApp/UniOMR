@@ -1,5 +1,16 @@
 // Strings for phases 4-8 (students, examinations, scanning, results, reports).
 export const enMore = {
+  "upd.retry": "Try again",
+  "upd.openInBrowser": "Open the download page in the browser",
+  "upd.manualHint": "You can always download the newest installer from the download page and run it; your data is kept.",
+  "upd.err.rate_limited": "GitHub's limit of update checks from your internet connection was reached (the address is often shared by many customers of the provider). Try again in an hour, or open the download page.",
+  "upd.err.certificate": "The secure connection to GitHub could not be verified. Check that the computer's date and time are correct; antivirus \"HTTPS scanning\" can also cause this.",
+  "upd.err.tls": "The secure connection to GitHub failed; a firewall, proxy or antivirus may be interfering.",
+  "upd.err.dns": "github.com could not be found: the computer is offline or the address is blocked.",
+  "upd.err.timeout": "GitHub did not answer in time; the connection is slow or filtered.",
+  "upd.err.blocked": "The connection to GitHub was refused or cut; a firewall or proxy may be blocking it.",
+  "upd.err.offline": "Could not connect to GitHub.",
+  "upd.err.http_error": "GitHub answered with an error; try again later.",
   "des.block.version_grid": "Exam form (version)",
   "des.block.stamp": "Stamp area",
   "des.versions": "Versions on the sheet",
@@ -409,6 +420,17 @@ export const enMore = {
 };
 
 export const arMore: typeof enMore = {
+  "upd.retry": "إعادة المحاولة",
+  "upd.openInBrowser": "فتح صفحة التنزيل في المتصفح",
+  "upd.manualHint": "يمكنك دائماً تنزيل أحدث نسخة من صفحة التنزيل وتشغيلها، وتبقى بياناتك كما هي.",
+  "upd.err.rate_limited": "وصل اتصالك بالإنترنت إلى حدّ GitHub لعدد مرات التحقق (عنوان الإنترنت غالباً مشترك بين كثير من مشتركي الشركة). حاول بعد ساعة، أو افتح صفحة التنزيل.",
+  "upd.err.certificate": "تعذّر التحقق من أمان الاتصال بـ GitHub. تأكد أن تاريخ ووقت الحاسوب صحيحان؛ وقد يسبب ذلك أيضاً «فحص HTTPS» في برنامج مكافحة الفيروسات.",
+  "upd.err.tls": "فشل الاتصال الآمن بـ GitHub؛ قد يكون جدار حماية أو بروكسي أو برنامج مكافحة فيروسات يتدخل.",
+  "upd.err.dns": "تعذّر العثور على github.com: الحاسوب غير متصل أو العنوان محجوب.",
+  "upd.err.timeout": "لم يستجب GitHub في الوقت المحدد؛ الاتصال بطيء أو مُرشَّح.",
+  "upd.err.blocked": "رُفض الاتصال بـ GitHub أو قُطع؛ قد يكون جدار حماية أو بروكسي يمنعه.",
+  "upd.err.offline": "تعذّر الاتصال بـ GitHub.",
+  "upd.err.http_error": "ردّ GitHub بخطأ؛ حاول لاحقاً.",
   "des.block.version_grid": "نموذج الأسئلة",
   "des.block.stamp": "مكان الختم",
   "des.versions": "النماذج على الورقة",

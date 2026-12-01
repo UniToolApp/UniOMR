@@ -44,6 +44,18 @@ fn install_update(app: tauri::AppHandle, engine: State<'_, Engine>, file_name: S
     Ok(())
 }
 
+/// Open one of UniOMR's own GitHub pages (release page, download page) in the
+/// system browser. Any other address is refused.
+#[tauri::command]
+fn open_project_page(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    const PREFIX: &str = "https://github.com/iraqi-man1/ROO-ENG/";
+    if !url.starts_with(PREFIX) || url.chars().any(|c| c.is_whitespace() || c == '"' || c == '\\') {
+        return Err("only UniOMR's GitHub pages can be opened".into());
+    }
+    #[allow(deprecated)]
+    tauri_plugin_shell::ShellExt::shell(&app).open(url, None).map_err(|e| e.to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -57,7 +69,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine_call, engine_restart, install_update])
+        .invoke_handler(tauri::generate_handler![engine_call, engine_restart, install_update, open_project_page])
         .run(tauri::generate_context!())
         .expect("error while running UniOMR");
 }

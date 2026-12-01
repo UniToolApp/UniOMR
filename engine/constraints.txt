@@ -1,6 +1,7 @@
 # Exact versions the engine is tested and shipped with (used by CI for both the
 # tests and the Windows build). Update deliberately, then run the full tests.
 arabic-reshaper==3.1.0
+certifi==2026.10.18
 charset-normalizer==3.5.3
 et-xmlfile==2.0.0
 numpy==2.5.5

@@ -1,30 +1,38 @@
-import { CheckCircle2, Download, ExternalLink, RefreshCw, Rocket, Sparkles } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, ExternalLink, RefreshCw, Rocket, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardHeader, PageHeader, Spinner, Switch } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
-import { useI18n } from "@/lib/i18n";
-import { autoCheckEnabled, bundledNotes, rememberCheck, setAutoCheck, updatesApi, type DownloadState, type ReleaseInfo, type UpdateCheck } from "@/lib/updates";
+import { useI18n, type TKey } from "@/lib/i18n";
+import { EngineError } from "@/lib/engine";
+import { autoCheckEnabled, bundledNotes, openProjectPage, RELEASES_PAGE, rememberCheck, setAutoCheck, updatesApi, type DownloadState, type ReleaseInfo, type UpdateCheck } from "@/lib/updates";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 export function UpdatesPage() {
   const { t, lang } = useI18n();
+  const errorText = (code: string, message: string) => (ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : message);
   const toast = useToast();
   const [check, setCheck] = useState<UpdateCheck>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<{ code: string; message: string; details: string[] }>();
+  const [showDetails, setShowDetails] = useState(false);
   const [loading, setLoading] = useState(false);
   const [auto, setAuto] = useState(autoCheckEnabled());
   const [dl, setDl] = useState<DownloadState>({ state: "idle" });
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (force = false) => {
     setLoading(true);
     setError(undefined);
     try {
-      const r = await updatesApi.check();
+      const r = await updatesApi.check(force);
       setCheck(r);
       rememberCheck(r);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const data = e instanceof EngineError ? (e.data as { errors?: { source: string; code: string; reason: string; detail: string }[] } | undefined) : undefined;
+      setError({
+        code: e instanceof EngineError ? e.code : "offline",
+        message: e instanceof Error ? e.message : String(e),
+        details: (data?.errors ?? []).map((x) => `${x.source}: ${x.code} — ${x.detail}`),
+      });
     } finally {
       setLoading(false);
     }
@@ -63,20 +71,20 @@ export function UpdatesPage() {
   return (
     <>
       <PageHeader title={t("upd.title")} subtitle={t("upd.subtitle")}
-        actions={<Button variant="secondary" onClick={run} disabled={loading}>{loading ? <Spinner /> : <RefreshCw />}{t("upd.check")}</Button>} />
+        actions={<Button variant="secondary" onClick={() => run(true)} disabled={loading}>{loading ? <Spinner /> : <RefreshCw />}{t("upd.check")}</Button>} />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <div className="grid content-start gap-6">
           <Card className={cn(latest && "border-accent/40")}>
             <div className="flex flex-wrap items-center gap-4 p-5">
               <div className={cn("flex size-12 items-center justify-center rounded-2xl", latest ? "bg-accent-soft text-accent-strong" : "bg-surface-2 text-muted")}>
-                {latest ? <Sparkles className="size-6" /> : <CheckCircle2 className="size-6" />}
+                {error ? <AlertTriangle className="size-6 text-warning" /> : latest ? <Sparkles className="size-6" /> : <CheckCircle2 className="size-6" />}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-[16px] font-semibold">
                   {error ? t("upd.offline") : !check ? t("upd.checking") : latest ? t("upd.available", { v: latest.version }) : t("upd.upToDate")}
                 </div>
-                <div className="text-[13px] text-muted">{error || t("upd.current", { v: __APP_VERSION__ })}</div>
+                <div className="text-[13px] text-muted">{error ? errorText(error.code, error.message) : t("upd.current", { v: __APP_VERSION__ })}</div>
               </div>
               {latest && latest.installer && (
                 updatesApi.canInstall() ? (
@@ -96,11 +104,27 @@ export function UpdatesPage() {
                     <Button onClick={() => download(latest)}><Download />{t("upd.download")}{latest.installer.size ? ` (${formatBytes(latest.installer.size)})` : ""}</Button>
                   )
                 ) : (
-                  <a href={latest.url} target="_blank" rel="noreferrer"><Button variant="secondary"><ExternalLink />{t("upd.openPage")}</Button></a>
+                  <Button variant="secondary" onClick={() => void openProjectPage(latest.url || RELEASES_PAGE)}><ExternalLink />{t("upd.openPage")}</Button>
                 )
               )}
             </div>
-            {dl.state === "failed" && <p className="border-t border-border px-5 py-3 text-[13px] text-danger">{dl.error}</p>}
+            {error && (
+              <div className="grid gap-3 border-t border-border px-5 py-4 text-[13px]">
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="primary" onClick={() => run(true)} disabled={loading}>{loading ? <Spinner /> : <RefreshCw />}{t("upd.retry")}</Button>
+                  <Button variant="secondary" onClick={() => void openProjectPage(RELEASES_PAGE)}><ExternalLink />{t("upd.openInBrowser")}</Button>
+                  {error.details.length > 0 && <Button variant="ghost" onClick={() => setShowDetails((v) => !v)}>{t("upd.details")}</Button>}
+                </div>
+                <p className="text-[12.5px] text-muted">{t("upd.manualHint")}</p>
+                {showDetails && <pre dir="ltr" className="overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-3 text-[11.5px] text-muted">{error.details.join("\n")}</pre>}
+              </div>
+            )}
+            {dl.state === "failed" && (
+              <div className="flex flex-wrap items-center gap-3 border-t border-border px-5 py-3 text-[13px]">
+                <span className="flex-1 text-danger">{dl.error}</span>
+                <Button size="sm" variant="secondary" onClick={() => void openProjectPage(latest?.url || RELEASES_PAGE)}><ExternalLink />{t("upd.openInBrowser")}</Button>
+              </div>
+            )}
             {dl.state === "ready" && latest && dl.version === latest.version && (
               <p className="border-t border-border px-5 py-3 text-[12.5px] text-muted">{t("upd.installHint")}</p>
             )}
@@ -119,7 +143,7 @@ export function UpdatesPage() {
                       {r.newer && <Badge tone="accent">{t("upd.new")}</Badge>}
                       {r.current && <Badge tone="success">{t("upd.installed")}</Badge>}
                       <span className="text-[12px] text-muted">{r.date ? formatDate(r.date, lang) : ""}</span>
-                      <a href={r.url} target="_blank" rel="noreferrer" className="ms-auto text-[12px] text-accent-strong hover:underline">{t("upd.details")}</a>
+                      <button type="button" onClick={() => void openProjectPage(r.url || RELEASES_PAGE)} className="ms-auto text-[12px] text-accent-strong hover:underline">{t("upd.details")}</button>
                     </div>
                     <Notes text={r.notes || bundledNotes(r.version)} empty={t("upd.noNotes")} />
                   </li>
@@ -140,6 +164,11 @@ export function UpdatesPage() {
     </>
   );
 }
+
+const ERROR_KEYS: Record<string, TKey> = {
+  rate_limited: "upd.err.rate_limited", certificate: "upd.err.certificate", tls: "upd.err.tls", dns: "upd.err.dns",
+  timeout: "upd.err.timeout", blocked: "upd.err.blocked", offline: "upd.err.offline", http_error: "upd.err.http_error",
+};
 
 /** Minimal Markdown: headings (#), bullets (- / *), bold (**x**). */
 function Notes({ text, empty }: { text: string; empty: string }) {

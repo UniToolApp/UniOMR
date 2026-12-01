@@ -17,11 +17,22 @@ export interface ReleaseInfo {
   version: string; name: string; date: string | null; notes: string; url: string; newer: boolean; current: boolean;
   installer: { name: string; size: number | null; url: string; sha_url: string | null } | null;
 }
-export interface UpdateCheck { current: string; latest: string | null; update_available: boolean; releases: ReleaseInfo[] }
+export interface UpdateCheck { current: string; latest: string | null; update_available: boolean; releases: ReleaseInfo[]; source?: "api" | "feed"; releases_page?: string }
+export const RELEASES_PAGE = "https://github.com/iraqi-man1/ROO-ENG/releases";
+
+/** Open one of UniOMR's GitHub pages in the system browser. */
+export async function openProjectPage(url: string) {
+  if (isTauri()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("open_project_page", { url });
+  } else {
+    window.open(url, "_blank", "noopener");
+  }
+}
 export interface DownloadState { state: "idle" | "downloading" | "verifying" | "ready" | "failed"; version?: string; received?: number; total?: number; path?: string | null; error?: string | null }
 
 export const updatesApi = {
-  check: () => call<UpdateCheck>("updates.check"),
+  check: (force = false) => call<UpdateCheck>("updates.check", { force }),
   download: (version: string) => call<DownloadState>("updates.download", { version }),
   status: () => call<DownloadState>("updates.status"),
   /** Desktop app only: run the verified installer and close UniOMR. */

@@ -58,7 +58,7 @@ def fake_github(monkeypatch, installer: bytes, good_sum: bool = True):
             return False
 
     monkeypatch.setattr(U, "_get", get)
-    monkeypatch.setattr(U.urllib.request, "urlopen", lambda req, timeout=0: Resp(installer))
+    monkeypatch.setattr(U.urllib.request, "urlopen", lambda req, timeout=0, **kw: Resp(installer))
     return new, name
 
 
@@ -135,3 +135,98 @@ def test_detect_region_counts_printed_bubbles(svc):
     assert r["patch"] == {"digits": 6}
     r = call(svc, "designer.detect_region", design=d, region_id="hdr")
     assert r["patch"] == {} and r["detected"] is None
+
+
+FEED_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v{new}</id>
+    <updated>2026-12-20T10:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/iraqi-man1/ROO-ENG/releases/tag/v{new}"/>
+    <title>UniOMR v{new}</title>
+    <content type="html">&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; feed notes&lt;/li&gt;&lt;/ul&gt;&lt;hr&gt;&lt;p&gt;Install text&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v{cur}</id>
+    <updated>2026-11-20T10:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/iraqi-man1/ROO-ENG/releases/tag/v{cur}"/>
+    <title>UniOMR v{cur}</title>
+    <content type="html">&lt;p&gt;UniOMR — offline university OMR&lt;/p&gt;</content>
+  </entry>
+</feed>"""
+
+
+def _http_error(code, remaining="0"):
+    from email.message import Message
+
+    h = Message()
+    h["X-RateLimit-Remaining"] = remaining
+    return U.urllib.error.HTTPError(U.API, code, "rate limited", h, None)
+
+
+def test_rate_limited_api_falls_back_to_the_releases_feed(svc, monkeypatch):
+    new = _bump(__version__)
+
+    def get(url, accept=""):
+        if url == U.API:
+            raise _http_error(403)
+        if url == U.FEED:
+            return FEED_XML.format(new=new, cur=__version__).encode()
+        if url.startswith("https://raw.githubusercontent.com/"):
+            return f"# Changelog\n\n## v{new}\n\n- From the changelog\n\n## v{__version__}\n\n- Older\n".encode()
+        raise AssertionError(url)
+
+    monkeypatch.setattr(U, "_get", get)
+    r = call(svc, "updates.check")
+    assert r["source"] == "feed" and r["latest"] == new and r["update_available"]
+    top = r["releases"][0]
+    assert top["notes"] == "- From the changelog" and r["releases"][1]["notes"] == "- Older"
+    assert top["installer"]["url"].endswith(f"/releases/download/v{new}/UniOMR_{new}_x64-setup.exe")
+    assert top["installer"]["sha_url"].endswith(f"/releases/download/v{new}/SHA256SUMS.txt")
+    # Cached: no new request within 10 minutes.
+    monkeypatch.setattr(U, "_get", lambda url, accept="": (_ for _ in ()).throw(AssertionError("not cached")))
+    assert call(svc, "updates.check")["latest"] == new
+
+
+def test_feed_notes_without_changelog(svc, monkeypatch):
+    new = _bump(__version__)
+
+    def get(url, accept=""):
+        if url == U.API:
+            raise _http_error(403)
+        if url == U.FEED:
+            return FEED_XML.format(new=new, cur=__version__).encode()
+        raise U.urllib.error.URLError("no raw")
+
+    monkeypatch.setattr(U, "_get", get)
+    r = call(svc, "updates.check", force=True)
+    assert r["releases"][0]["notes"] == "- **New:** feed notes" and r["releases"][1]["notes"] == ""
+
+
+def test_errors_are_explained(svc, monkeypatch):
+    import socket
+    import ssl
+
+    assert U.explain(_http_error(403))[0] == "rate_limited"
+    assert U.explain(_http_error(500, "50"))[0] == "http_error"
+    assert U.explain(U.urllib.error.URLError(ssl.SSLCertVerificationError("bad cert")))[0] == "certificate"
+    assert U.explain(U.urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed")))[0] == "dns"
+    assert U.explain(U.urllib.error.URLError(TimeoutError("timed out")))[0] == "timeout"
+    assert U.explain(U.urllib.error.URLError(ConnectionResetError()))[0] == "blocked"
+
+    def boom(url, accept=""):
+        if url == U.API:
+            raise U.urllib.error.URLError(ssl.SSLCertVerificationError("bad cert"))
+        raise U.urllib.error.URLError(ssl.SSLCertVerificationError("bad cert"))
+
+    monkeypatch.setattr(U, "_get", boom)
+    e = err(svc, "updates.check", force=True)
+    assert e["code"] == "certificate" and "date and time" in e["message"]
+    assert [x["source"] for x in e["data"]["errors"]] == ["api", "feed"]
+    assert e["data"]["releases_page"].endswith("/releases")
+
+
+def test_ssl_context_includes_certifi():
+    ctx = U._ssl_context()
+    assert ctx.verify_mode == U.ssl.CERT_REQUIRED and ctx.check_hostname
+    assert ctx.cert_store_stats()["x509_ca"] > 50

@@ -54,6 +54,10 @@ assert call("reports.excel", exam_id=exam["id"], lang="ar")["bytes"] > 5000
 # Update check over HTTPS (frozen ssl + Windows certificate store).
 upd = call("updates.check")
 assert upd["releases"] and upd["current"], upd
-print("update check in frozen engine: OK, latest", upd["latest"])
+print("update check in frozen engine: OK, latest", upd["latest"], "via", upd.get("source"))
+# The fallback source (releases feed + fixed download links) must work too.
+feed = call("updates.check", source="feed")
+assert feed["releases"] and feed["releases"][0]["installer"], feed
+print("update check via releases feed: OK, latest", feed["latest"])
 p.stdin.close()
 p.wait(timeout=30)
