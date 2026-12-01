@@ -62,9 +62,9 @@ export interface Profile {
 export interface TemplateSummary {
   id: number; name: string; description: string; created_at: string; updated_at: string;
   layout_id: string; question_count: number; max_options: number; orientation: string;
-  error_count: number; printed: boolean;
+  error_count: number; printed: boolean; imported?: boolean;
 }
-export interface Template extends TemplateSummary { design: Design }
+export interface Template extends TemplateSummary { design: Design | ImportedDesign }
 
 export interface DashboardStats {
   templates: number; layouts: number; sheets_printed: number; exams: number; students: number;
@@ -170,3 +170,19 @@ export interface GridRow {
 }
 export interface AnswerGridData { exam_id: number; questions: { q: number; options: number; key: string }[]; rows: GridRow[] }
 export interface KeyRead { answers: { question: number; answer: string | null; flag: string; options: number; candidate?: string }[]; unresolved: number; blank: number; multiple: number; file_name: string }
+
+// ------------------------------------------------------------ imported (existing) sheets
+export interface AnswerRegion {
+  id: string; type: "answers"; x: number; y: number; w: number; h: number; radius: number;
+  first_question: number; count: number; options: number; orientation: "rows" | "columns";
+  option_order: "ltr" | "rtl"; label_set: "latin" | "arabic" | "numeric";
+}
+export interface IdRegion {
+  id: string; type: "id_grid"; x: number; y: number; w: number; h: number; radius: number;
+  kind: "student_id" | "exam_code"; digits: number; value_order: "0-9" | "1-0"; digit_order: "ltr" | "rtl";
+}
+export type Region = AnswerRegion | IdRegion;
+export interface ImportedDesign {
+  kind: "imported"; version: number; image: string; image_sha: string; img_w: number; img_h: number;
+  page_w: number; page_h: number; regions: Region[];
+}

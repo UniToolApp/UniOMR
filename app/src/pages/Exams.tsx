@@ -378,7 +378,7 @@ function PrintPanel({ exam }: { exam: Exam }) {
           try {
             const r = await saveGenerated((o) => api.exams.exportSheets({ id: exam.id, copies, numbered, ...o }), `${exam.name}.pdf`, "pdf", "application/pdf");
             if (r) setDone(r.path);
-          } catch (e) { toast("error", (e as Error).message); } finally { setBusy(false); }
+          } catch (e) { toast("error", e instanceof EngineError && e.code === "imported_sheet" ? t("imp.cannotPrint") : (e as Error).message); } finally { setBusy(false); }
         }}>{busy ? <Spinner /> : <FileDown />}{t("exp.go")}</Button>
         {done && <p className="break-all text-[12px] text-success" dir="ltr">{done}</p>}
       </div>

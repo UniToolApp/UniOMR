@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from ..db.database import utcnow
-from ..design.compiler import compile_layout, has_errors
-from ..design.model import normalize_design
+from ..design.compiler import has_errors
+from ..design.imported import compile_any, is_imported, normalize_any
 from ..pdf.renderer import SheetRenderError, render_pdf
 from .base import ServiceError, b64, clean_str, safe_filename
 
@@ -48,7 +48,7 @@ class ExamsMixin:
         row = self.db.one("SELECT layout_json FROM sheet_layouts WHERE id = ?", (exam["layout_ref"],))
         if not row:
             raise ServiceError("no_layout", "The examination has no sheet layout")
-        return json.loads(row["layout_json"])
+        return self.resolve_layout(json.loads(row["layout_json"]))  # type: ignore[attr-defined]
 
     def _exam_out(self, row: dict) -> dict:
         lay = self.db.one("SELECT layout_id FROM sheet_layouts WHERE id = ?", (row["layout_ref"],))
@@ -73,8 +73,8 @@ class ExamsMixin:
         t = self.db.one("SELECT * FROM templates WHERE id = ? AND archived = 0", (int(template_id),))
         if not t:
             raise ServiceError("not_found", "Template not found")
-        design = normalize_design(json.loads(t["design_json"]))
-        layout, issues = compile_layout(design, {"id": t["id"], "name": t["name"]})
+        design = normalize_any(json.loads(t["design_json"]))
+        layout, issues = compile_any(design, {"id": t["id"], "name": t["name"]})
         if has_errors(issues):
             raise ServiceError("design_errors", "The template has layout errors; fix them in the designer first")
         return self._lock_layout(layout, design, t["id"]), layout  # type: ignore[attr-defined]
@@ -284,7 +284,9 @@ class ExamsMixin:
         template edits). The header shows the exam name and date."""
         row = self._exam_row(id)
         lay = self.db.one("SELECT * FROM sheet_layouts WHERE id = ?", (row["layout_ref"],))
-        design = normalize_design(json.loads(lay["design_json"]))
+        if is_imported(json.loads(lay["design_json"])):
+            raise ServiceError("imported_sheet", "This exam uses an existing sheet: print it from its original source")
+        design = normalize_any(json.loads(lay["design_json"]))
         design["header"]["exam_title"] = design["header"]["exam_title"] or row["name"]
         if row["exam_date"]:
             design["header"]["exam_date"] = row["exam_date"]

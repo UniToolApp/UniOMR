@@ -1,4 +1,4 @@
-import { Copy, FileDown, LayoutTemplate, PenTool, Plus, Trash2 } from "lucide-react";
+import { FileImage, Copy, FileDown, LayoutTemplate, PenTool, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ExportDialog } from "@/designer/ExportDialog";
 import { ErrorPanel } from "@/components/shell/EngineError";
@@ -7,7 +7,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, EmptyState, Field, PageHeader, Segmented, Spinner } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
-import { api, EngineError } from "@/lib/engine";
+import { api, EngineError, fileToBase64 } from "@/lib/engine";
 import { useI18n } from "@/lib/i18n";
 import { hashQuery, navigate } from "@/lib/router";
 import type { TemplateSummary } from "@/lib/types";
@@ -75,11 +75,46 @@ export function NewTemplateDialog({ open, onClose }: { open: boolean; onClose: (
   );
 }
 
+export function ImportSheetDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const [file, setFile] = useState<File>();
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const tpl = await api.templates.importSheet(name.trim(), { name: file.name, data_base64: await fileToBase64(file) });
+      onClose();
+      navigate(`/designer/${tpl.id}`);
+    } catch (e) {
+      toast("error", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open={open} onClose={onClose} title={t("imp.title")}
+      footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button><Button variant="primary" disabled={busy || !name.trim() || !file} onClick={go}>{busy && <Spinner />}{t("imp.create")}</Button></>}>
+      <div className="space-y-4">
+        <p className="text-[13px] text-muted">{t("imp.intro")}</p>
+        <Field label={t("tpl.name")} htmlFor="is-name"><Input id="is-name" dir="auto" autoFocus value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label={t("imp.file")} htmlFor="is-file">
+          <input id="is-file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp" onChange={(e) => setFile(e.target.files?.[0])}
+            className="block w-full rounded-xl border border-border bg-surface p-2 text-[13px] file:me-3 file:rounded-lg file:border-0 file:bg-accent-soft file:px-3 file:py-1.5 file:text-accent-strong" />
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
+
 export function TemplatesPage() {
   const { t, lang } = useI18n();
   const toast = useToast();
   const { data, error, loading, reload } = useAsync(() => api.templates.list(), []);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState<TemplateSummary>();
 
   useEffect(() => {
@@ -102,7 +137,7 @@ export function TemplatesPage() {
 
   return (
     <>
-      <PageHeader title={t("tpl.title")} subtitle={t("tpl.subtitle")} actions={<Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("tpl.new")}</Button>} />
+      <PageHeader title={t("tpl.title")} subtitle={t("tpl.subtitle")} actions={<><Button onClick={() => setImporting(true)}><FileImage />{t("imp.button")}</Button><Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("tpl.new")}</Button></>} />
       {loading && !data ? (
         <div className="flex justify-center py-24 text-muted"><Spinner /></div>
       ) : !data?.length ? (
@@ -115,6 +150,7 @@ export function TemplatesPage() {
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="font-semibold leading-snug group-hover:text-accent-strong">{tp.name}</h3>
                   <div className="flex shrink-0 gap-1">
+                    {tp.imported && <Badge tone="neutral">{t("imp.badge")}</Badge>}
                     {tp.printed && <Badge tone="accent">{t("tpl.printed")}</Badge>}
                     {tp.error_count > 0 && <Badge tone="danger">{t("tpl.errors", { n: tp.error_count })}</Badge>}
                   </div>
@@ -131,7 +167,7 @@ export function TemplatesPage() {
               </a>
               <div className="flex items-center gap-1 border-t border-border px-2 py-1.5">
                 <Button size="sm" variant="ghost" onClick={() => navigate(`/designer/${tp.id}`)}><PenTool />{t("tpl.edit")}</Button>
-                <Button size="sm" variant="ghost" disabled={tp.error_count > 0} title={tp.error_count ? t("des.fixErrors") : undefined} onClick={() => setExporting(tp)}><FileDown />{t("tpl.export")}</Button>
+                <Button size="sm" variant="ghost" disabled={tp.error_count > 0 || tp.imported} title={tp.error_count ? t("des.fixErrors") : undefined} onClick={() => setExporting(tp)}><FileDown />{t("tpl.export")}</Button>
                 <span className="flex-1" />
                 <Button size="icon" variant="ghost" title={t("common.duplicate")} aria-label={t("common.duplicate")} onClick={() => act(() => api.templates.duplicate(tp.id))}><Copy /></Button>
                 <Button size="icon" variant="ghost" title={t("common.delete")} aria-label={t("common.delete")} onClick={() => { if (confirm(t("tpl.confirmArchive", { name: tp.name }))) void act(() => api.templates.remove(tp.id)); }}><Trash2 /></Button>
@@ -141,6 +177,7 @@ export function TemplatesPage() {
         </div>
       )}
       <NewTemplateDialog open={creating} onClose={() => setCreating(false)} />
+      <ImportSheetDialog open={importing} onClose={() => setImporting(false)} />
       {exporting && <ExportDialog open templateId={exporting.id} templateName={exporting.name} onClose={() => setExporting(undefined)} onExported={reload} />}
     </>
   );

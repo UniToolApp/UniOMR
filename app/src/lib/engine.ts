@@ -71,6 +71,8 @@ export const api = {
     update: (id: number, p: { name?: string; description?: string; design?: Design }) => call<Template>("templates.update", { id, ...p }),
     duplicate: (id: number) => call<Template>("templates.duplicate", { id }),
     remove: (id: number) => call<{ archived: boolean }>("templates.delete", { id }),
+    importSheet: (name: string, file: { path: string } | { name: string; data_base64: string }) => call<Template>("templates.import_sheet", { name, file }),
+    sheetImage: (id: number) => call<{ png_base64: string; img_w: number; img_h: number; page_w: number; page_h: number }>("templates.sheet_image", { id }),
   },
   designer: {
     compile: (design: Design) => call<{ layout: Layout; issues: Issue[]; design: Design }>("designer.compile", { design }),

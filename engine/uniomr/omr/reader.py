@@ -201,7 +201,162 @@ def find_markers(gray: np.ndarray, layout: dict) -> tuple[list[Marker], int]:
     return ordered, rotation
 
 
+# ----------------------------------------------------------------- reference alignment
+_REF_CACHE: dict[str, dict] = {}
+_WORK_PX = 1400  # working width for feature matching
+
+
+def _orb():
+    return cv2.ORB_create(nfeatures=8000, scaleFactor=1.2, nlevels=8, fastThreshold=8)
+
+
+def _flat_small(small: np.ndarray, layout: dict) -> np.ndarray:
+    """Lighting-flattened working image so gradients don't mislead matching."""
+    px_per_mm = max(small.shape) / max(layout["page"]["width"], layout["page"]["height"])
+    return flatten_background(small, int(px_per_mm * 12))
+
+
+def _reference(layout: dict, ppm: float) -> dict:
+    """Load (and cache) the blank reference sheet: features for matching and
+    its canonical, illumination-normalised rendering for baselines."""
+    reg = layout["registration"]
+    path = reg.get("image_path") or reg["image"]
+    key = f"{path}:{ppm}"
+    if key in _REF_CACHE:
+        return _REF_CACHE[key]
+    gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if gray is None:
+        raise SheetReadError("reference_missing", "The blank reference copy of this sheet is missing")
+    s = _WORK_PX / max(gray.shape)
+    small = _flat_small(cv2.resize(gray, None, fx=s, fy=s, interpolation=cv2.INTER_AREA), layout)
+    kps, des = _orb().detectAndCompute(small, None)
+    W, H = layout["page"]["width"], layout["page"]["height"]
+    to_canon = np.array([[W * ppm / gray.shape[1], 0, 0], [0, H * ppm / gray.shape[0], 0], [0, 0, 1]], np.float64)
+    canon = cv2.warpPerspective(gray, to_canon, (int(round(W * ppm)), int(round(H * ppm))), flags=cv2.INTER_AREA, borderValue=255)
+    ref = {"gray": gray, "s": s, "kps": kps, "des": des, "to_canon": to_canon, "canon": canon,
+           "canon_norm": normalise_illumination(canon, ppm), "baseline": {}}
+    _REF_CACHE[key] = ref
+    return ref
+
+
+def align_reference(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> AlignResult:
+    """Align a scan of an imported sheet to its blank reference copy.
+
+    1. ORB features + ratio test + RANSAC homography (rotation/scale/shift/
+       perspective, any orientation);
+    2. ECC (enhanced correlation coefficient) refinement for sub-pixel
+       accuracy on the aligned page.
+    """
+    ref = _reference(layout, ppm)
+    if ref["des"] is None or len(ref["kps"]) < 50:
+        raise SheetReadError("reference_featureless", "The blank sheet has too little printed detail to align scans")
+    t = _WORK_PX / max(gray.shape)
+    small = _flat_small(cv2.resize(gray, None, fx=t, fy=t, interpolation=cv2.INTER_AREA), layout)
+    kps, des = _orb().detectAndCompute(small, None)
+    if des is None or len(kps) < 30:
+        raise SheetReadError("alignment_failed", "The scan is blank or unreadable")
+    pairs = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(des, ref["des"], k=2)
+    good = [m for m, *rest in pairs if rest and m.distance < 0.78 * rest[0].distance]
+    if len(good) < 25:
+        raise SheetReadError("alignment_failed", "This scan does not match the sheet layout (too few matching features)",
+                             {"matches": len(good)})
+    src = np.float32([kps[m.queryIdx].pt for m in good])
+    dst = np.float32([ref["kps"][m.trainIdx].pt for m in good])
+    H_small, mask = cv2.findHomography(src, dst, cv2.RANSAC, 3.0, maxIters=5000, confidence=0.999)
+    inliers = int(mask.sum()) if mask is not None else 0
+    if H_small is None or inliers < 20:
+        raise SheetReadError("alignment_failed", "This scan does not match the sheet layout", {"inliers": inliers})
+    S_scan = np.diag([t, t, 1.0])
+    S_ref = np.diag([1 / ref["s"], 1 / ref["s"], 1.0])
+    Hm = ref["to_canon"] @ S_ref @ H_small @ S_scan
+    W, H = layout["page"]["width"], layout["page"]["height"]
+    size = (int(round(W * ppm)), int(round(H * ppm)))
+    warped = cv2.warpPerspective(gray, Hm, size, flags=cv2.INTER_LINEAR, borderValue=255)
+    # ECC refinement on lighting-normalised images, coarse to fine
+    # (sub-pixel accurate; full resolution would be ~15x slower).
+    norm_w = normalise_illumination(warped, ppm)
+    warp = np.eye(3, dtype=np.float32)
+    try:
+        for f, iters in ((0.15, 50), (0.3, 30)):
+            tmpl = cv2.resize(ref["canon_norm"], None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
+            inp = cv2.resize(norm_w, None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
+            S = np.diag([f, f, 1.0]).astype(np.float32)
+            w0 = S @ warp @ np.linalg.inv(S)  # current estimate at this scale
+            _, w0 = cv2.findTransformECC(tmpl, inp, w0.astype(np.float32), cv2.MOTION_HOMOGRAPHY,
+                                         (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, iters, 1e-6), None, 3)
+            warp = np.linalg.inv(S) @ w0 @ S
+        if np.abs(warp[:2, 2]).max() < 4 * ppm:  # ignore implausible refinements
+            warped = cv2.warpPerspective(warped, warp, size, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=255)
+            Hm = np.linalg.inv(warp.astype(np.float64)) @ Hm
+    except cv2.error:
+        pass
+    angle = float(np.degrees(np.arctan2(Hm[1, 0], Hm[0, 0])))
+    rotation = int(round(-angle / 90.0)) % 4 * 90
+    return AlignResult(warped, Hm, rotation, 0.0, {"inliers": [inliers, len(good)]})
+
+
+def reference_offsets(norm: np.ndarray, ref_norm: np.ndarray, layout: dict, ppm: float = PX_PER_MM,
+                      search_mm: float = 3.0, pad_mm: float = 2.0) -> tuple[dict[str, tuple[float, float]], float]:
+    """Per-region residual offset vs. the blank reference, by normalised
+    template matching (the blank region slid over the scan within ±3 mm,
+    less than half a bubble pitch so repeated rows cannot be confused).
+    Returns offsets in mm and the weakest match peak (alignment confidence)."""
+    offsets: dict[str, tuple[float, float]] = {}
+    worst = 1.0
+    sm = (0, 0)
+    blur = lambda im: cv2.GaussianBlur(im, sm, 1.2)  # noqa: E731
+    H, W = norm.shape
+    for b in layout["blocks"]:
+        tx0, ty0 = int(max(0, (b["x"] - pad_mm) * ppm)), int(max(0, (b["y"] - pad_mm) * ppm))
+        tx1, ty1 = int(min(W, (b["x"] + b["w"] + pad_mm) * ppm)), int(min(H, (b["y"] + b["h"] + pad_mm) * ppm))
+        sr = int(search_mm * ppm)
+        sx0, sy0 = max(0, tx0 - sr), max(0, ty0 - sr)
+        sx1, sy1 = min(W, tx1 + sr), min(H, ty1 + sr)
+        tmpl = blur(ref_norm[ty0:ty1, tx0:tx1].astype(np.float32))
+        area = blur(norm[sy0:sy1, sx0:sx1].astype(np.float32))
+        if tmpl.shape[0] < 8 or tmpl.shape[1] < 8 or area.shape[0] < tmpl.shape[0] or area.shape[1] < tmpl.shape[1] or tmpl.std() < 1:
+            continue
+        res = cv2.matchTemplate(area, tmpl, cv2.TM_CCOEFF_NORMED)
+        _, peak, _, loc = cv2.minMaxLoc(res)
+        offsets[b["id"]] = ((loc[0] + sx0 - tx0) / ppm, (loc[1] + sy0 - ty0) / ppm)
+        worst = min(worst, float(peak))
+    return offsets, round(worst, 3)
+
+
+def region_match(norm: np.ndarray, ref_norm: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> float:
+    """Lowest normalised cross-correlation between scan and blank reference
+    over the answer/ID regions. Student marks lower it a little; a wrong
+    alignment (e.g. shifted by one row of bubbles) lowers it a lot."""
+    worst = 1.0
+    for b in layout["blocks"]:
+        x0, y0 = int(max(0, (b["x"] - 1) * ppm)), int(max(0, (b["y"] - 1) * ppm))
+        x1, y1 = int((b["x"] + b["w"] + 1) * ppm), int((b["y"] + b["h"] + 1) * ppm)
+        a = norm[y0:y1, x0:x1].astype(np.float32)
+        r = ref_norm[y0:y1, x0:x1].astype(np.float32)
+        if a.size < 100 or a.shape != r.shape:
+            continue
+        # Ignore dark student marks (present in scan, absent in reference).
+        keep = a > 110
+        a, r = a[keep], r[keep]
+        if a.size < 100 or a.std() < 1e-3 or r.std() < 1e-3:
+            continue
+        worst = min(worst, float(np.corrcoef(a, r)[0, 1]))
+    return round(worst, 3)
+
+
+def baseline_ratio(layout: dict, key: tuple, cx: float, cy: float, r: float, inner: float, dark_level: int, ppm: float = PX_PER_MM) -> float:
+    """Dark-pixel ratio of a bubble on the *blank* reference sheet (printed
+    letters/outline ink), cached per bubble."""
+    ref = _reference(layout, ppm)
+    k = (key, dark_level)
+    if k not in ref["baseline"]:
+        ref["baseline"][k] = fill_ratio(ref["canon_norm"], cx, cy, r, inner, dark_level, ppm)
+    return ref["baseline"][k]
+
+
 def align(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> AlignResult:
+    if (layout.get("registration") or {}).get("mode") == "reference":
+        return align_reference(gray, layout, ppm)
     markers, rotation = find_markers(gray, layout)
     src = np.array([[m.cx, m.cy] for m in markers], np.float32)
     dst = np.array([[m["cx"] * ppm, m["cy"] * ppm] for m in layout["fiducials"]["markers"]], np.float32)
@@ -315,13 +470,30 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
     al = align(gray, layout)
     norm = normalise_illumination(al.warped)
     inner = layout["sampling"]["inner_radius_ratio"]
-    offsets = refine_offsets(norm, layout)
+    reference = (layout.get("registration") or {}).get("mode") == "reference"
+
+    def ratio(key: tuple, cx: float, cy: float, r: float, dx: float, dy: float) -> float:
+        v = fill_ratio(norm, cx + dx, cy + dy, r, inner, p.pixel_dark_level)
+        if reference:
+            # Subtract ink printed inside the empty bubble (letters, outline).
+            base = baseline_ratio(layout, key, cx, cy, r, inner, p.pixel_dark_level)
+            v = max(0.0, (v - base) / (1.0 - base)) if base < 0.9 else v
+        return v
+
+    # Imported sheets are aligned to their reference copy precisely (ECC); the
+    # outline search assumes UniOMR's own circle geometry, so skip it there.
+    match = None
+    if reference:
+        offsets, match = reference_offsets(norm, _reference(layout, PX_PER_MM)["canon_norm"], layout)
+        al.markers["match"] = match
+    else:
+        offsets = refine_offsets(norm, layout)
     local_error = max((float(np.hypot(*v)) for v in offsets.values()), default=0.0)
 
     answers = []
     for q in layout["answers"]:
         dx, dy = offsets.get(q["block"], (0.0, 0.0))
-        ratios = [fill_ratio(norm, o["cx"] + dx, o["cy"] + dy, o["r"], inner, p.pixel_dark_level) for o in q["options"]]
+        ratios = [ratio(("q", q["question"], o["index"]), o["cx"], o["cy"], o["r"], dx, dy) for o in q["options"]]
         c = classify(ratios, p)
         # Answers are reported with canonical letters A-E (by option index),
         # independent of the printed label set (Latin, Arabic or numeric).
@@ -345,7 +517,7 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         digits, flags, confs, ratios_all = [], [], [], []
         dx, dy = offsets.get(f["block"], (0.0, 0.0))
         for col in f["columns"]:
-            ratios = [fill_ratio(norm, o["cx"] + dx, o["cy"] + dy, o["r"], inner, p.pixel_dark_level) for o in col["options"]]
+            ratios = [ratio(("id", f["kind"], col["position"], o["value"]), o["cx"], o["cy"], o["r"], dx, dy) for o in col["options"]]
             c = classify(ratios, p)
             ratios_all.append([round(r, 3) for r in ratios])
             flags.append(c["flag"])
@@ -365,7 +537,9 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
 
     qr_info = decode_qr(al.warped, layout, gray=gray, homography=al.homography)
     warnings = []
-    if local_error > p.max_alignment_error_mm - 1e-6:
+    if match is not None and match < 0.30:
+        warnings.append({"code": "alignment_poor", "message": f"Scan does not match the blank sheet well (score {match}); check the page"})
+    elif match is None and local_error > p.max_alignment_error_mm - 1e-6:
         warnings.append({"code": "alignment_poor", "message": f"Bubble grid is offset {local_error:.2f} mm from the registration markers"})
     if layout.get("qr") and qr_info is None:
         warnings.append({"code": "qr_unreadable", "message": "QR code could not be decoded"})

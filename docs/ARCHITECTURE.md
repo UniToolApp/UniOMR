@@ -163,3 +163,16 @@ exams.set_key / exams.update ─► results_recompute (every paper regraded)
 Grading rules, statistics definitions (difficulty index *p*, upper/lower 27 %
 discrimination) and report contents are documented in
 `engine/uniomr/services/grading.py` and `reports.py`.
+
+## Existing (non-UniOMR) sheets
+
+`design/imported.py` describes a sheet by a blank reference image plus
+rectangular regions (answer blocks, ID grids); bubble centres are the centres
+of an even grid inside each region. The compiled layout carries
+`registration = {"mode": "reference"}`. For such layouts the reader
+(`omr/reader.py: align_reference`) aligns each scan to the reference by ORB
+feature matching with RANSAC (any rotation, scale, shift, perspective), refines
+with ECC on lighting-normalised images, then refines each region by
+normalised template matching within ±3 mm. The weakest region match is a
+confidence score: scans below 0.30 are flagged `alignment_poor` for review.
+Fill ratios have the blank sheet's own ink (printed letters) subtracted.

@@ -152,3 +152,67 @@ def make_scan(design: dict, spec: MarkSpec, dpi: int = 200, profile: dict | None
     img = apply_marks(img, layout, spec, dpi, seed)
     img = degrade(img, seed=seed, **degrade_kw)
     return img, layout
+
+
+# ---------------------------------------------------------------------------
+# "Foreign" sheets (not made by UniOMR) for testing imported layouts.
+def make_foreign_sheet(dpi: int = 200, seed: int = 0) -> tuple[np.ndarray, dict]:
+    """Draw a vendor-style answer sheet without UniOMR markers: text header,
+    ruled boxes, 2 answer columns of 20 questions x 4 options with *dark*
+    letters inside the bubbles, and an 8-digit ID grid. Returns the blank
+    image and an imported design whose regions match it."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    from ..paths import FONTS_DIR
+
+    s = dpi / 25.4
+    W, H = 210, 297
+    img = Image.new("L", (int(W * s), int(H * s)), 255)
+    dr = ImageDraw.Draw(img)
+    f_big = ImageFont.truetype(str(FONTS_DIR / "IBMPlexSansArabic-Bold.ttf"), int(5 * s))
+    f_txt = ImageFont.truetype(str(FONTS_DIR / "IBMPlexSansArabic-Regular.ttf"), int(2.6 * s))
+    f_bub = ImageFont.truetype(str(FONTS_DIR / "IBMPlexSansArabic-Regular.ttf"), int(2.2 * s))
+    rng = np.random.default_rng(seed)
+    dr.text((20 * s, 12 * s), "GENERAL ANSWER SHEET  —  FORM 882-E", font=f_big, fill=0)
+    for i, line in enumerate(["Name: ______________________________", "Course: ____________   Date: __________", "Use No. 2 pencil only. Erase cleanly."]):
+        dr.text((20 * s, (26 + i * 6) * s), line, font=f_txt, fill=30)
+    dr.rectangle([15 * s, 8 * s, 195 * s, 46 * s], outline=0, width=int(0.5 * s))
+    # decorative texture lines that give the matcher distinctive structure
+    for k in range(12):
+        x = (150 + rng.integers(0, 40)) * s
+        dr.line([x, (12 + k * 2.5) * s, x + 8 * s, (12 + k * 2.5) * s], fill=60, width=2)
+
+    def bubble_grid(x0, y0, rows, cols, pitch_x, pitch_y, labels, first=None):
+        for i in range(rows):
+            if first is not None:
+                dr.text(((x0 - 9) * s, (y0 + i * pitch_y - 1.8) * s), f"{first + i:>2}", font=f_txt, fill=0)
+            for j in range(cols):
+                cx, cy = (x0 + j * pitch_x) * s, (y0 + i * pitch_y) * s
+                r = 2.0 * s
+                dr.ellipse([cx - r, cy - r, cx + r, cy + r], outline=40, width=max(1, int(0.25 * s)))
+                lab = labels[j] if first is not None else str(i)
+                tw = dr.textlength(lab, font=f_bub)
+                dr.text((cx - tw / 2, cy - 1.6 * s), lab, font=f_bub, fill=90)  # darkish printed letters
+
+    # answers: two columns of 20, bubble pitch 6 mm x 6.5 mm
+    bubble_grid(30, 60, 20, 4, 6.0, 6.5, "ABCD", first=1)
+    bubble_grid(95, 60, 20, 4, 6.0, 6.5, "ABCD", first=21)
+    # ID grid: 8 digits x 10 rows
+    dr.text((150 * s, 52 * s), "STUDENT ID", font=f_txt, fill=0)
+    bubble_grid(150, 60, 10, 8, 5.5, 6.0, "")
+    dr.rectangle([145 * s, 55 * s, 197 * s, 119 * s], outline=0, width=int(0.4 * s))
+    gray = np.array(img)
+    design = {
+        "kind": "imported", "img_w": gray.shape[1], "img_h": gray.shape[0], "page_w": W, "page_h": H,
+        "regions": [
+            {"type": "answers", "x": 27.0, "y": 56.75, "w": 24.0, "h": 130.0, "first_question": 1, "count": 20, "options": 4},
+            {"type": "answers", "x": 92.0, "y": 56.75, "w": 24.0, "h": 130.0, "first_question": 21, "count": 20, "options": 4},
+            {"type": "id_grid", "x": 147.25, "y": 57.0, "w": 44.0, "h": 60.0, "digits": 8, "kind": "student_id"},
+        ],
+    }
+    return gray, design
+
+
+def make_foreign_scan(blank: np.ndarray, layout: dict, spec: MarkSpec, dpi: int = 200, seed: int = 0, **degrade_kw) -> np.ndarray:
+    img = apply_marks(blank, layout, spec, dpi, seed)
+    return degrade(img, seed=seed, **degrade_kw)

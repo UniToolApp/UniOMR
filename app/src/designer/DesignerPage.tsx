@@ -20,6 +20,8 @@ import { ExportDialog } from "./ExportDialog";
 import { Menu } from "./Menu";
 import { BlockList, Inspector, IssuesList, PageSettings, Section } from "./Panels";
 import { ElementsPanel, LookPanel } from "./SimplePanels";
+import { useZoomPan } from "./useZoomPan";
+import { ImportedEditor } from "./ImportedEditor";
 import { Segmented } from "@/components/ui/misc";
 
 /** Apply an async engine result (arrange/toggle) on top of the *latest*
@@ -76,12 +78,13 @@ function Designer({ templateId }: { templateId: number }) {
   const { data: tpl, error, reload } = useAsync(() => api.templates.get(templateId), [templateId]);
   if (error) return <div className="p-8"><ErrorPanel error={error} onRetry={reload} /></div>;
   if (!tpl) return <div className="flex flex-1 items-center justify-center text-muted"><Spinner /> <span className="ms-2">{t("common.loading")}</span></div>;
+  if ((tpl.design as { kind?: string }).kind === "imported") return <ImportedEditor tpl={tpl} />;
   return <DesignerLoaded tpl={tpl} toast={toast} />;
 }
 
 function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeof useToast> }) {
   const { t } = useI18n();
-  const hist = useHistory<Design>(tpl.design);
+  const hist = useHistory<Design>(tpl.design as Design);
   const design = hist.value;
   const [name, setName] = useState(tpl.name);
   const [selected, setSelected] = useState<string>();
@@ -93,7 +96,7 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
   const [check, setCheck] = useState<{ running: boolean; result?: SelfTestResult; error?: string }>();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<"elements" | "look" | "advanced">("elements");
-  const savedDesign = useRef<Design>(tpl.design);
+  const savedDesign = useRef<Design>(tpl.design as Design);
 
   // ---------------------------------------------------------------- preview
   useEffect(() => {
@@ -196,18 +199,8 @@ function DesignerLoaded({ tpl, toast }: { tpl: Template; toast: ReturnType<typeo
       }
     });
   };
-  // Ctrl/⌘ + mouse wheel (or trackpad pinch) zooms the sheet.
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      setZoom((z) => Math.max(0.3, Math.min(3, +(z * (e.deltaY < 0 ? 1.1 : 1 / 1.1)).toFixed(2))));
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  // Mouse wheel zooms the sheet (Shift+wheel scrolls, drag the grey area to pan).
+  useZoomPan(scrollRef, zoom, setZoom);
   const arrangeDesign = async (d: Design) => {
     try {
       const r = await api.designer.arrange(d, d.preset ?? "top");

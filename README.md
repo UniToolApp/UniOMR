@@ -17,6 +17,7 @@ print them, scan completed papers, and grade examinations. It supports Arabic
 |---|---|
 | University profile | Names (two languages), college, department, faculty, exam header, contact, logo (PNG/JPG/SVG) |
 | Sheet designer & templates | Simple tabs (Elements / Look / Advanced): one-click switches for logo, university name, QR, ID bubbles and every student field; sheet language (Arabic / English / both); margins, header alignment, bubble size, text size, frames and thickness, rounded corners; drag & resize with pink alignment guides (same height / width), Ctrl+wheel zoom, undo/redo, live validation, readability self-check, master or numbered PDF export |
+| Existing (old) sheets | Use answer sheets not made by UniOMR: upload a blank copy, drag a rectangle over each block of bubbles (questions, options, ID digits) and line up the live preview; scans are aligned to the blank copy by feature matching (ORB + RANSAC, ECC refinement, per-area template matching) and printed letters inside bubbles are subtracted automatically; badly matching scans go to review |
 | Students | Excel/CSV import with Arabic/English header detection, preview, duplicate handling; add/edit/delete |
 | Examinations | Created from a template (layout locked), answer key editor (multi-accept, per-question marks, paste), negative marking, unanswered and multiple-mark policies, grading scale, pass mark, enrolment, duplication, exam-specific sheet printing |
 | Scan & grade | Import PDF/TIFF/PNG/JPG (multi-page), batch processing with progress and retry, student-ID matching, duplicate image/sheet/student detection, missing-marker detection |
@@ -41,7 +42,7 @@ engine/            Python engine (all logic; no UI)
   uniomr/services/ students, exams, scanning, grading, reports (JSON-RPC methods)
   uniomr/rpc/      stdio server (Tauri) + localhost HTTP bridge (dev only)
   uniomr/db/       SQLite schema and migrations
-  tests/           181 tests incl. synthetic scan round trips and a full workflow
+  tests/           190 tests incl. synthetic scan round trips and a full workflow
 app/               React + TypeScript + Tailwind UI
   src-tauri/       Tauri 2 shell (spawns the engine sidecar)
 docs/              research, architecture, roadmap & risks, validation

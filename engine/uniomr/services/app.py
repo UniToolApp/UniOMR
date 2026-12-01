@@ -19,8 +19,9 @@ from typing import Any
 from .. import __version__
 from ..db.database import Database, utcnow
 from ..design.arrange import add_block, arrange, default_design, element_state, toggle_element
-from ..design.compiler import compile_layout, has_errors
-from ..design.model import QUESTION_COUNT_PRESETS, normalize_design
+from ..design.compiler import has_errors
+from ..design.imported import compile_any, is_imported, normalize_any
+from ..design.model import QUESTION_COUNT_PRESETS
 from ..paths import DataDirs
 from ..pdf.renderer import SheetRenderError, render_pdf, render_preview_png
 from .base import ServiceError, b64, safe_filename
@@ -174,7 +175,7 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
 
     def _template_out(self, row: dict, with_design: bool = True) -> dict:
         design = json.loads(row["design_json"])
-        layout, issues = compile_layout(design)
+        layout, issues = compile_any(design)
         out = {
             "id": row["id"],
             "name": row["name"],
@@ -184,7 +185,8 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
             "layout_id": layout["layout_id"],
             "question_count": layout["question_count"],
             "max_options": layout["max_options"],
-            "orientation": design["page"]["orientation"],
+            "orientation": layout["page"]["orientation"],
+            "imported": is_imported(design),
             "error_count": sum(i["level"] == "error" for i in issues),
             "printed": bool(self.db.scalar("SELECT 1 FROM sheet_layouts WHERE layout_id = ?", (layout["layout_id"],))),
         }
@@ -218,7 +220,7 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
         name = self._check_name(name)
         if design is None:
             design = default_design(int(question_count), int(options), orientation, language)
-        design = normalize_design(design)
+        design = normalize_any(design)
         now = utcnow()
         cur = self.db.execute(
             "INSERT INTO templates(name, description, design_json, created_at, updated_at) VALUES (?,?,?,?,?)",
@@ -230,7 +232,7 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
         row = self._template_row(id)
         new_name = self._check_name(name, row["id"]) if name is not None else row["name"]
         new_desc = str(description)[:500] if description is not None else row["description"]
-        new_design = json.dumps(normalize_design(design), ensure_ascii=False) if design is not None else row["design_json"]
+        new_design = json.dumps(normalize_any(design), ensure_ascii=False) if design is not None else row["design_json"]
         self.db.execute(
             "UPDATE templates SET name = ?, description = ?, design_json = ?, updated_at = ? WHERE id = ?",
             (new_name, new_desc, new_design, utcnow(), row["id"]),
@@ -253,13 +255,116 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
         self.db.execute("UPDATE templates SET archived = 1, updated_at = ? WHERE id = ?", (utcnow(), row["id"]))
         return {"archived": True, "used_by_exams": used}
 
+    # ================================================================ imported sheets
+    def _sheet_image_path(self, name: str) -> Path:
+        return self.dirs.assets / "sheets" / Path(name).name
+
+    def resolve_layout(self, layout: dict) -> dict:
+        """Attach the on-disk path of an imported sheet's blank reference image."""
+        reg = layout.get("registration")
+        if reg and reg.get("mode") == "reference":
+            reg["image_path"] = str(self._sheet_image_path(reg["image"]))
+        return layout
+
+    def templates_import_sheet(self, name: str, file: dict, description: str = "") -> dict:
+        """Create a template from a blank copy of an existing (non-UniOMR)
+        answer sheet: PDF (first page) or image. The user then draws regions."""
+        import hashlib
+
+        from PIL import Image
+
+        from ..pdf.raster import render_page
+        from .base import unb64
+
+        name = self._check_name(name)
+        if file.get("path"):
+            src = Path(file["path"]).expanduser()
+            fname, data = src.name, src.read_bytes()
+        else:
+            fname, data = str(file.get("name") or "sheet"), unb64(file.get("data_base64", ""))
+        try:
+            if data[:5] == b"%PDF-":
+                img = render_page(data, 0, 200, grayscale=True).convert("L")
+            else:
+                img = Image.open(io.BytesIO(data))
+                img.load()
+                img = img.convert("L")
+        except Exception as exc:  # noqa: BLE001
+            raise ServiceError("invalid", "The file is not a readable image or PDF") from exc
+        if max(img.size) > 3600:  # keep ~200-300 dpi for A4
+            img.thumbnail((3600, 3600))
+        if min(img.size) < 500:
+            raise ServiceError("invalid", "The image resolution is too low; scan the blank sheet at 150-300 dpi")
+        w, h = img.size
+        # Page size in mm: A4 for A4-like aspect, otherwise assume 200 dpi.
+        aspect = h / w
+        if abs(aspect - 297 / 210) < 0.06:
+            pw, ph = 210.0, 297.0
+        elif abs(aspect - 210 / 297) < 0.06:
+            pw, ph = 297.0, 210.0
+        else:
+            pw, ph = round(w / 200 * 25.4, 1), round(h / 200 * 25.4, 1)
+        out = io.BytesIO()
+        img.save(out, "PNG", optimize=True)
+        png = out.getvalue()
+        sha = hashlib.sha256(png).hexdigest()[:16]
+        target = self._sheet_image_path(f"sheet-{sha}.png")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(png)
+        design = {"kind": "imported", "image": target.name, "image_sha": sha, "img_w": w, "img_h": h,
+                  "page_w": pw, "page_h": ph, "regions": []}
+        self.db.log("info", "templates", "Imported existing sheet", {"file": fname})
+        return self.templates_create(name, description, design)
+
+    def templates_sheet_image(self, id: int) -> dict:
+        row = self._template_row(id)
+        d = json.loads(row["design_json"])
+        if not is_imported(d):
+            raise ServiceError("invalid", "Not an imported sheet")
+        p = self._sheet_image_path(d["image"])
+        if not p.exists():
+            raise ServiceError("not_found", "The blank sheet image is missing")
+        return {"png_base64": b64(p.read_bytes()), "img_w": d["img_w"], "img_h": d["img_h"], "page_w": d["page_w"], "page_h": d["page_h"]}
+
+    def _imported_self_test(self, design: dict, seed: int) -> dict:
+        import cv2
+
+        from ..omr.reader import SheetReadError, read_sheet
+        from ..testing.synth import apply_marks, degrade, random_spec
+
+        layout, issues = compile_any(design)
+        if has_errors(issues):
+            raise ServiceError("design_errors", "Fix the region errors before running the readability check")
+        self.resolve_layout(layout)
+        blank = cv2.imread(layout["registration"]["image_path"], cv2.IMREAD_GRAYSCALE)
+        if blank is None:
+            raise ServiceError("not_found", "The blank sheet image is missing")
+        dpi = blank.shape[1] / layout["page"]["width"] * 25.4
+        scenarios = [("clean_300dpi", {}), ("rotated_noisy_200dpi", dict(rotate_deg=2.0, noise=6, gradient=0.2, jpeg_quality=70)),
+                     ("upside_down_150dpi", dict(rotate_deg=180))]
+        out = []
+        for i, (name, kw) in enumerate(scenarios):
+            spec = random_spec(layout, seed=seed + i)
+            img = degrade(apply_marks(blank, layout, spec, dpi, seed + i), seed=seed + i, **kw)
+            try:
+                r = read_sheet(img, layout)
+            except SheetReadError as exc:
+                out.append({"scenario": name, "ok": False, "error": str(exc)})
+                continue
+            wrong = sum(1 for a in r["answers"] if not a["needs_review"] and a["detected"] != spec.answers.get(a["question"], ""))
+            sid = r["ids"].get("student_id", {}).get("value")
+            out.append({"scenario": name, "ok": wrong == 0, "questions": len(r["answers"]), "silent_errors": wrong,
+                        "needs_review": sum(1 for a in r["answers"] if a["needs_review"]),
+                        "student_id_ok": (sid == spec.ids.get("student_id")) if "student_id" in spec.ids else None, "qr_ok": None})
+        return {"layout_id": layout["layout_id"], "scenarios": out, "passed": all(x["ok"] for x in out)}
+
     # ================================================================ designer
     def designer_default_design(self, question_count: int = 50, options: int = 4, orientation: str = "portrait", language: str = "bilingual") -> dict:
         return default_design(int(question_count), int(options), orientation, language)
 
     def designer_compile(self, design: dict) -> dict:
-        layout, issues = compile_layout(design)
-        return {"layout": layout, "issues": issues, "design": normalize_design(design)}
+        layout, issues = compile_any(design)
+        return {"layout": layout, "issues": issues, "design": normalize_any(design)}
 
     def designer_preview(self, design: dict, dpi: int = 110) -> dict:
         dpi = max(50, min(int(dpi), 220))
@@ -293,12 +398,17 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
             raise ServiceError("invalid", str(exc)) from exc
 
     def designer_self_test(self, design: dict, seed: int = 1) -> dict:
+        if is_imported(design):
+            return self._imported_self_test(design, seed)
+        return self._designer_self_test(design, seed)
+
+    def _designer_self_test(self, design: dict, seed: int = 1) -> dict:
         """Readability check: print the sheet virtually, fill it with known
         random answers, scan it under several conditions and read it back."""
         from ..omr.reader import SheetReadError, read_sheet
         from ..testing.synth import make_scan, random_spec
 
-        layout, issues = compile_layout(design)
+        layout, issues = compile_any(design)
         if has_errors(issues):
             raise ServiceError("design_errors", "Fix the design errors before running the readability check")
         scenarios = [
@@ -354,11 +464,13 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
         next to the PDF as ``*.layout.json``.
         """
         row = self._template_row(template_id)
-        design = normalize_design(json.loads(row["design_json"]))
+        if is_imported(json.loads(row["design_json"])):
+            raise ServiceError("imported_sheet", "This is an existing sheet: print it from its original source, not from UniOMR")
+        design = normalize_any(json.loads(row["design_json"]))
         copies = int(copies)
         if not 1 <= copies <= 5000:
             raise ServiceError("validation", "Copies must be between 1 and 5000")
-        layout, issues = compile_layout(design, {"id": row["id"], "name": row["name"]})
+        layout, issues = compile_any(design, {"id": row["id"], "name": row["name"]})
         if has_errors(issues):
             raise ServiceError("design_errors", "The template has layout errors; fix them in the designer first",
                                [i for i in issues if i["level"] == "error"])
@@ -472,6 +584,8 @@ METHODS = {
     "designer.preview": "designer_preview",
     "designer.arrange": "designer_arrange",
     "designer.add_block": "designer_add_block",
+    "templates.import_sheet": "templates_import_sheet",
+    "templates.sheet_image": "templates_sheet_image",
     "designer.elements": "designer_elements",
     "designer.toggle": "designer_toggle",
     "scan.grid": "scan_grid",

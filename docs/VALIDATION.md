@@ -38,6 +38,8 @@ university's scanners (phase 9).
 | PNG, TIFF and PDF inputs | read correctly | pass |
 | Arabic option labels (RTL rows) | no silent errors | pass |
 | Very faint pencil mark | flagged `ambiguous`, sent to review | pass |
+| Existing (non-UniOMR) sheet with dark letters inside bubbles: clean, 2.5° + noise + light gradient + JPEG, upside down, scaled & shifted, perspective (3 seeds each) | 0 silent errors, correct student ID | pass |
+| Unrelated page scanned against an existing-sheet layout | rejected or sent to review | pass |
 | QR decoding over 30 different layouts, 150–300 dpi, rotated | every QR decoded with the right layout and serial | pass |
 
 There are also layout tests: all 112 combinations of portrait preset ×
@@ -53,7 +55,7 @@ Run it all with:
 cd engine && python -m pytest -q
 ```
 
-Current result: 181 passed.
+Current result: 190 passed.
 
 `tests/test_workflow.py` also runs the complete workflow through the RPC layer: Excel import (with
 invalid and duplicate rows), exam creation, answer key, enrolment, numbered printing, five synthetic
