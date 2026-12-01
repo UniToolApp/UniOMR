@@ -1,4 +1,4 @@
-import { Users, AlertTriangle, ArrowLeft, Bug, Check, ChevronRight, FileUp, KeyRound, Play, RotateCcw, ScanLine, Square, Trash2 } from "lucide-react";
+import { Users, AlertTriangle, ArrowLeft, Bug, Check, ChevronRight, FileUp, KeyRound, Play, RotateCcw, ScanLine, Trash2, ZoomIn, ZoomOut } from "lucide-react";
 import { groupLabel, groupTitle } from "@/lib/groups";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, EmptyState, PageHeader, Segmented, Spinner, Switch } from "@/components/ui/misc";
+import { PageSkeleton, TableSkeleton } from "@/components/ui/motion";
 import { AnswerGrid, KeySheetCard } from "./AnswerGrid";
-import { useToast } from "@/components/ui/toast";
+import { LiveRun, type Run } from "./LiveRun";
+import { useToast, useUndoDelete } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { Checkbox } from "@/components/ui/check";
 import { api, fileToBase64, isTauri, pickOpenPaths } from "@/lib/engine";
@@ -56,19 +58,20 @@ export function ScanPage({ examId, reviewId }: { examId?: number; reviewId?: num
 function ScanBoard({ examId }: { examId: number }) {
   const { t } = useI18n();
   const [shift, setShift] = useState("M");
-  const confirm = useConfirm();
   const toast = useToast();
   const exam = useAsync(() => api.exams.get(examId), [examId]);
   const papers = useAsync(() => api.scan.list(examId), [examId]);
   const [filter, setFilter] = useState<string>("");
-  const [progress, setProgress] = useState<{ i: number; n: number } | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  const progress = run && !run.finished;
   const stopRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [view, setView] = useState<"grid" | "list">("grid");
   const [gridTick, setGridTick] = useState(0);
 
-  const rows = papers.data ?? [];
+  const undo = useUndoDelete();
+  const rows = (papers.data ?? []).filter((p) => !undo.hidden.has(p.id));
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
     for (const r of rows) c[r.status] = (c[r.status] ?? 0) + 1;
@@ -85,19 +88,21 @@ function ScanBoard({ examId }: { examId: number }) {
   const process = useCallback(async (ids: number[]) => {
     stopRef.current = false;
     const size = Math.max(2, workers.current * 2);
+    setRun({ n: ids.length, done: 0, start: Date.now(), papers: [] });
     for (let i = 0; i < ids.length; i += size) {
       if (stopRef.current) break;
       const chunk = ids.slice(i, i + size);
-      setProgress({ i: Math.min(ids.length, i + chunk.length), n: ids.length });
       try {
         const done = await api.scan.processMany(chunk);
         const byId = new Map(done.map((p) => [p.id, p]));
         papers.setData((old) => old?.map((p) => (byId.has(p.id) ? { ...p, ...byId.get(p.id)!, file_name: p.file_name } : p)));
+        setRun((r) => r && { ...r, done: r.done + chunk.length, papers: [...r.papers, ...done] });
       } catch (e) {
         toast("error", (e as Error).message);
+        setRun((r) => r && { ...r, done: r.done + chunk.length });
       }
     }
-    setProgress(null);
+    setRun((r) => r && { ...r, n: r.done, finished: Date.now() });
     await papers.reload();
     setGridTick((x) => x + 1);
     void exam.reload();
@@ -154,19 +159,11 @@ function ScanBoard({ examId }: { examId: number }) {
           <Button variant="primary" size="lg" onClick={pick} disabled={!!progress}><FileUp />{t("sc.import")}</Button>
           <Button onClick={() => process(pending)} disabled={!!progress || !pending.length}><Play />{t("sc.processAll", { n: pending.length })}</Button>
           <Button onClick={() => process(failed)} disabled={!!progress || !failed.length}><RotateCcw />{t("sc.retryFailed", { n: failed.length })}</Button>
-          {progress && (
-            <div className="flex min-w-64 flex-1 items-center gap-3">
-              <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2"><div className="h-full bg-accent transition-[width]" style={{ width: `${(100 * progress.i) / progress.n}%` }} /></div>
-              <span className="tabular text-[12px] text-muted">{t("sc.processing", progress)}</span>
-              <Button size="sm" variant="ghost" onClick={() => { stopRef.current = true; }}><Square />{t("sc.stop")}</Button>
-            </div>
-          )}
           <span className="flex-1" />
-          {selected.size > 0 && <Button size="sm" variant="danger" onClick={async () => {
-            if (!(await confirm({ message: t("sc.deleteConfirm", { n: selected.size }), danger: true, ok: t("common.delete") }))) return;
-            await api.scan.remove([...selected]);
+          {selected.size > 0 && <Button size="sm" variant="danger" onClick={() => {
+            const ids = [...selected];
             setSelected(new Set());
-            await papers.reload();
+            undo.remove(ids, t("ux.papersDeleted", { n: ids.length }), t("ux.undo"), () => api.scan.remove(ids).then(() => papers.reload()));
           }}><Trash2 />{selected.size}</Button>}
           </div>
           {exam.data && exam.data.keyed_questions === 0 && (
@@ -174,6 +171,7 @@ function ScanBoard({ examId }: { examId: number }) {
           )}
         </Card>
       </div>
+      {run && <LiveRun run={run} onStop={() => { stopRef.current = true; }} onClose={() => setRun(null)} onReview={() => { setRun(null); setFilter("needs_review"); setView("list"); }} />}
       <div className="mb-3 flex items-center gap-3">
         <Segmented value={view} onChange={setView} options={[{ value: "grid", label: t("grid.viewGrid") }, { value: "list", label: t("grid.viewList") }]} />
         <span className="text-[12px] text-muted">{t("sc.importHint")}</span>
@@ -189,7 +187,7 @@ function ScanBoard({ examId }: { examId: number }) {
             </button>
           ))}
         </div>
-        {papers.loading && !papers.data ? <div className="flex justify-center py-14"><Spinner /></div> : !shown.length ? (
+        {papers.loading && !papers.data ? <TableSkeleton rows={6} cols={5} /> : !shown.length ? (
           <EmptyState icon={<ScanLine />} title={t("sc.empty")} />
         ) : (
           <div className="max-h-[calc(100vh-330px)] overflow-auto">
@@ -201,7 +199,7 @@ function ScanBoard({ examId }: { examId: number }) {
                   <th />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="u-stagger divide-y divide-border">
                 {shown.map((p) => <PaperLine key={p.id} p={p} examId={examId} checked={selected.has(p.id)} onCheck={(v) => { const n = new Set(selected); if (v) n.add(p.id); else n.delete(p.id); setSelected(n); }} />)}
               </tbody>
             </table>
@@ -250,6 +248,15 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
   const [ver, setVer] = useState("");
   const [busy, setBusy] = useState(false);
   const [debug, setDebug] = useState<{ image: string; rotation: number; alignment_error_mm: number } | null>(null);
+  const [zoom, setZoom] = useState(false);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input, textarea")) return;
+      if (e.key === "z" || e.key === "Z" || e.key === "ئ") setZoom((z) => !z);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
 
   useEffect(() => {
     if (data) {
@@ -259,7 +266,7 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
   }, [data]);
 
   if (error) return <ErrorPanel error={error} onRetry={reload} />;
-  if (!data) return <div className="flex justify-center py-20"><Spinner /></div>;
+  if (!data) return <PageSkeleton header={false} stats={0} rows={10} />;
   const answers = data.answers;
   const value = (q: number) => {
     if (q in edits) return edits[q];
@@ -296,6 +303,9 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
   };
 
   const [W, H] = data.page_mm ?? [210, 297];
+  // Zoom lens: the page scales up around the question in focus.
+  const fp = focus != null ? data.bubbles?.[String(focus)] : undefined;
+  const origin = fp ? `${(100 * (fp[0][0] + fp[fp.length - 1][0]) / 2) / W}% ${(100 * fp[0][1]) / H}%` : "50% 30%";
   return (
     <div className="flex h-[calc(100vh-4rem)] flex-col">
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -304,6 +314,7 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
         <Badge tone={STATUS_TONE[data.paper.status]}>{t(`sc.status.${data.paper.status}` as TKey)}</Badge>
         {data.paper.flags.map((f) => <Badge key={f} tone="warning">{t(`flag.${f}` as TKey)}</Badge>)}
         <span className="flex-1" />
+        <Button size="sm" variant={zoom ? "subtle" : "ghost"} aria-pressed={zoom} title="Z" onClick={() => setZoom((z) => !z)}>{zoom ? <ZoomOut /> : <ZoomIn />}{t("live.zoom")}</Button>
         <Button size="sm" variant="ghost" onClick={async () => { try { setDebug(await api.scan.debug(paperId)); } catch (e) { toast("error", (e as Error).message); } }}><Bug />{t("rv.debug")}</Button>
         <Button size="sm" variant="ghost" onClick={async () => {
           if (!(await confirm({ message: t("rv.keyConfirm") }))) return;
@@ -313,10 +324,11 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
         <Button variant="primary" onClick={() => save(true)} disabled={busy || unresolved > 0} title={unresolved ? `${unresolved} ?` : undefined}><Check />{t("rv.approve")}{unresolved > 0 && ` (${unresolved})`}</Button>
       </div>
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_380px]">
-        <Card className="min-h-0 overflow-auto bg-canvas p-3">
+        <Card className={cn("min-h-0 bg-canvas p-3", zoom ? "overflow-hidden" : "overflow-auto")}>
           {!data.aligned && <p className="mb-2 text-[12.5px] text-warning">{t("rv.notAligned")}</p>}
           {data.image ? (
-            <div dir="ltr" className="relative mx-auto max-w-[900px] bg-white shadow">
+            <div dir="ltr" className="relative mx-auto max-w-[900px] bg-white shadow"
+              style={{ transform: zoom ? "scale(2.4)" : "none", transformOrigin: origin, transition: "transform 420ms var(--ease-out), transform-origin 420ms var(--ease-out)" }}>
               <img src={`data:image/jpeg;base64,${data.image}`} alt="" className="block w-full select-none" draggable={false} />
               {data.aligned && data.bubbles && (
                 <svg className="absolute inset-0 size-full" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
@@ -333,10 +345,10 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
                       return (
                         <g key={`${a.question_no}-${i}`} onClick={() => toggle(a.question_no, L)} className="cursor-pointer">
                           <circle cx={cx} cy={cy} r={r + 0.6} fill="transparent" />
-                          {marked && <circle cx={cx} cy={cy} r={r + 0.5} fill="none" stroke={color} strokeWidth={0.6} />}
+                          {marked && <circle key={v} className="u-pop" cx={cx} cy={cy} r={r + 0.5} fill={color} fillOpacity={0.12} stroke={color} strokeWidth={0.6} />}
                           {a.flag === "ambiguous" && v == null && a.ratios[i] > 0.15 && <circle cx={cx} cy={cy} r={r + 0.5} fill="none" stroke="#ea580c" strokeWidth={0.5} strokeDasharray="0.8 0.6" />}
                           {key && <circle cx={cx} cy={cy} r={0.55} fill="#3f8a5f" />}
-                          {isFocus && i === 0 && <rect x={cx - r - 1.2} y={cy - r - 1} width={(pts[pts.length - 1][0] - cx) + 2 * r + 2.4} height={2 * r + 2} fill="none" stroke="#7c3aed" strokeWidth={0.4} rx={1} />}
+                          {isFocus && i === 0 && <rect className="u-fade" x={cx - r - 1.2} y={cy - r - 1} width={(pts[pts.length - 1][0] - cx) + 2 * r + 2.4} height={2 * r + 2} fill="none" stroke="#7c3aed" strokeWidth={0.4} rx={1} />}
                         </g>
                       );
                     });
@@ -381,7 +393,7 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
                   <div dir="ltr" className="flex gap-1">
                     {LETTERS.slice(0, n).split("").map((L, i) => (
                       <button key={L} type="button" title={`${Math.round(a.ratios[i] * 100)}%`} aria-pressed={v?.includes(L) ?? false} onClick={() => toggle(a.question_no, L)}
-                        className={cn("size-7 rounded-full border text-[12px] font-semibold",
+                        className={cn("u-press size-7 rounded-full border text-[12px] font-semibold transition-[background-color,border-color,color,transform] duration-200",
                           v?.includes(L) ? "border-accent bg-accent text-accent-fg" : "border-border-strong text-muted hover:border-accent",
                           a.key.includes(L) && !v?.includes(L) && "ring-1 ring-accent/60")}>
                         {L}

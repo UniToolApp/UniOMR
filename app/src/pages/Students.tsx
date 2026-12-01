@@ -5,10 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, EmptyState, Field, PageHeader, Spinner, Switch } from "@/components/ui/misc";
+import { TableSkeleton } from "@/components/ui/motion";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { Checkbox } from "@/components/ui/check";
 import { api, EngineError, fileToBase64 } from "@/lib/engine";
+import { hashQuery } from "@/lib/router";
 import { useI18n } from "@/lib/i18n";
 import type { ImportSummary, Student } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
@@ -20,7 +22,12 @@ export function StudentsPage() {
   const { t } = useI18n();
   const confirm = useConfirm();
   const toast = useToast();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => hashQuery().get("q") ?? "");
+  useEffect(() => {  // a search opened from Ctrl+K
+    const on = () => { const v = hashQuery().get("q"); if (v != null) setSearch(v); };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
   const [dept, setDept] = useState("");
   const [q, setQ] = useState({ search: "", dept: "" });
   useEffect(() => {
@@ -69,7 +76,7 @@ export function StudentsPage() {
             }}><Trash2 />{t("common.delete")} ({selected.size})</Button>
           )}
         </div>
-        {list.loading && !list.data ? <div className="flex justify-center py-16"><Spinner /></div> : rows.length === 0 ? (
+        {list.loading && !list.data ? <TableSkeleton rows={8} cols={5} /> : rows.length === 0 ? (
           <EmptyState icon={<Users />} title={t("st.empty")} body={t("st.emptyHint")} action={<Button variant="primary" onClick={() => setImporting(true)}><Upload />{t("st.import")}</Button>} />
         ) : (
           <div className="max-h-[calc(100vh-260px)] overflow-auto">
@@ -81,7 +88,7 @@ export function StudentsPage() {
                   <th className="w-12" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="u-stagger divide-y divide-border">
                 {rows.map((s) => (
                   <tr key={s.id} className="hover:bg-surface-2/60">
                     <td className="px-3 py-2"><Checkbox aria-label={s.full_name} checked={selected.has(s.id)} onChange={(v) => { const n = new Set(selected); if (v) n.add(s.id); else n.delete(s.id); setSelected(n); }} /></td>

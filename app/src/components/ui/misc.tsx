@@ -1,5 +1,6 @@
 import type { HTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { SheetIllustration } from "./motion";
 
 export function Card({ className, ...p }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("rounded-lg border border-border bg-surface", className)} {...p} />;
@@ -91,9 +92,9 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
 
 export function EmptyState({ icon, title, body, action }: { icon: ReactNode; title: ReactNode; body?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-      <div className="flex size-12 items-center justify-center rounded-full border-2 border-dashed border-border-strong text-muted [&_svg]:size-5">{icon}</div>
-      <div className="text-[15px] font-semibold text-fg">{title}</div>
+    <div className="u-fade flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+      <SheetIllustration icon={icon} />
+      <div className="mt-1 text-[15px] font-semibold text-fg">{title}</div>
       {body && <p className="max-w-md text-[13px] text-muted">{body}</p>}
       {action}
     </div>

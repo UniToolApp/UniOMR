@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, EmptyState, Field, PageHeader, Segmented, Spinner } from "@/components/ui/misc";
-import { useToast } from "@/components/ui/toast";
-import { useConfirm } from "@/components/ui/confirm";
+import { Skeleton } from "@/components/ui/motion";
+import { useToast, useUndoDelete } from "@/components/ui/toast";
 import { api, EngineError, fileToBase64 } from "@/lib/engine";
 import { useI18n } from "@/lib/i18n";
 import { hashQuery, navigate } from "@/lib/router";
@@ -142,9 +142,10 @@ export function ImportSheetDialog({ open, onClose, onBack }: { open: boolean; on
 
 export function TemplatesPage() {
   const { t, lang } = useI18n();
-  const confirm = useConfirm();
   const toast = useToast();
-  const { data, error, loading, reload } = useAsync(() => api.templates.list(), []);
+  const undo = useUndoDelete();
+  const { data: all, error, loading, reload } = useAsync(() => api.templates.list(), []);
+  const data = all?.filter((x) => !undo.hidden.has(x.id));
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState<TemplateSummary>();
@@ -175,13 +176,13 @@ export function TemplatesPage() {
     <>
       <PageHeader title={t("tpl.title")} subtitle={t("tpl.subtitle")} actions={<><Button onClick={() => setImporting(true)}><FileImage />{t("imp.button")}</Button><Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("tpl.new")}</Button></>} />
       {loading && !data ? (
-        <div className="flex justify-center py-24 text-muted"><Spinner /></div>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="rounded-lg border border-border bg-surface p-4"><Skeleton className="h-5 w-40" /><div className="mt-5 grid grid-cols-3 gap-3"><Skeleton className="h-8" /><Skeleton className="h-8" /><Skeleton className="h-8" /></div><Skeleton className="mt-5 h-3 w-full" /></div>)}</div>
       ) : !data?.length ? (
         <Card><EmptyState icon={<LayoutTemplate />} title={t("tpl.empty")} body={t("tpl.emptyHint")} action={<div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("tpl.new")}</Button><Button onClick={() => setImporting(true)}><FileImage />{t("imp.button")}</Button></div>} /></Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="u-stagger grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.map((tp) => (
-            <Card key={tp.id} className="flex flex-col">
+            <Card key={tp.id} className="u-lift flex flex-col">
               <a href={`#/designer/${tp.id}`} className="group flex-1 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="font-semibold leading-snug group-hover:text-accent-strong">{tp.name}</h3>
@@ -206,7 +207,7 @@ export function TemplatesPage() {
                 <Button size="sm" variant="ghost" disabled={tp.error_count > 0 || tp.imported} title={tp.error_count ? t("des.fixErrors") : undefined} onClick={() => setExporting(tp)}><FileDown />{t("tpl.export")}</Button>
                 <span className="flex-1" />
                 <Button size="icon" variant="ghost" title={t("common.duplicate")} aria-label={t("common.duplicate")} onClick={() => act(() => api.templates.duplicate(tp.id))}><Copy /></Button>
-                <Button size="icon" variant="ghost" title={t("common.delete")} aria-label={t("common.delete")} onClick={async () => { if (await confirm({ message: t("tpl.confirmArchive", { name: tp.name }), danger: true, ok: t("common.delete") })) void act(() => api.templates.remove(tp.id)); }}><Trash2 /></Button>
+                <Button size="icon" variant="ghost" title={t("common.delete")} aria-label={t("common.delete")} onClick={() => undo.remove([tp.id], t("ux.tplDeleted", { name: tp.name }), t("ux.undo"), () => api.templates.remove(tp.id).then(reload))}><Trash2 /></Button>
               </div>
             </Card>
           ))}

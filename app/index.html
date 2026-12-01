@@ -6,8 +6,10 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost" />
     <link rel="icon" href="/icon.svg" />
     <title>UniOMR</title>
+    <style>#splash{position:fixed;inset:0;z-index:100;background:#161b24}</style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true"><div><div class="mark"><i></i><i></i><i></i><i></i></div><div class="name">UniOMR</div><div class="bar"></div></div></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

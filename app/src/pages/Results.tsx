@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, CardHeader, EmptyState, PageHeader, Segmented, Spinner, Switch } from "@/components/ui/misc";
+import { CountUp, PageSkeleton, TableSkeleton } from "@/components/ui/motion";
 import { useToast } from "@/components/ui/toast";
 import { api, saveGenerated } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
@@ -24,13 +25,13 @@ export function ResultsPage({ examId }: { examId?: number }) {
   return (
     <>
       <PageHeader title={t("rs.title")} subtitle={t("rs.subtitle")} actions={exams.data?.length ? <ExamPicker value={examId} base="results" /> : undefined} />
-      {exams.data && !exams.data.length ? <NoExams /> : examId ? <ResultsView key={examId} examId={examId} /> : <Spinner />}
+      {exams.data && !exams.data.length ? <NoExams /> : examId ? <ResultsView key={examId} examId={examId} /> : <PageSkeleton header={false} />}
     </>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string | number | null | undefined }) {
-  return <Card className="px-4 py-3"><div className="text-[12px] text-muted">{label}</div><div className="tabular text-xl font-semibold">{value ?? "—"}</div></Card>;
+  return <Card className="u-lift px-4 py-3"><div className="text-[12px] text-muted">{label}</div><CountUp value={value ?? "—"} className="text-xl font-semibold" /></Card>;
 }
 
 function ResultsView({ examId }: { examId: number }) {
@@ -40,11 +41,11 @@ function ResultsView({ examId }: { examId: number }) {
   const [tab, setTab] = useState<"students" | "questions" | "groups" | "similarity" | "remark">("students");
   if (summary.error) return <ErrorPanel error={summary.error} onRetry={summary.reload} />;
   const s = summary.data;
-  if (!s) return <Spinner />;
+  if (!s) return <PageSkeleton header={false} stats={8} rows={6} />;
   const pct = (v: number | null) => (v == null ? "—" : `${v}%`);
   return (
     <>
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
+      <div className="u-stagger mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
         <Stat label={t("rs.graded")} value={`${s.graded}${s.enrolled ? ` / ${s.enrolled}` : ""}`} />
         <Stat label={t("rs.mean")} value={pct(s.mean)} />
         <Stat label={t("rs.median")} value={pct(s.median)} />
@@ -67,10 +68,10 @@ function ResultsView({ examId }: { examId: number }) {
             <Card>
               <CardHeader title={t("rs.grades")} />
               <ul className="space-y-1.5 p-4">
-                {s.grade_distribution.map((g) => (
+                {s.grade_distribution.map((g, i) => (
                   <li key={g.grade} className="flex items-center gap-3 text-[12.5px]">
                     <span className="w-40 truncate" dir="auto">{g.grade}</span>
-                    <div className="h-3 flex-1 overflow-hidden rounded bg-surface-2"><div className="h-full bg-accent/80" style={{ width: `${s.graded ? (100 * g.count) / s.graded : 0}%` }} /></div>
+                    <div className="h-3 flex-1 overflow-hidden rounded bg-surface-2"><div className="u-grow-x h-full rounded bg-accent/80" style={{ width: `${s.graded ? (100 * g.count) / s.graded : 0}%`, animationDelay: `${i * 70}ms` }} /></div>
                     <span className="tabular w-8 text-end">{g.count}</span>
                   </li>
                 ))}
@@ -99,10 +100,11 @@ function Distribution({ s }: { s: ResultSummary }) {
     <Card>
       <CardHeader title={t("rs.distribution")} />
       <div dir="ltr" className="flex h-40 items-end gap-1.5 px-5 pb-2 pt-4">
-        {s.histogram.map((h) => (
-          <div key={h.from} className="flex flex-1 flex-col items-center gap-1">
-            <span className="tabular text-[11px] text-muted">{h.count || ""}</span>
-            <div className={cn("w-full rounded-t", h.from >= s.pass_percentage ? "bg-accent" : "bg-danger/60")} style={{ height: `${(100 * h.count) / max}px` }} />
+        {s.histogram.map((h, i) => (
+          <div key={h.from} className="group flex flex-1 flex-col items-center gap-1">
+            <span className="tabular u-fade text-[11px] text-muted" style={{ animationDelay: `${300 + i * 45}ms` }}>{h.count || ""}</span>
+            <div className={cn("u-grow-y w-full rounded-t transition-[filter] group-hover:brightness-110", h.from >= s.pass_percentage ? "bg-accent" : "bg-danger/60")}
+              style={{ height: `${(100 * h.count) / max}px`, animationDelay: `${i * 45}ms` }} />
           </div>
         ))}
       </div>
@@ -137,7 +139,7 @@ function StudentTable({ examId }: { examId: number }) {
           <thead className="sticky top-0 bg-surface-2 text-[12px] text-muted">
             <tr>{["rs.rank", "st.number", "st.name", "st.department", "rs.correct", "rs.wrong", "rs.blank", "sc.score", "rs.grade"].map((k) => <th key={k} className="px-3 py-2 text-start font-medium">{t(k as TKey)}</th>)}</tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody className="u-stagger divide-y divide-border">
             {(rows.data ?? []).map((r) => (
               <tr key={r.paper_id} className="cursor-pointer hover:bg-surface-2/60" onClick={() => setDetail(r)}>
                 <td className="tabular px-3 py-2 font-semibold">{r.rank}</td>
@@ -176,7 +178,7 @@ function StudentDialog({ row, onClose }: { row: ResultRow; onClose: () => void }
         <span>{t("sc.score")}: <b className="tabular">{row.score} / {row.max_score}</b> ({row.percentage}%)</span>
         <span dir="auto">{row.grade}</span><span>{t("rs.rank")} {row.rank}</span>
       </div>
-      {!data ? <Spinner /> : (
+      {!data ? <TableSkeleton rows={8} cols={5} /> : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-1.5 text-[12.5px]">
           {data.answers.map((a) => (
             <div key={a.question} className={cn("flex items-center gap-2 rounded border px-2 py-1",
@@ -196,7 +198,7 @@ function QuestionTable({ examId, versions, keyBy }: { examId: number; versions: 
   const { t } = useI18n();
   const [version, setVersion] = useState(versions[0] ?? "A");
   const { data } = useAsync<QuestionStat[]>(() => api.results.questions(examId, version), [examId, version]);
-  if (!data) return <Spinner />;
+  if (!data) return <TableSkeleton rows={8} cols={5} />;
   const keyed = data.filter((q) => q.p != null);
   const hardest = [...keyed].sort((a, b) => a.p! - b.p!).slice(0, 5);
   const wrong = [...keyed].sort((a, b) => (b.incorrect_pct ?? 0) - (a.incorrect_pct ?? 0)).slice(0, 5);
@@ -214,7 +216,7 @@ function QuestionTable({ examId, versions, keyBy }: { examId: number; versions: 
             <thead className="sticky top-0 bg-surface-2 text-[12px] text-muted">
               <tr>{["rs.q", "rs.key", "rs.p", "rs.disc", "rs.options", "rs.blank"].map((k) => <th key={k} className="px-3 py-2 text-start font-medium">{t(k as TKey)}</th>)}</tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="u-stagger divide-y divide-border">
               {data.map((q) => (
                 <tr key={q.question}>
                   <td className="tabular px-3 py-1.5 font-semibold">{q.question}</td>
@@ -259,7 +261,7 @@ function GroupsView({ examId }: { examId: number }) {
         <span className="text-[13px] text-muted">{t("gr.by")}</span>
         <Segmented value={by} onChange={setBy} options={(["department", "section", "stage", "exam_version"] as const).map((v) => ({ value: v, label: t(`gr.${v}` as TKey) }))} />
       </div>
-      {!data ? <div className="p-6"><Spinner /></div> : (
+      {!data ? <div className="p-4"><TableSkeleton rows={5} cols={4} /></div> : (
         <div className="overflow-auto">
           <table className="w-full text-[13px]">
             <thead className="bg-surface-2 text-[12px] text-muted">
@@ -268,7 +270,7 @@ function GroupsView({ examId }: { examId: number }) {
                 {data.grades.map((g) => <th key={g} className="px-3 py-2 text-start font-medium" dir="auto">{g}</th>)}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="u-stagger divide-y divide-border">
               {data.groups.map((g) => (
                 <tr key={g.group}>
                   <td className="px-3 py-2 font-medium" dir="auto">{g.group}</td>

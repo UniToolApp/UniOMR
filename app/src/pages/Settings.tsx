@@ -14,7 +14,7 @@ import { cn, formatBytes, formatDate } from "@/lib/utils";
 export function SettingsPage() {
   const { t, lang, setLang } = useI18n();
   const confirm = useConfirm();
-  const { mode, setMode, accent, setAccent } = useTheme();
+  const { mode, setMode, accent, setAccent, motion, setMotion } = useTheme();
   const toast = useToast();
   const info = useAsync(() => api.systemInfo(), []);
   const backups = useAsync(() => api.backup.list(), []);
@@ -64,6 +64,9 @@ export function SettingsPage() {
                   </button>
                 ))}
               </div>
+            </Field>
+            <Field label={t("ux.motion")} hint={t("ux.motionHint")}>
+              <Segmented value={motion} onChange={setMotion} options={[{ value: "system", label: t("ux.motion.system") }, { value: "reduce", label: t("ux.motion.reduce") }]} />
             </Field>
           </div>
         </Card>

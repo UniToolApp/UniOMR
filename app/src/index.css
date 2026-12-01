@@ -189,3 +189,94 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.55; cursor: p
 
 /* App chrome is not text to select (like a native desktop app). */
 button, [role="tab"], [role="radio"], [role="option"], nav, th, label, .select-none-chrome { -webkit-user-select: none; user-select: none; }
+
+/* ================================================================ motion
+   Short, calm, purposeful: 150-300 ms, ease-out for entering, ease-in for
+   leaving. Everything collapses to (almost) nothing under
+   prefers-reduced-motion (rule near the top of this file) and when the
+   app's own "reduce motion" setting adds data-motion="reduce" to <html>. */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after {
+  transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-delay: 0ms !important;
+}
+@keyframes u-fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes u-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes u-scale-in { from { opacity: 0; transform: translateY(6px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes u-pop { 0% { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes u-grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes u-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes u-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+@keyframes u-pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 100% { box-shadow: 0 0 0 18px transparent; } }
+@keyframes u-toast-in { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes u-toast-out { to { opacity: 0; transform: translateX(calc(var(--dir, 1) * 24px)); } }
+@keyframes u-draw { from { stroke-dashoffset: var(--len, 100); } to { stroke-dashoffset: 0; } }
+@keyframes u-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes u-bubble-fill { 0%, 30% { fill-opacity: 0; } 60%, 100% { fill-opacity: 1; } }
+
+/* Page change: the new page rises in gently. */
+.u-page { animation: u-fade-up 260ms var(--ease-out) both; }
+/* Lists and tables: children arrive one after another (capped). */
+.u-stagger > * { animation: u-fade-up 320ms var(--ease-out) both; }
+.u-stagger > *:nth-child(1) { animation-delay: 0ms; } .u-stagger > *:nth-child(2) { animation-delay: 30ms; }
+.u-stagger > *:nth-child(3) { animation-delay: 60ms; } .u-stagger > *:nth-child(4) { animation-delay: 90ms; }
+.u-stagger > *:nth-child(5) { animation-delay: 120ms; } .u-stagger > *:nth-child(6) { animation-delay: 150ms; }
+.u-stagger > *:nth-child(7) { animation-delay: 180ms; } .u-stagger > *:nth-child(8) { animation-delay: 210ms; }
+.u-stagger > *:nth-child(9) { animation-delay: 240ms; } .u-stagger > *:nth-child(10) { animation-delay: 270ms; }
+.u-stagger > *:nth-child(n + 11) { animation-delay: 300ms; }
+.u-pop { animation: u-pop 380ms var(--ease-spring) both; }
+.u-fade { animation: u-fade 220ms ease-out both; }
+.u-scale-in { animation: u-scale-in 220ms var(--ease-out) both; }
+.u-grow-y { transform-origin: bottom; animation: u-grow-y 650ms var(--ease-out) both; }
+.u-grow-x { transform-origin: left; animation: u-grow-x 700ms var(--ease-out) both; }
+[dir="rtl"] .u-grow-x:not([dir="ltr"] *) { transform-origin: right; }
+.u-pulse { animation: u-pulse-ring 900ms ease-out 2; }
+.u-float { animation: u-float 3.2s ease-in-out infinite; }
+
+/* Cards that open something lift a little under the pointer. */
+.u-lift { transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out), border-color 180ms; }
+.u-lift:hover { transform: translateY(-2px); box-shadow: 0 8px 22px -10px rgb(16 24 40 / 0.22), 0 2px 6px -2px rgb(16 24 40 / 0.08); border-color: var(--border-strong); }
+:root[data-theme="dark"] .u-lift:hover { box-shadow: 0 10px 26px -10px rgb(0 0 0 / 0.6); }
+/* Buttons press in. */
+.u-press { transition: background-color 150ms, color 150ms, border-color 150ms, box-shadow 150ms, transform 120ms var(--ease-out); }
+.u-press:active:not(:disabled) { transform: scale(0.97); }
+
+/* Skeleton loading: grey shapes of the coming content, with a soft sheen. */
+.u-skel {
+  border-radius: var(--radius-md);
+  background: linear-gradient(90deg, var(--surface-2) 25%, color-mix(in srgb, var(--surface-2) 40%, var(--surface)) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: u-shimmer 1.4s ease-in-out infinite;
+}
+
+/* Modal dialogs scale in over a blurred backdrop. */
+dialog[open] { animation: u-scale-in 220ms var(--ease-out); }
+dialog[open]::backdrop { animation: u-fade 220ms ease-out; background: rgb(10 14 20 / 0.42); backdrop-filter: blur(4px); }
+dialog.u-closing { animation: u-fade 160ms ease-in reverse both; }
+
+/* Theme switch: colours cross-fade for a moment (class set by ThemeProvider). */
+:root.u-theme-anim, :root.u-theme-anim *, :root.u-theme-anim *::before, :root.u-theme-anim *::after {
+  transition: background-color 320ms ease, border-color 320ms ease, color 320ms ease, fill 320ms ease, stroke 320ms ease !important;
+}
+
+/* Toasts */
+.u-toast-in { animation: u-toast-in 260ms var(--ease-out) both; }
+.u-toast-out { animation: u-toast-out 200ms ease-in both; }
+[dir="rtl"] .u-toast-out { --dir: -1; }
+
+/* Splash: shown from index.html until the app has started. */
+#splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #161b24; transition: opacity 380ms ease, visibility 380ms; }
+#splash.gone { opacity: 0; visibility: hidden; }
+#splash .mark { width: max-content; margin: 0 auto; display: grid; grid-template-columns: repeat(2, 18px); gap: 7px; padding: 15px; border-radius: 16px; background: #1f2530; }
+#splash .mark i { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #7c8596; animation: u-pop 420ms var(--ease-spring) both; }
+#splash .mark i:nth-child(2) { animation-delay: 90ms; border-color: var(--accent-on-dark, #7fd0a4); background: var(--accent-on-dark, #7fd0a4); }
+#splash .mark i:nth-child(3) { animation-delay: 180ms; } #splash .mark i:nth-child(4) { animation-delay: 270ms; }
+#splash .name { margin-top: 18px; color: #fff; font: 700 22px "Noto Kufi Arabic", "IBM Plex Sans Arabic", system-ui, sans-serif; text-align: center; animation: u-fade-up 420ms 300ms var(--ease-out) both; }
+#splash .bar { margin: 14px auto 0; width: 120px; height: 3px; border-radius: 3px; background: #2a303b; overflow: hidden; animation: u-fade 300ms 450ms both; }
+#splash .bar::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--accent-on-dark, #7fd0a4); animation: u-splash-bar 1.1s ease-in-out infinite; }
+@keyframes u-splash-bar { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+/* SVG elements animate around their own centre. */
+svg .u-pop, svg .u-fade { transform-box: fill-box; transform-origin: center; }
+dialog.u-closing::backdrop { animation: u-fade 150ms ease-in reverse both; }

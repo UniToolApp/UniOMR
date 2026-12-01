@@ -4,6 +4,7 @@ import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Card, CardHeader, Field, PageHeader, Spinner } from "@/components/ui/misc";
+import { PageSkeleton } from "@/components/ui/motion";
 import { useToast } from "@/components/ui/toast";
 import { api, call, EngineError } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
@@ -90,7 +91,7 @@ export function ProfilePage() {
   }, [previewTick]);
 
   if (error) return <ErrorPanel error={error} onRetry={reload} />;
-  if (loading || !data) return <div className="flex justify-center py-24 text-muted"><Spinner /></div>;
+  if (loading || !data) return <PageSkeleton stats={0} rows={7} />;
 
   const dirty = FIELDS.some((f) => (form[f.key] ?? "") !== (data[f.key] ?? ""));
 

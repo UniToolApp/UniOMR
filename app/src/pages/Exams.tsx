@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, NumberInput, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardHeader, EmptyState, Field, PageHeader, Segmented, Spinner, Switch } from "@/components/ui/misc";
+import { PageSkeleton, TableSkeleton } from "@/components/ui/motion";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { api, EngineError, saveGenerated } from "@/lib/engine";
@@ -78,7 +79,7 @@ function ExamList() {
           <Switch label={t("arc.showArchived")} checked={archived} onChange={setArchived} />
         </div>
       )}
-      {loading && !all ? <div className="flex justify-center py-20"><Spinner /></div> : !all?.length ? (
+      {loading && !all ? <TableSkeleton rows={6} cols={6} /> : !all?.length ? (
         <Card><EmptyState icon={<ClipboardList />} title={t("ex.empty")} body={t("ex.emptyHint")} action={<Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("ex.new")}</Button>} /></Card>
       ) : (
         <Card className="overflow-hidden">
@@ -88,7 +89,7 @@ function ExamList() {
             </thead>
             {!data?.length && <tbody><tr><td colSpan={8} className="px-3 py-8 text-center text-muted">{t("arc.none")}</td></tr></tbody>}
             {groups.map((g) => (
-            <tbody key={g.key} className="divide-y divide-border">
+            <tbody key={g.key} className="u-stagger divide-y divide-border">
               <tr className="bg-surface-2/50"><td colSpan={8} className="px-3 py-1.5 text-[12px] font-semibold text-muted">{g.label} <span className="tabular font-normal">({g.items!.length})</span></td></tr>
               {g.items!.map((e) => (
                 <tr key={e.id} className={cn("cursor-pointer hover:bg-surface-2/60", e.status === "closed" && "opacity-60")} onClick={() => navigate(`/exams/${e.id}`)}>
@@ -254,7 +255,7 @@ function ExamDetail({ id }: { id: number }) {
   const { data: exam, error, reload, setData } = useAsync(() => api.exams.get(id), [id]);
   const [tab, setTab] = useState<Tab>("key");
   if (error) return <ErrorPanel error={error} onRetry={reload} />;
-  if (!exam) return <div className="flex justify-center py-20"><Spinner /></div>;
+  if (!exam) return <PageSkeleton stats={4} rows={4} />;
   return (
     <>
       <PageHeader

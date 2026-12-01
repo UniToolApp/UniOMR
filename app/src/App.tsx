@@ -2,7 +2,9 @@ import { useEffect } from "react";
 import { Sidebar } from "./components/shell/Sidebar";
 import { call } from "./lib/engine";
 import { TooltipLayer } from "./components/ui/tooltip";
+import { CommandPalette } from "./components/shell/Palette";
 import { useRoute } from "./lib/router";
+import { cn } from "./lib/utils";
 import { DashboardPage } from "./pages/Dashboard";
 import { ProfilePage } from "./pages/Profile";
 import { TemplatesPage } from "./pages/Templates";
@@ -52,9 +54,11 @@ export function App() {
   return (
     <div className="flex h-full">
       <TooltipLayer />
+      <CommandPalette />
       <Sidebar active={page} />
       <main className={fullBleed ? "flex min-w-0 flex-1 flex-col" : "min-w-0 flex-1 overflow-y-auto"}>
-        {fullBleed ? content : <div className={page === "scan" && route[2] === "review" ? "w-full px-6 py-4" : "mx-auto w-full max-w-[1680px] px-8 py-8 2xl:px-12"}>{content}</div>}
+        {fullBleed ? <div key={route.join("/")} className="u-page flex min-h-0 flex-1 flex-col">{content}</div>
+          : <div key={route.slice(0, 2).join("/")} className={cn("u-page", page === "scan" && route[2] === "review" ? "w-full px-6 py-4" : "mx-auto w-full max-w-[1680px] px-8 py-8 2xl:px-12")}>{content}</div>}
       </main>
     </div>
   );

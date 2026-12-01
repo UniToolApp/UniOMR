@@ -2,21 +2,22 @@ import { FileImage, ArrowUpRight, Building2, ClipboardList, FileStack, LayoutTem
 import type { ReactNode } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
+import { Card, CardHeader, EmptyState, PageHeader } from "@/components/ui/misc";
 import { api } from "@/lib/engine";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
 import { useAsync } from "@/lib/useAsync";
+import { CountUp, PageSkeleton } from "@/components/ui/motion";
 import { formatDate } from "@/lib/utils";
 
 function Stat({ icon, label, value, note }: { icon: ReactNode; label: string; value: ReactNode; note?: string }) {
   return (
-    <Card className="flex flex-col gap-3 p-4">
+    <Card className="u-lift flex flex-col gap-3 p-4">
       <div className="flex items-center justify-between text-muted">
         <span className="text-[13px]">{label}</span>
         <span className="[&_svg]:size-4">{icon}</span>
       </div>
-      <div className="tabular text-[26px] font-semibold leading-none tracking-tight text-fg">{value}</div>
+      <CountUp value={value} className="text-[26px] font-semibold leading-none tracking-tight text-fg" />
       {note && <div className="text-[11.5px] text-muted">{note}</div>}
     </Card>
   );
@@ -26,7 +27,7 @@ export function DashboardPage() {
   const { t, lang } = useI18n();
   const { data, error, loading, reload } = useAsync(() => api.dashboard(), []);
   if (error) return <ErrorPanel error={error} onRetry={reload} />;
-  if (loading || !data) return <div className="flex justify-center py-24 text-muted"><Spinner /></div>;
+  if (loading || !data) return <PageSkeleton stats={6} rows={5} />;
 
   return (
     <>
@@ -37,7 +38,7 @@ export function DashboardPage() {
           <Button size="sm" onClick={() => navigate("/profile")}>{t("dash.completeProfile")}</Button>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="u-stagger grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         <Stat icon={<LayoutTemplate />} label={t("dash.templates")} value={data.templates} />
         <Stat icon={<Printer />} label={t("dash.printed")} value={data.sheets_printed} />
         <Stat icon={<ClipboardList />} label={t("dash.exams")} value={data.exams} />
@@ -57,7 +58,7 @@ export function DashboardPage() {
           {data.recent_templates.length === 0 ? (
             <EmptyState icon={<FileStack />} title={t("dash.noTemplates")} action={<Button variant="primary" onClick={() => navigate("/templates?new")}>{t("dash.newTemplate")}</Button>} />
           ) : (
-            <ul className="divide-y divide-border">
+            <ul className="u-stagger divide-y divide-border">
               {data.recent_templates.map((tp) => (
                 <li key={tp.id}>
                   <a href={`#/designer/${tp.id}`} className="flex items-center justify-between gap-3 px-5 py-3 text-[13.5px] hover:bg-surface-2">
