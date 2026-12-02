@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, BarChart3, ClipboardList, Folder, FolderOpen, FolderPlus, Folders, Inbox, Pencil, Copy, FileDown, Plus, ScanLine, Trash2, UserPlus, Wrench, X } from "lucide-react";
+import { Archive, ArchiveRestore, BarChart3, Calculator, ClipboardList, Folder, FolderOpen, FolderPlus, Folders, Inbox, Pencil, Copy, FileDown, Plus, ScanLine, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { groupLabel, groupTitle } from "@/lib/groups";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
@@ -9,6 +9,7 @@ import { Badge, Card, CardHeader, EmptyState, Field, PageHeader, Segmented, Spin
 import { PageSkeleton, TableSkeleton } from "@/components/ui/motion";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
+import { useContextMenu } from "@/components/ui/contextmenu";
 import { api, EngineError, saveGenerated } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
@@ -40,6 +41,33 @@ export function yearChoices(extra: string[] = []) {
 function ExamList() {
   const { t, lang } = useI18n();
   const { data: all, error, loading, reload } = useAsync(() => api.exams.list(), []);
+  const menu = useContextMenu();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const examMenu = (ev: React.MouseEvent, e: Exam) => menu(ev, [
+    { heading: e.name },
+    { label: t("cm.open"), icon: FolderOpen, onClick: () => navigate(`/exams/${e.id}`) },
+    { label: t("ex.scanNow"), icon: ScanLine, onClick: () => navigate(`/scan/${e.id}`) },
+    { label: t("cm.grade"), icon: Calculator, onClick: async () => {
+      try {
+        const r = await api.exams.grade(e.id);
+        toast("success", t("cm.graded", { n: r.graded }));
+        reload();
+      } catch (x) { toast("error", (x as Error).message); }
+    } },
+    { label: t("ex.results"), icon: BarChart3, onClick: () => navigate(`/results/${e.id}`) },
+    { label: t("nav.reports"), icon: FileDown, onClick: () => navigate(`/reports/${e.id}`) },
+    { separator: true },
+    { label: t("ex.duplicate"), icon: Copy, onClick: async () => { const d = await api.exams.duplicate(e.id); navigate(`/exams/${d.id}`); } },
+    { label: t(e.status === "closed" ? "arc.restore" : "arc.archive"), icon: e.status === "closed" ? ArchiveRestore : Archive, onClick: async () => {
+      try { await api.exams.update(e.id, { status: e.status === "closed" ? "active" : "closed" }); toast("success", t(e.status === "closed" ? "arc.restored" : "arc.done")); reload(); }
+      catch (x) { toast("error", (x as Error).message); }
+    } },
+    { label: t("common.delete"), icon: Trash2, danger: true, onClick: async () => {
+      if (!(await confirm({ message: t("ex.deleteConfirm", { name: e.name }), danger: true, ok: t("common.delete") }))) return;
+      try { await api.exams.remove(e.id); reload(); } catch (x) { toast("error", (x as Error).message); }
+    } },
+  ]);
   const folders = useAsync(() => api.folders.list(), []);
   const [folder, setFolder] = useState<number | "all" | "none">("all");
   const [creating, setCreating] = useState(false);
@@ -92,7 +120,7 @@ function ExamList() {
             <tbody key={g.key} className="u-stagger divide-y divide-border">
               <tr className="bg-surface-2/50"><td colSpan={8} className="px-3 py-1.5 text-[12px] font-semibold text-muted">{g.label} <span className="tabular font-normal">({g.items!.length})</span></td></tr>
               {g.items!.map((e) => (
-                <tr key={e.id} className={cn("cursor-pointer hover:bg-surface-2/60", e.status === "closed" && "opacity-60")} onClick={() => navigate(`/exams/${e.id}`)}>
+                <tr key={e.id} className={cn("cursor-pointer hover:bg-surface-2/60", e.status === "closed" && "opacity-60")} onClick={() => navigate(`/exams/${e.id}`)} onContextMenu={(ev) => examMenu(ev, e)}>
                   <td className="px-3 py-2.5 font-medium" dir="auto">{e.name}{e.status === "closed" && <Badge className="ms-2">{t("arc.archived")}</Badge>}<div className="text-[11.5px] font-normal text-muted">{e.template_name}</div></td>
                   <td className="px-3 py-2.5 text-muted">{e.exam_date || formatDate(e.created_at, lang)}</td>
                   <td className="tabular px-3 py-2.5">{e.question_count}</td>

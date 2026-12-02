@@ -29,6 +29,7 @@
   --sidebar-2: #1f2530;
   --sidebar-fg: #c8ceda;
   --sidebar-muted: #7c8596;
+  --sidebar-strong: #ffffff;
   --canvas: #dde1e7;
   /* accent: green (default) */
   --accent: #2e7d57;
@@ -99,6 +100,7 @@
   --color-sidebar-2: var(--sidebar-2);
   --color-sidebar-fg: var(--sidebar-fg);
   --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-strong: var(--sidebar-strong);
   --color-accent-on-dark: var(--accent-on-dark);
   --font-display: "Noto Kufi Arabic", "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
@@ -268,7 +270,7 @@ dialog.u-closing { animation: u-fade 160ms ease-in reverse both; }
 
 /* Splash: shown from index.html until the app has started. */
 #splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #161b24; transition: opacity 380ms ease, visibility 380ms; }
-#splash.gone { opacity: 0; visibility: hidden; }
+#splash.gone { opacity: 0; visibility: hidden; pointer-events: none; }
 #splash > div { position: relative; }
 #splash .halo { position: absolute; left: 50%; top: 48px; width: 190px; height: 190px; margin-left: -95px; margin-top: -95px; border-radius: 50%; background: radial-gradient(circle, rgba(241,207,123,.35), rgba(46,158,106,.12) 45%, transparent 70%); filter: blur(6px); animation: u-splash-halo 1.6s 200ms ease-out both; }
 #splash .mark { display: block; width: 96px; height: 96px; margin: 0 auto; filter: drop-shadow(0 10px 24px rgba(0,0,0,.45)); animation: u-splash-in 620ms var(--ease-spring) both; }
@@ -320,3 +322,56 @@ dialog.u-closing::backdrop { animation: u-fade 150ms ease-in reverse both; }
 @keyframes u-badge { 0% { transform: scale(0.4); opacity: 0; } 45% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); } }
 
 [data-motion="reduce"] .u-nav-label, [data-motion="reduce"] .u-badge-pulse { animation: none; }
+
+/* Right-click menu: zooms out of the pointer; items arrive one by one. */
+.u-menu { animation: u-menu 170ms var(--ease-out) both; }
+@keyframes u-menu { from { opacity: 0; transform: scale(0.86); } to { opacity: 1; transform: none; } }
+.u-menu-item { animation: u-fade 200ms var(--ease-out) both; }
+[data-motion="reduce"] .u-menu, [data-motion="reduce"] .u-menu-item { animation: none; }
+
+/* Floating selection bar rises from below. */
+.u-rise { animation: u-rise 320ms var(--ease-spring) both; }
+@keyframes u-rise { from { opacity: 0; transform: translateY(24px) scale(0.96); } to { opacity: 1; transform: none; } }
+[data-motion="reduce"] .u-rise { animation: none; }
+
+/* Long-press: a ring fills around the item, then the arrange mode starts. */
+@property --u-ring { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+.u-press-ring[data-pressing]::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 12px; padding: 2px; pointer-events: none;
+  background: conic-gradient(var(--accent-on-dark, #7fd0a4) var(--u-ring), transparent 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: u-ring 480ms linear forwards;
+}
+@keyframes u-ring { to { --u-ring: 100%; } }
+/* Arrange mode: everything jiggles a little (two phases so they don't move in step). */
+.u-jiggle { animation: u-jiggle 260ms ease-in-out infinite alternate; }
+.u-jiggle-b { animation: u-jiggle 260ms ease-in-out -130ms infinite alternate-reverse; }
+@keyframes u-jiggle { from { rotate: -1.4deg; } to { rotate: 1.4deg; } }
+[data-motion="reduce"] .u-jiggle, [data-motion="reduce"] .u-jiggle-b { animation: none; }
+
+
+/* Navigation colours: dark (default), light, or the accent colour. */
+:root[data-navtone="light"] { --sidebar: #f3f4f6; --sidebar-2: #e3e6eb; --sidebar-fg: #374151; --sidebar-muted: #6b7280; --sidebar-strong: #111827; }
+:root[data-navtone="light"] { --accent-on-dark: var(--accent); }
+:root[data-navtone="accent"] { --sidebar: color-mix(in srgb, var(--accent) 78%, #000); --sidebar-2: color-mix(in srgb, var(--accent) 62%, #000);
+  --sidebar-fg: #f1f5f2; --sidebar-muted: color-mix(in srgb, #ffffff 68%, var(--accent)); --sidebar-strong: #ffffff; --accent-on-dark: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-navtone="light"] { --sidebar: #1c212a; --sidebar-2: #262c37; --sidebar-fg: #d6dbe4; --sidebar-muted: #8b93a3; --sidebar-strong: #ffffff; }
+}
+:root[data-theme="dark"][data-navtone="light"] { --sidebar: #1c212a; --sidebar-2: #262c37; --sidebar-fg: #d6dbe4; --sidebar-muted: #8b93a3; --sidebar-strong: #ffffff; }
+:root[data-navtone="light"] aside.bg-sidebar, :root[data-navtone="light"] header.bg-sidebar { box-shadow: inset -1px 0 0 var(--border), inset 1px 0 0 var(--border); }
+
+/* Density: how much fits on the screen (tables and page margins). */
+:root[data-density="medium"] main td, :root[data-density="medium"] main th { padding-top: 0.32rem; padding-bottom: 0.32rem; }
+:root[data-density="compact"] main td, :root[data-density="compact"] main th { padding-top: 0.15rem; padding-bottom: 0.15rem; font-size: 12.5px; }
+:root[data-density="compact"] main .u-page { padding-top: 1.1rem; padding-bottom: 1.1rem; }
+:root[data-density="medium"] main .u-page { padding-top: 1.5rem; padding-bottom: 1.5rem; }
+
+/* Page backgrounds. */
+:root[data-backdrop="paper"] main { background-image: repeating-linear-gradient(to bottom, transparent 0 27px, color-mix(in srgb, var(--accent) 7%, transparent) 27px 28px); }
+:root[data-backdrop="dots"] main { background-image: radial-gradient(color-mix(in srgb, var(--fg) 13%, transparent) 1px, transparent 1.3px); background-size: 18px 18px; }
+:root[data-backdrop="gradient"] main { background-image: radial-gradient(1200px 600px at 85% -10%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
+  radial-gradient(900px 500px at -10% 110%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 60%); background-attachment: local; }
+.u-bd-paper { background-image: repeating-linear-gradient(to bottom, transparent 0 6px, color-mix(in srgb, var(--accent) 18%, transparent) 6px 7px); }
+.u-bd-dots { background-image: radial-gradient(color-mix(in srgb, var(--fg) 25%, transparent) 1px, transparent 1.3px); background-size: 6px 6px; }
+.u-bd-gradient { background-image: radial-gradient(circle at 85% 0%, color-mix(in srgb, var(--accent) 35%, transparent), transparent 70%); }

@@ -1,4 +1,4 @@
-import { DatabaseBackup, FolderOpen, History, RotateCcw } from "lucide-react";
+import { DatabaseBackup, FolderOpen, History, Minus, Plus, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardHeader, Field, PageHeader, Segmented, Spinner } from "@/components/ui/misc";
@@ -6,7 +6,7 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { api, isTauri, pickOpenPath, pickSavePath } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
-import { ACCENTS, useTheme, type ThemeMode } from "@/lib/theme";
+import { ACCENTS, useTheme, ZOOM, type Backdrop, type Density, type NavTone, type ThemeMode } from "@/lib/theme";
 import { useAsync } from "@/lib/useAsync";
 import { RecognitionSettings } from "./Recognition";
 import { NavSettings } from "./NavSettings";
@@ -15,7 +15,7 @@ import { cn, formatBytes, formatDate } from "@/lib/utils";
 export function SettingsPage() {
   const { t, lang, setLang } = useI18n();
   const confirm = useConfirm();
-  const { mode, setMode, accent, setAccent, motion, setMotion } = useTheme();
+  const { mode, setMode, accent, setAccent, motion, setMotion, density, setDensity, zoom, setZoom, navTone, setNavTone, backdrop, setBackdrop } = useTheme();
   const toast = useToast();
   const info = useAsync(() => api.systemInfo(), []);
   const backups = useAsync(() => api.backup.list(), []);
@@ -63,6 +63,41 @@ export function SettingsPage() {
                       {accent === a.id && <span className="size-2 rounded-full" style={{ background: a.swatch }} />}
                     </span>
                     {t(`set.accent.${a.id}` as TKey)}
+                  </button>
+                ))}
+              </div>
+            </Field>
+            <Field label={t("ui.density")} hint={t("ui.densityHint")}>
+              <Segmented<Density> value={density} onChange={setDensity} options={[
+                { value: "comfortable", label: t("ui.density.comfortable") }, { value: "medium", label: t("ui.density.medium") }, { value: "compact", label: t("ui.density.compact") },
+              ]} />
+            </Field>
+            <Field label={t("ui.zoom")} hint={t("ui.zoomHint")}>
+              <div className="flex items-center gap-2">
+                <Button size="icon" variant="ghost" aria-label={t("kb.zoomOut")} disabled={zoom <= ZOOM.min} onClick={() => setZoom(Math.round((zoom - ZOOM.step) * 10) / 10)}><Minus /></Button>
+                <span key={zoom} className="u-pop tabular w-14 text-center text-[14px] font-semibold" dir="ltr">{Math.round(zoom * 100)}%</span>
+                <Button size="icon" variant="ghost" aria-label={t("kb.zoomIn")} disabled={zoom >= ZOOM.max} onClick={() => setZoom(Math.round((zoom + ZOOM.step) * 10) / 10)}><Plus /></Button>
+                {zoom !== 1 && <Button size="sm" variant="ghost" onClick={() => setZoom(1)}>{t("kb.zoomReset")}</Button>}
+              </div>
+            </Field>
+            <Field label={t("ui.navTone")}>
+              <div role="radiogroup" className="flex flex-wrap gap-2">
+                {(["dark", "light", "accent"] as NavTone[]).map((v) => (
+                  <button key={v} type="button" role="radio" aria-checked={navTone === v} onClick={() => setNavTone(v)}
+                    className={cn("flex items-center gap-2 rounded-md border px-3 py-2 text-[13px] transition-colors", navTone === v ? "border-fg/60 bg-surface-2 font-semibold" : "border-border hover:bg-surface-2")}>
+                    <span className={cn("h-4 w-6 rounded border border-border", v === "dark" ? "bg-[#161b24]" : v === "light" ? "bg-[#f3f4f6]" : "bg-accent")} />
+                    {t(`ui.navTone.${v}` as TKey)}
+                  </button>
+                ))}
+              </div>
+            </Field>
+            <Field label={t("ui.backdrop")}>
+              <div role="radiogroup" className="grid grid-cols-4 gap-2">
+                {(["none", "paper", "dots", "gradient"] as Backdrop[]).map((v) => (
+                  <button key={v} type="button" role="radio" aria-checked={backdrop === v} onClick={() => setBackdrop(v)}
+                    className={cn("flex flex-col items-center gap-1.5 rounded-lg border p-1.5 text-[12px] transition-colors", backdrop === v ? "border-accent ring-2 ring-accent/30" : "border-border hover:bg-surface-2")}>
+                    <span className={cn("u-backdrop-swatch h-10 w-full rounded-md border border-border bg-canvas", `u-bd-${v}`)} />
+                    {t(`ui.backdrop.${v}` as TKey)}
                   </button>
                 ))}
               </div>

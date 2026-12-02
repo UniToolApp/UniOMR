@@ -11,7 +11,15 @@ export const ACCENTS: { id: Accent; swatch: string }[] = [
 ];
 
 export type MotionPref = "system" | "reduce";
-type Ctx = { mode: ThemeMode; setMode: (m: ThemeMode) => void; accent: Accent; setAccent: (a: Accent) => void; motion: MotionPref; setMotion: (m: MotionPref) => void };
+export type Density = "comfortable" | "medium" | "compact";
+export type NavTone = "dark" | "light" | "accent";
+export type Backdrop = "none" | "paper" | "dots" | "gradient";
+export const ZOOM = { min: 0.8, max: 1.4, step: 0.1 };
+type Ctx = {
+  mode: ThemeMode; setMode: (m: ThemeMode) => void; accent: Accent; setAccent: (a: Accent) => void; motion: MotionPref; setMotion: (m: MotionPref) => void;
+  density: Density; setDensity: (d: Density) => void; zoom: number; setZoom: (z: number) => void;
+  navTone: NavTone; setNavTone: (t: NavTone) => void; backdrop: Backdrop; setBackdrop: (b: Backdrop) => void;
+};
 
 /** Cross-fade colours for a moment while the theme or accent changes. */
 function animateThemeChange() {
@@ -32,6 +40,35 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return ACCENTS.some((a) => a.id === v) ? (v as Accent) : "green";
   });
   const [motion, setMotionState] = useState<MotionPref>(() => (storageGet("uniomr.motion") === "reduce" ? "reduce" : "system"));
+  const pick = <T extends string>(k: string, ok: readonly T[], d: T): T => { const v = storageGet(k); return ok.includes(v as T) ? (v as T) : d; };
+  const [density, setDensityState] = useState<Density>(() => pick("uniomr.density", ["comfortable", "medium", "compact"] as const, "comfortable"));
+  const [navTone, setNavToneState] = useState<NavTone>(() => pick("uniomr.navTone", ["dark", "light", "accent"] as const, "dark"));
+  const [backdrop, setBackdropState] = useState<Backdrop>(() => pick("uniomr.backdrop", ["none", "paper", "dots", "gradient"] as const, "none"));
+  const [zoom, setZoomState] = useState<number>(() => { const z = Number(storageGet("uniomr.zoom")); return z >= ZOOM.min && z <= ZOOM.max ? z : 1; });
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.density = density;
+    root.dataset.navtone = navTone;
+    root.dataset.backdrop = backdrop;
+    root.style.setProperty("zoom", zoom === 1 ? "" : String(zoom));
+  }, [density, navTone, backdrop, zoom]);
+  // Ctrl + / Ctrl − / Ctrl 0: text size for the whole app.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const step = e.key === "+" || e.key === "=" ? 1 : e.key === "-" || e.key === "_" ? -1 : e.key === "0" ? 0 : null;
+      if (step == null) return;
+      e.preventDefault();
+      setZoomState((z) => {
+        const n = step === 0 ? 1 : Math.round(Math.min(ZOOM.max, Math.max(ZOOM.min, z + step * ZOOM.step)) * 10) / 10;
+        storageSet("uniomr.zoom", String(n));
+        window.dispatchEvent(new CustomEvent("uniomr:zoom", { detail: n }));
+        return n;
+      });
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
   useEffect(() => {
     const root = document.documentElement;
     if (motion === "reduce") root.setAttribute("data-motion", "reduce");
@@ -61,7 +98,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setAccentState(a);
     storageSet("uniomr.accent", a);
   };
-  return <Ctx.Provider value={{ mode, setMode, accent, setAccent, motion, setMotion }}>{children}</Ctx.Provider>;
+  const setDensity = (d: Density) => { setDensityState(d); storageSet("uniomr.density", d); };
+  const setNavTone = (t: NavTone) => { animateThemeChange(); setNavToneState(t); storageSet("uniomr.navTone", t); };
+  const setBackdrop = (b: Backdrop) => { animateThemeChange(); setBackdropState(b); storageSet("uniomr.backdrop", b); };
+  const setZoom = (z: number) => { setZoomState(z); storageSet("uniomr.zoom", String(z)); };
+  return <Ctx.Provider value={{ mode, setMode, accent, setAccent, motion, setMotion, density, setDensity, zoom, setZoom, navTone, setNavTone, backdrop, setBackdrop }}>{children}</Ctx.Provider>;
 }
 
 export function useTheme() {

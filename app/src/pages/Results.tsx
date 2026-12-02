@@ -1,4 +1,8 @@
-import { CheckCircle2, FileSpreadsheet, FileText, TableProperties } from "lucide-react";
+import { CheckCircle2, CheckSquare, ClipboardCopy, Copy, Eye, FileSpreadsheet, FileText, Hash, Printer, ScanLine, TableProperties, UserPen } from "lucide-react";
+import { useContextMenu } from "@/components/ui/contextmenu";
+import { useColumns } from "@/components/ui/columns";
+import { SelectionBar } from "@/components/ui/selectionbar";
+import { useNavPrefs } from "@/lib/navprefs";
 import { groupLabel, groupTitle } from "@/lib/groups";
 import { SimilarityView } from "./Similarity";
 import { RemarkCompare } from "./RemarkCompare";
@@ -115,7 +119,10 @@ function Distribution({ s }: { s: ResultSummary }) {
 }
 
 function StudentTable({ examId }: { examId: number }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const toast = useToast();
+  const menu = useContextMenu();
+  const { prefs } = useNavPrefs();
   const [search, setSearch] = useState("");
   const [dept, setDept] = useState("");
   const [q, setQ] = useState({ search: "", dept: "" });
@@ -128,36 +135,101 @@ function StudentTable({ examId }: { examId: number }) {
   const depts = useMemo(() => [...new Set((all.data ?? []).map((r) => r.department).filter(Boolean))] as string[], [all.data]);
   const [detail, setDetail] = useState<ResultRow>();
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Selection: click the box, Shift-click for a range.
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const anchor = useRef<number | null>(null);
+  useEffect(() => { setSel(new Set()); }, [examId]);
+  const list = rows.data ?? [];
+  const toggle = (id: number, shift: boolean) => {
+    setSel((cur) => {
+      const n = new Set(cur);
+      if (shift && anchor.current != null) {
+        const ids = list.map((r) => r.paper_id);
+        const [a, b] = [ids.indexOf(anchor.current), ids.indexOf(id)].sort((x, y) => x - y);
+        ids.slice(a, b + 1).forEach((x) => n.add(x));
+      } else if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+    anchor.current = id;
+  };
+  const allOn = list.length > 0 && list.every((r) => sel.has(r.paper_id));
+  const chosen = list.filter((r) => sel.has(r.paper_id));
+  const copy = async (text: string) => {
+    try { await navigator.clipboard.writeText(text); toast("success", t("cm.copied")); } catch { toast("error", t("cm.copyFailed")); }
+  };
+  const tsv = (rs: ResultRow[]) => [[t("st.number"), t("st.name"), t("st.department"), t("sc.score"), "%", t("rs.grade")].join("\t"),
+    ...rs.map((r) => [r.student_number ?? r.student_number_read ?? "", r.full_name ?? "", r.department ?? "", r.score, r.percentage, r.grade].join("\t"))].join("\n");
+  const printSheets = async (rs: ResultRow[]) => {
+    try {
+      await saveGenerated((o) => api.reports.pdf({ exam_id: examId, kind: "students", lang, paper_ids: rs.map((r) => r.paper_id), ...o }),
+        rs.length === 1 ? `${rs[0].full_name ?? rs[0].paper_id}.pdf` : `${t("sel.sheets")}-${rs.length}.pdf`, "pdf", "application/pdf");
+    } catch (e) { toast("error", (e as Error).message); }
+  };
+  const rowMenu = (e: React.MouseEvent, r: ResultRow) => menu(e, [
+    { heading: r.full_name ?? t("rs.unknownStudent") },
+    { label: t("cm.details"), icon: Eye, onClick: () => setDetail(r) },
+    { label: t("cm.openSheet"), icon: ScanLine, onClick: () => navigate(`/scan/${r.exam_id}/review/${r.paper_id}`) },
+    { label: t("cm.editId"), icon: UserPen, onClick: () => navigate(`/scan/${r.exam_id}/review/${r.paper_id}`) },
+    { label: t("cm.printSheet"), icon: Printer, onClick: () => void printSheets([r]) },
+    { separator: true },
+    { label: t("cm.copyScore"), icon: Copy, hint: `${r.score}/${r.max_score}`, onClick: () => void copy(`${r.score}`) },
+    { label: t("cm.copyId"), icon: Hash, disabled: !(r.student_number ?? r.student_number_read), onClick: () => void copy(String(r.student_number ?? r.student_number_read ?? "")) },
+    { label: t("cm.copyRow"), icon: ClipboardCopy, onClick: () => void copy(tsv([r])) },
+    { separator: true },
+    { label: t(sel.has(r.paper_id) ? "cm.unselect" : "cm.select"), icon: CheckSquare, onClick: () => toggle(r.paper_id, false) },
+  ]);
+  const columns = useColumns<ResultRow>("results.students", useMemo(() => [
+    { key: "rank", label: t("rs.rank"), width: 64, render: (r: ResultRow) => <span className="tabular font-semibold">{r.rank}</span> },
+    { key: "number", label: t("st.number"), width: 120, render: (r: ResultRow) => <span className="tabular">{r.student_number ?? r.student_number_read ?? "—"}</span> },
+    { key: "name", label: t("st.name"), width: 240, required: true, render: (r: ResultRow) => <span className="font-medium" dir="auto">{r.full_name ?? t("rs.unknownStudent")}</span> },
+    { key: "department", label: t("st.department"), width: 150, render: (r: ResultRow) => <span dir="auto">{r.department}</span> },
+    { key: "correct", label: t("rs.correct"), width: 72, render: (r: ResultRow) => <span className="tabular text-success">{r.correct}</span> },
+    { key: "wrong", label: t("rs.wrong"), width: 72, render: (r: ResultRow) => <span className="tabular text-danger">{r.incorrect}</span> },
+    { key: "blank", label: t("rs.blank"), width: 72, render: (r: ResultRow) => <span className="tabular text-muted">{r.unanswered}</span> },
+    { key: "score", label: t("sc.score"), width: 150, render: (r: ResultRow) => <span className="tabular"><span dir="ltr">{r.score} / {r.max_score}</span> <span className="text-muted">(<span dir="ltr">{r.percentage}%</span>)</span></span> },
+    { key: "grade", label: t("rs.grade"), width: 160, render: (r: ResultRow) => <span dir="auto">{r.grade}</span> },
+  ], [t]));
   return (
     <Card>
-      <div className="flex flex-wrap gap-2 border-b border-border p-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
         <Input className="max-w-xs" dir="auto" placeholder={t("st.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
         <Select className="w-48" value={dept} onChange={(e) => setDept(e.target.value)}>
           <option value="">{t("st.allDepartments")}</option>{depts.map((d) => <option key={d}>{d}</option>)}
         </Select>
+        <span className="ms-auto text-[12px] text-muted">{t("col.tip")}</span>
       </div>
       <div ref={scrollRef} className="max-h-[60vh] overflow-auto">
-        <table className="w-full text-[13px]">
+        <table className="w-full table-fixed text-[13px]" style={{ minWidth: columns.width + 44 }}>
+          {columns.colgroup(44)}
           <thead className="sticky top-0 z-10 bg-surface-2 text-[12px] text-muted">
-            <tr>{["rs.rank", "st.number", "st.name", "st.department", "rs.correct", "rs.wrong", "rs.blank", "sc.score", "rs.grade"].map((k) => <th key={k} className="px-3 py-2 text-start font-medium">{t(k as TKey)}</th>)}</tr>
+            <tr>
+              <th className="px-3 py-2" onContextMenu={columns.headerMenu}>
+                <input type="checkbox" aria-label={t("sel.all")} checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(list.map((r) => r.paper_id)))} className="size-4 accent-[var(--accent)]" />
+              </th>
+              {columns.headers}
+            </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            <VirtualRows items={rows.data ?? []} scrollRef={scrollRef} colSpan={9}>{(r) => (
-              <tr key={r.paper_id} className="cursor-pointer hover:bg-surface-2/60" onClick={() => setDetail(r)}>
-                <td className="tabular px-3 py-2 font-semibold">{r.rank}</td>
-                <td className="tabular px-3 py-2">{r.student_number ?? r.student_number_read ?? "—"}</td>
-                <td className="px-3 py-2 font-medium" dir="auto">{r.full_name ?? t("rs.unknownStudent")}</td>
-                <td className="px-3 py-2" dir="auto">{r.department}</td>
-                <td className="tabular px-3 py-2 text-success">{r.correct}</td>
-                <td className="tabular px-3 py-2 text-danger">{r.incorrect}</td>
-                <td className="tabular px-3 py-2 text-muted">{r.unanswered}</td>
-                <td className="tabular px-3 py-2"><span dir="ltr">{r.score} / {r.max_score}</span> <span className="text-muted">(<span dir="ltr">{r.percentage}%</span>)</span></td>
-                <td className="px-3 py-2" dir="auto">{r.grade}</td>
+            <VirtualRows items={list} scrollRef={scrollRef} colSpan={columns.cols.length + 1}>{(r) => (
+              <tr key={r.paper_id} className={cn("cursor-pointer transition-colors", sel.has(r.paper_id) ? "bg-accent-soft/70" : "hover:bg-surface-2/60")}
+                onClick={() => setDetail(r)} onContextMenu={(e) => rowMenu(e, r)}>
+                <td className="px-3 py-2" onClick={(e) => { e.stopPropagation(); toggle(r.paper_id, e.shiftKey); }}>
+                  <input type="checkbox" aria-label={t("cm.select")} checked={sel.has(r.paper_id)} readOnly className="pointer-events-none size-4 accent-[var(--accent)]" />
+                </td>
+                {columns.cells(r)}
               </tr>
             )}</VirtualRows>
           </tbody>
         </table>
       </div>
+      {chosen.length > 0 && (
+        <SelectionBar count={chosen.length} lift={prefs.position === "bottom"} onClear={() => setSel(new Set())} actions={[
+          { label: t("sel.print"), icon: Printer, onClick: () => void printSheets(chosen) },
+          { label: t("sel.copy"), icon: ClipboardCopy, onClick: () => void copy(tsv(chosen)) },
+          { label: t("sel.review"), icon: ScanLine, onClick: () => navigate(`/scan/${chosen[0].exam_id}/review/${chosen[0].paper_id}`) },
+        ]} />
+      )}
       {detail && <StudentDialog row={detail} onClose={() => setDetail(undefined)} />}
     </Card>
   );

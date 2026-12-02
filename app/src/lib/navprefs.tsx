@@ -46,13 +46,16 @@ interface Ctx {
   focus: boolean;
   setFocus: (v: boolean) => void;
   lastExam: number | null;
+  editing: boolean;
+  setEditing: (v: boolean) => void;
 }
 
-const C = createContext<Ctx>({ prefs: NAV_DEFAULTS, set: () => {}, reset: () => {}, focus: false, setFocus: () => {}, lastExam: null });
+const C = createContext<Ctx>({ prefs: NAV_DEFAULTS, set: () => {}, reset: () => {}, focus: false, setFocus: () => {}, lastExam: null, editing: false, setEditing: () => {} });
 
 export function NavPrefsProvider({ children, route }: { children: ReactNode; route: string[] }) {
   const [prefs, setPrefs] = useState<NavPrefs>(load);
   const [focus, setFocusState] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [lastExam, setLastExam] = useState<number | null>(() => Number(localStorage.getItem("uniomr.lastExam")) || null);
 
   useEffect(() => {
@@ -92,7 +95,7 @@ export function NavPrefsProvider({ children, route }: { children: ReactNode; rou
     return () => window.removeEventListener("keydown", key);
   }, [focus, setFocus]);
 
-  return <C.Provider value={{ prefs, set, reset, focus, setFocus, lastExam }}>{children}</C.Provider>;
+  return <C.Provider value={{ prefs, set, reset, focus, setFocus, lastExam, editing, setEditing }}>{children}</C.Provider>;
 }
 
 export const useNavPrefs = () => useContext(C);

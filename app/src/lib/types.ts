@@ -73,6 +73,8 @@ export interface DashboardStats {
   scanned_papers: number; average_percentage: number | null; profile_complete: boolean;
   recent_templates: { id: number; name: string; updated_at: string }[];
   recent_exams: { id: number; name: string; exam_date: string | null; status: string; created_at: string }[];
+  recent_scans: { id: number; exam_id: number; exam_name: string; status: string; original_name: string | null; at: string; full_name: string | null; student_number: string | null }[];
+  review_queue: { id: number; name: string; review: number; failed: number }[];
 }
 
 export interface ExportResult {

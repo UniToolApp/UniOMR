@@ -18,6 +18,9 @@ import { GradeBar } from "./GradeBar";
 import { useToast, useUndoDelete } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { Checkbox } from "@/components/ui/check";
+import { useContextMenu } from "@/components/ui/contextmenu";
+import { SelectionBar } from "@/components/ui/selectionbar";
+import { useNavPrefs } from "@/lib/navprefs";
 import { api, fileToBase64, isTauri, pickOpenPaths } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
@@ -82,6 +85,12 @@ function ScanBoard({ examId }: { examId: number }) {
   const [gridTick, setGridTick] = useState(0);
 
   const undo = useUndoDelete();
+  const menu = useContextMenu();
+  const { prefs: navPrefs } = useNavPrefs();
+  const removePapers = (ids: number[]) => {
+    setSelected(new Set());
+    undo.remove(ids, t("ux.papersDeleted", { n: ids.length }), t("ux.undo"), () => api.scan.remove(ids).then(() => papers.reload()));
+  };
   const rows = (papers.data ?? []).filter((p) => !undo.hidden.has(p.id));
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -177,11 +186,7 @@ function ScanBoard({ examId }: { examId: number }) {
           <Button onClick={() => process(pending)} disabled={!!progress || !pending.length}><Play />{t("sc.processAll", { n: pending.length })}</Button>
           <Button onClick={() => process(failed)} disabled={!!progress || !failed.length}><RotateCcw />{t("sc.retryFailed", { n: failed.length })}</Button>
           <span className="flex-1" />
-          {selected.size > 0 && <Button size="sm" variant="danger" onClick={() => {
-            const ids = [...selected];
-            setSelected(new Set());
-            undo.remove(ids, t("ux.papersDeleted", { n: ids.length }), t("ux.undo"), () => api.scan.remove(ids).then(() => papers.reload()));
-          }}><Trash2 />{selected.size}</Button>}
+
           </div>
           {exam.data && exam.data.keyed_questions === 0 && (
             <p className="flex items-center gap-2 text-[12.5px] text-warning"><AlertTriangle className="size-4" />{t("sc.noKey")}</p>
@@ -219,7 +224,15 @@ function ScanBoard({ examId }: { examId: number }) {
               </thead>
               <tbody className="divide-y divide-border">
                 <VirtualRows items={shown} scrollRef={listRef} colSpan={7} estimate={58}>
-                  {(p) => <PaperLine key={p.id} p={p} examId={examId} checked={selected.has(p.id)} onCheck={(v) => { const n = new Set(selected); if (v) n.add(p.id); else n.delete(p.id); setSelected(n); }} />}
+                  {(p) => <PaperLine key={p.id} p={p} examId={examId} checked={selected.has(p.id)} onCheck={(v) => { const n = new Set(selected); if (v) n.add(p.id); else n.delete(p.id); setSelected(n); }}
+                    onMenu={(e) => menu(e, [
+                      { heading: p.full_name ?? p.file_name },
+                      { label: t("sc.review"), icon: ScanLine, disabled: p.status === "pending" || p.status === "failed", onClick: () => navigate(`/scan/${examId}/review/${p.id}`) },
+                      { label: t("cm.reprocess"), icon: RotateCcw, onClick: () => void process([p.id]) },
+                      { label: t(selected.has(p.id) ? "cm.unselect" : "cm.select"), icon: Check, onClick: () => { const n = new Set(selected); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); setSelected(n); } },
+                      { separator: true },
+                      { label: t("common.delete"), icon: Trash2, danger: true, onClick: () => removePapers([p.id]) },
+                    ])} />}
                 </VirtualRows>
               </tbody>
             </table>
@@ -227,15 +240,21 @@ function ScanBoard({ examId }: { examId: number }) {
         )}
       </Card>
       )}
+      {view === "list" && selected.size > 0 && (
+        <SelectionBar count={selected.size} lift={navPrefs.position === "bottom"} onClear={() => setSelected(new Set())} actions={[
+          { label: t("cm.reprocess"), icon: RotateCcw, onClick: () => { const ids = [...selected]; setSelected(new Set()); void process(ids); } },
+          { label: t("common.delete"), icon: Trash2, danger: true, onClick: () => removePapers([...selected]) },
+        ]} />
+      )}
     </>
   );
 }
 
-function PaperLine({ p, examId, checked, onCheck }: { p: PaperRow; examId: number; checked: boolean; onCheck: (v: boolean) => void }) {
+function PaperLine({ p, examId, checked, onCheck, onMenu }: { p: PaperRow; examId: number; checked: boolean; onCheck: (v: boolean) => void; onMenu: (e: React.MouseEvent) => void }) {
   const { t } = useI18n();
   const canReview = p.status !== "pending" && p.status !== "failed";
   return (
-    <tr className="hover:bg-surface-2/60">
+    <tr className={cn("transition-colors", checked ? "bg-accent-soft/70" : "hover:bg-surface-2/60")} onContextMenu={onMenu}>
       <td className="px-3 py-2"><Checkbox aria-label={p.file_name} checked={checked} onChange={onCheck} /></td>
       <td className="px-3 py-2"><div className="max-w-56 truncate" dir="ltr">{p.file_name}{p.page_index ? ` · p${p.page_index + 1}` : ""}</div>
         <Badge tone={STATUS_TONE[p.status]}>{t(`sc.status.${p.status}` as TKey)}</Badge></td>

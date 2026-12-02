@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { FocusExit, Sidebar } from "./components/shell/Sidebar";
+import { ExamTabs } from "./components/shell/ExamTabs";
+import { ShortcutsPanel, SwipeNavigation, ZoomIndicator } from "./components/shell/Gestures";
 import { NavPrefsProvider, useNavPrefs } from "./lib/navprefs";
 import { call } from "./lib/engine";
 import { TooltipLayer } from "./components/ui/tooltip";
@@ -65,11 +67,14 @@ function Shell({ route }: { route: string[] }) {
       <JobBar />
       <Sidebar active={page} />
       <FocusExit />
+      <SwipeNavigation />
+      <ShortcutsPanel />
+      <ZoomIndicator />
       <main style={{ viewTransitionName: "main" } as React.CSSProperties}
         className={cn(fullBleed ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-h-0 min-w-0 flex-1 overflow-y-auto",
           prefs.position === "bottom" && !focus && prefs.size !== "auto" && !fullBleed && "pb-28")}>
         {fullBleed ? <div key={route.join("/")} className="u-page flex min-h-0 flex-1 flex-col">{content}</div>
-          : <div key={route.slice(0, 2).join("/")} className={cn("u-page", page === "scan" && route[2] === "review" ? "w-full px-6 py-4" : "mx-auto w-full max-w-[1680px] px-8 py-8 2xl:px-12")}>{content}</div>}
+          : <div key={route.slice(0, 2).join("/")} className={cn("u-page", page === "scan" && route[2] === "review" ? "w-full px-6 py-4" : "mx-auto w-full max-w-[1680px] px-8 py-8 2xl:px-12")}>{!(page === "scan" && route[2] === "review") && <ExamTabs route={route} />}{content}</div>}
       </main>
     </div>
   );

@@ -97,6 +97,14 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
             "recent_templates": recent_templates,
             "recent_exams": recent_exams,
             "profile_complete": bool(prof["university_name"]),
+            "recent_scans": self.db.all(
+                """SELECT p.id, p.exam_id, e.name AS exam_name, p.status, p.original_name, COALESCE(p.processed_at, p.created_at) AS at,
+                          s.full_name, s.student_number FROM scanned_papers p JOIN exams e ON e.id = p.exam_id
+                          LEFT JOIN students s ON s.id = p.student_id ORDER BY p.id DESC LIMIT 6"""),
+            "review_queue": self.db.all(
+                """SELECT e.id, e.name, SUM(p.status = 'needs_review') AS review, SUM(p.status = 'failed') AS failed
+                   FROM scanned_papers p JOIN exams e ON e.id = p.exam_id GROUP BY e.id
+                   HAVING review > 0 OR failed > 0 ORDER BY review DESC LIMIT 6"""),
         }
 
     def nav_badges(self) -> dict:

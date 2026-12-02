@@ -1,8 +1,9 @@
 import {
   BarChart3, Building2, ClipboardList, FileText, LayoutDashboard, LayoutTemplate, ArrowDownCircle, Moon, PenTool,
-  RefreshCw, ScanLine, Search, Settings, Sun, Pin, ChevronsLeft, Minimize2,
+  RefreshCw, ScanLine, Search, Settings, Sun, Pin, ChevronsLeft, Minimize2, Check, Hand, Minus, Plus,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent } from "react";
+import { useArrangeDrag, useExitArrange, useFlip, useLongPress } from "@/lib/arrange";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent } from "react";
 import { api } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { NAV_WIDTH, useNavPrefs, type NavPrefs } from "@/lib/navprefs";
@@ -86,14 +87,97 @@ function usePinned() {
   return lastExam && name ? { id: lastExam, name } : null;
 }
 
+// --------------------------------------------------------------- arranging
+
+/** Long-press any page to arrange the navigation: icons jiggle, drag one
+ *  over its neighbours to move it, the small button hides / shows it, and
+ *  "Done", Escape or a click outside ends it. */
+function useNavArrange(ref: React.RefObject<HTMLElement | null>) {
+  const { t } = useI18n();
+  const { prefs, set, editing, setEditing } = useNavPrefs();
+  const latest = useRef(prefs);
+  latest.current = prefs;
+  const onMove = useCallback((group: string, from: string, to: string) => {
+    const p = latest.current;
+    const keys = orderedNav(p, true).find((g) => g.group === group)?.items.map((i) => i.key) ?? [];
+    const a = keys.indexOf(from), b = keys.indexOf(to);
+    if (a < 0 || b < 0) return;
+    keys.splice(b, 0, keys.splice(a, 1)[0]);
+    set({ order: { ...p.order, [group]: keys } }, false);
+  }, [set]);
+  const drag = useArrangeDrag(onMove);
+  const lp = useLongPress(useCallback((el: HTMLElement) => {
+    setEditing(true);
+    const [g, k] = (el.dataset.arrange ?? "").split(":");
+    if (g && k) drag.start(g, k);
+  }, [setEditing, drag]));
+  useFlip(ref, drag.dragKey);
+  useExitArrange(editing, ref, useCallback(() => setEditing(false), [setEditing]));
+  const groups = useMemo(() => orderedNav(prefs, editing), [prefs, editing]);
+  const bind = (group: string, key: string) => ({
+    "data-arrange": `${group}:${key}`,
+    draggable: false,
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (editing) { e.preventDefault(); drag.start(group, key); } else lp.onPointerDown(e);
+    },
+    onClickCapture: (e: React.MouseEvent) => { if (editing || lp.consumed()) { e.preventDefault(); e.stopPropagation(); } },
+  });
+  const look = (key: string, i: number) => cn("u-press-ring", editing && (drag.dragKey === key ? "z-10 scale-[1.06] shadow-xl ring-2 ring-accent-on-dark/60" : i % 2 ? "u-jiggle-b" : "u-jiggle"),
+    editing && prefs.hidden.includes(key) && "opacity-40");
+  const ctrl = (key: string, className?: string) => {
+    if (!editing || NAV_LOCKED.includes(key)) return null;
+    const hidden = prefs.hidden.includes(key);
+    return (
+      <button type="button" title={t(hidden ? "nav.show" : "nav.hide")} data-arrange-keep
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); set({ hidden: hidden ? prefs.hidden.filter((k) => k !== key) : [...prefs.hidden, key] }, false); }}
+        className={cn("u-pop absolute -top-1.5 z-20 flex size-[18px] items-center justify-center rounded-full text-sidebar-strong shadow ring-2 ring-sidebar",
+          hidden ? "bg-success" : "bg-danger", className ?? "-start-1.5")}>
+        {hidden ? <Plus className="size-3" strokeWidth={3} /> : <Minus className="size-3" strokeWidth={3} />}
+      </button>
+    );
+  };
+  const done = editing ? (
+    <button type="button" data-arrange-keep onClick={() => setEditing(false)}
+      className="u-pop u-press flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-[12px] font-semibold text-accent-fg shadow-lg">
+      <Check className="size-3.5" />{t("nav.done")}
+    </button>
+  ) : null;
+  return { editing, groups, bind, look, ctrl, done };
+}
+
+/** One-time hint: long-press to arrange. */
+function ArrangeHint() {
+  const { t } = useI18n();
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    let seen = "1";
+    try { seen = localStorage.getItem("uniomr.navHint") ?? ""; } catch { /* ignore */ }
+    if (seen) return;
+    const h = window.setTimeout(() => setShow(true), 2500);
+    return () => window.clearTimeout(h);
+  }, []);
+  if (!show) return null;
+  const close = () => { setShow(false); try { localStorage.setItem("uniomr.navHint", "1"); } catch { /* ignore */ } };
+  return (
+    <div className="u-rise fixed bottom-6 start-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-2xl border border-border bg-surface/95 px-4 py-3 text-[13px] shadow-2xl backdrop-blur rtl:translate-x-1/2">
+      <span className="flex size-8 items-center justify-center rounded-full bg-accent-soft text-accent-strong"><Hand className="size-4" /></span>
+      <span>{t("nav.hint")}</span>
+      <button type="button" onClick={close} className="u-press rounded-lg bg-accent px-3 py-1 text-[12px] font-semibold text-accent-fg">{t("nav.hintOk")}</button>
+    </div>
+  );
+}
+
 // --------------------------------------------------------------- the switch
 
 export function Sidebar({ active }: { active: string }) {
-  const { prefs, focus } = useNavPrefs();
+  const { prefs, focus, editing } = useNavPrefs();
   if (focus) return null;
-  if (prefs.position === "top") return <AutoHide edge="top" enabled={prefs.size === "auto"}><TopBar active={active} /></AutoHide>;
-  if (prefs.position === "bottom") return <AutoHide edge="bottom" enabled={prefs.size === "auto"}><Dock active={active} /></AutoHide>;
-  return <AutoHide edge={prefs.position} enabled={prefs.size === "auto"}><VerticalBar active={active} /></AutoHide>;
+  const auto = prefs.size === "auto" && !editing;
+  const bar = prefs.position === "top" ? <AutoHide edge="top" enabled={auto}><TopBar active={active} /></AutoHide>
+    : prefs.position === "bottom" ? <AutoHide edge="bottom" enabled={auto}><Dock active={active} /></AutoHide>
+      : <AutoHide edge={prefs.position} enabled={auto}><VerticalBar active={active} /></AutoHide>;
+  return <>{bar}<ArrangeHint /></>;
 }
 
 /** "Hide automatically": the bar waits off-screen and slides in when the
@@ -132,12 +216,13 @@ function VerticalBar({ active }: { active: string }) {
   const badges = useBadges();
   const pinned = usePinned();
   const mini = prefs.size === "mini";
-  const groups = useMemo(() => orderedNav(prefs), [prefs]);
   const [drag, setDrag] = useState<number | null>(null);
   const width = drag ?? (mini ? NAV_WIDTH.mini : prefs.width);
 
   // The highlight glides to the open page.
   const navRef = useRef<HTMLElement>(null);
+  const arr = useNavArrange(navRef);
+  const groups = arr.groups;
   const [pill, setPill] = useState<{ top: number; height: number } | null>(null);
   const first = useRef(true);
   useLayoutEffect(() => {
@@ -185,12 +270,15 @@ function VerticalBar({ active }: { active: string }) {
     window.addEventListener("pointerup", up);
   };
 
-  const item = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false) => (
-    <li key={key}>
+  const item = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false, group = "", i = 0) => (
+    <li key={key} className="relative" {...(group ? { "data-flip": key } : {})}>
+      {group && arr.ctrl(key)}
       <a href={href} aria-current={isActive ? "page" : undefined} title={mini ? label : undefined}
+        {...(group ? arr.bind(group, key) : {})}
         className={cn("group relative flex items-center gap-3 rounded-md py-2 text-[13.5px] transition-colors focus-visible:outline-2 focus-visible:outline-accent-on-dark",
+          group && arr.look(key, i),
           mini ? "justify-center px-0" : "px-3",
-          isActive ? "font-semibold text-white" : "text-sidebar-fg hover:bg-sidebar-2/50 hover:text-white")}>
+          isActive ? "font-semibold text-sidebar-strong" : "text-sidebar-fg hover:bg-sidebar-2/50 hover:text-sidebar-strong")}>
         {!mini && (
           <span aria-hidden className={cn("size-[11px] shrink-0 rounded-full border-[1.5px] transition-[background-color,border-color,transform] duration-300", isActive && "scale-110",
             pin ? "border-warning/80" : isActive ? "border-accent-on-dark bg-accent-on-dark" : "border-sidebar-muted/70 group-hover:border-sidebar-fg")} />
@@ -209,9 +297,9 @@ function VerticalBar({ active }: { active: string }) {
     <aside ref={asideRef} style={{ width, viewTransitionName: "nav" } as React.CSSProperties}
       className={cn("relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-fg", drag == null && "transition-[width] duration-300 ease-[var(--ease-out)]")}>
       <div className={cn("flex items-center gap-3 pb-5 pt-6", mini ? "justify-center px-2" : "px-5")}>
-        {mini ? <div className="font-display text-[19px] font-bold text-white" title="UniOMR">U</div> : (
+        {mini ? <div className="font-display text-[19px] font-bold text-sidebar-strong" title="UniOMR">U</div> : (
           <div className="u-nav-label leading-tight">
-            <div className="font-display text-[19px] font-bold tracking-tight text-white">UniOMR</div>
+            <div className="font-display text-[19px] font-bold tracking-tight text-sidebar-strong">UniOMR</div>
             <div className="text-[11.5px] text-sidebar-muted">{t("app.tagline")}</div>
           </div>
         )}
@@ -235,11 +323,12 @@ function VerticalBar({ active }: { active: string }) {
             {mini ? (gi > 0 && <div className="mx-3 mb-3 border-t border-white/[0.07]" />)
               : <div className="u-nav-label px-3 pb-2 text-[11px] font-semibold tracking-wide text-sidebar-muted">{t(g.group)}</div>}
             <ul className="flex flex-col gap-px">
-              {g.items.map((it) => item(it.key, `#/${it.key}`, t(it.label), it.icon, active === it.key, it.key === "scan" ? badges?.review ?? 0 : 0))}
-              {g.group === "nav.group.exams" && pinned && item("pinned", `#/scan/${pinned.id}`, pinned.name, Pin, false, 0, true)}
+              {g.items.map((it, i) => item(it.key, `#/${it.key}`, t(it.label), it.icon, active === it.key, it.key === "scan" ? badges?.review ?? 0 : 0, false, g.group, i))}
+              {g.group === "nav.group.exams" && pinned && !arr.editing && item("pinned", `#/scan/${pinned.id}`, pinned.name, Pin, false, 0, true)}
             </ul>
           </div>
         ))}
+        {arr.done && <div className="sticky bottom-0 mt-3 flex justify-center pb-1">{arr.done}</div>}
       </nav>
       {update && (
         <a href="#/updates" title={mini ? t("upd.banner", { v: update }) : undefined}
@@ -253,7 +342,7 @@ function VerticalBar({ active }: { active: string }) {
           <>
             <ThemeToggle inline />
             <button type="button" title={t("nav.expand")} onClick={() => set({ size: "full" })}
-              className="u-press flex size-8 items-center justify-center rounded-md hover:bg-sidebar-2 hover:text-white">
+              className="u-press flex size-8 items-center justify-center rounded-md hover:bg-sidebar-2 hover:text-sidebar-strong">
               <ChevronsLeft className="size-4 transition-transform duration-500 ltr:rotate-180" />
             </button>
             <div className="tabular text-[9.5px] opacity-70" dir="ltr" title="Designed by Eng. Ali Ahmed Ali">v{__APP_VERSION__}</div>
@@ -268,7 +357,7 @@ function VerticalBar({ active }: { active: string }) {
             <div className="absolute right-3 top-1/2 flex -translate-y-1/2 flex-col gap-0.5">
               <ThemeToggle inline />
               <button type="button" title={t("nav.collapse")} onClick={() => set({ size: "mini" })}
-                className="u-press flex size-8 items-center justify-center rounded-md hover:bg-sidebar-2 hover:text-white">
+                className="u-press flex size-8 items-center justify-center rounded-md hover:bg-sidebar-2 hover:text-sidebar-strong">
                 <ChevronsLeft className="size-4 transition-transform duration-500 rtl:rotate-180" />
               </button>
             </div>
@@ -293,8 +382,9 @@ function TopBar({ active }: { active: string }) {
   const badges = useBadges();
   const pinned = usePinned();
   const mini = prefs.size === "mini";
-  const groups = useMemo(() => orderedNav(prefs), [prefs]);
   const navRef = useRef<HTMLElement>(null);
+  const arr = useNavArrange(navRef);
+  const groups = arr.groups;
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
   const first = useRef(true);
   useLayoutEffect(() => {
@@ -313,20 +403,24 @@ function TopBar({ active }: { active: string }) {
     window.addEventListener("resize", place);
     return () => { clearTimeout(tm); ro.disconnect(); window.removeEventListener("resize", place); };
   }, [active, mini, groups, pinned?.id]);
-  const link = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false) => (
-    <a key={key} href={href} aria-current={isActive ? "page" : undefined} title={mini ? label : undefined}
-      className={cn("group relative flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12.5px] transition-colors",
-        isActive ? "font-semibold text-white" : "text-sidebar-fg hover:text-white")}>
+  const link = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false, group = "", i = 0) => (
+    <span key={key} className="relative" {...(group ? { "data-flip": key } : {})}>
+    {group && arr.ctrl(key)}
+    <a href={href} aria-current={isActive ? "page" : undefined} title={mini ? label : undefined}
+      {...(group ? arr.bind(group, key) : {})}
+      className={cn("group relative flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12.5px] transition-colors", group && arr.look(key, i),
+        isActive ? "font-semibold text-sidebar-strong" : "text-sidebar-fg hover:text-sidebar-strong")}>
       <span className="relative"><Icon className={cn("size-4", isActive ? "text-accent-on-dark" : pin ? "text-warning" : "text-sidebar-muted group-hover:text-sidebar-fg")} />
         {mini && <Badge n={badge} mini />}</span>
       {!mini && <span className="max-w-[150px] truncate" dir="auto">{label}</span>}
       {!mini && <Badge n={badge} />}
     </a>
+    </span>
   );
   return (
     <header style={{ viewTransitionName: "nav" } as React.CSSProperties} className="relative flex h-14 w-full shrink-0 items-center gap-3 bg-sidebar px-4 text-sidebar-fg">
-      <div className="shrink-0 font-display text-[18px] font-bold tracking-tight text-white">UniOMR</div>
-      <nav ref={navRef} className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+      <div className="shrink-0 font-display text-[18px] font-bold tracking-tight text-sidebar-strong">UniOMR</div>
+      <nav ref={navRef} className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-2">
         {pill && (
           <span aria-hidden className="pointer-events-none absolute inset-y-1 rounded-md bg-sidebar-2"
             style={{ left: pill.left, width: pill.width, transition: first.current ? "none" : "left 320ms var(--ease-out), width 320ms var(--ease-out)" }}>
@@ -336,14 +430,15 @@ function TopBar({ active }: { active: string }) {
         {groups.map((g, gi) => (
           <div key={g.group} className="flex shrink-0 items-center gap-0.5">
             {gi > 0 && <span className="mx-1.5 h-5 w-px bg-white/10" />}
-            {g.items.map((it) => link(it.key, `#/${it.key}`, t(it.label), it.icon, active === it.key, it.key === "scan" ? badges?.review ?? 0 : 0))}
-            {g.group === "nav.group.exams" && pinned && link("pinned", `#/scan/${pinned.id}`, pinned.name, Pin, false, 0, true)}
+            {g.items.map((it, i) => link(it.key, `#/${it.key}`, t(it.label), it.icon, active === it.key, it.key === "scan" ? badges?.review ?? 0 : 0, false, g.group, i))}
+            {g.group === "nav.group.exams" && pinned && !arr.editing && link("pinned", `#/scan/${pinned.id}`, pinned.name, Pin, false, 0, true)}
           </div>
         ))}
       </nav>
+      {arr.done}
       {update && <a href="#/updates" title={t("upd.banner", { v: update })} className="flex size-8 items-center justify-center rounded-md text-accent-on-dark hover:bg-sidebar-2"><ArrowDownCircle className="size-4" /></a>}
       <button type="button" title={t("pal.button")} onClick={() => window.dispatchEvent(new Event("uniomr:palette"))}
-        className="u-press flex size-8 items-center justify-center rounded-md text-sidebar-muted hover:bg-sidebar-2 hover:text-white"><Search className="size-4" /></button>
+        className="u-press flex size-8 items-center justify-center rounded-md text-sidebar-muted hover:bg-sidebar-2 hover:text-sidebar-strong"><Search className="size-4" /></button>
       <ThemeToggle inline />
       <div dir="ltr" className="hidden shrink-0 text-start text-[10.5px] leading-tight text-sidebar-muted 2xl:block">
         <div className="font-semibold text-sidebar-fg">Eng. Ali Ahmed Ali</div><div className="tabular opacity-70">UniOMR v{__APP_VERSION__}</div>
@@ -363,7 +458,9 @@ function Dock({ active }: { active: string }) {
   const pinned = usePinned();
   const update = useAvailableUpdate();
   const labels = prefs.size === "full";
-  const groups = useMemo(() => orderedNav(prefs), [prefs]);
+  const dockRef = useRef<HTMLElement>(null);
+  const arr = useNavArrange(dockRef);
+  const groups = arr.groups;
   const [px, setPx] = useState<number | null>(null);
   const refs = useRef<Map<string, HTMLElement>>(new Map());
   const scale = (key: string) => {
@@ -373,12 +470,15 @@ function Dock({ active }: { active: string }) {
     const d = Math.abs(px - (r.left + r.width / 2));
     return 1 + 0.55 * Math.max(0, 1 - d / 110);
   };
-  const icon = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false) => {
-    const s = scale(key);
+  const icon = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false, group = "", i = 0) => {
+    const s = arr.editing ? 1 : scale(key);
     return (
       <a key={key} href={href} title={label} aria-current={isActive ? "page" : undefined}
         ref={(el) => { if (el) refs.current.set(key, el); else refs.current.delete(key); }}
-        className="relative flex flex-col items-center gap-1 px-1 pb-1.5 pt-1">
+        data-flip={group ? key : undefined}
+        {...(group ? arr.bind(group, key) : {})}
+        className={cn("relative flex flex-col items-center gap-1 rounded-2xl px-1 pb-1.5 pt-1", group && arr.look(key, i))}>
+        {group && arr.ctrl(key, "-start-0.5")}
         <span className={cn("relative flex size-11 items-center justify-center rounded-2xl shadow-sm transition-[background-color] duration-200",
           isActive ? "bg-accent text-accent-fg" : pin ? "bg-warning/25 text-warning" : "bg-white/[0.07] text-sidebar-fg hover:bg-white/15")}
           style={{ transform: `translateY(${-(s - 1) * 22}px) scale(${s})`, transition: "transform 140ms var(--ease-out)" }}>
@@ -392,19 +492,19 @@ function Dock({ active }: { active: string }) {
   };
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-3 z-40 flex justify-center">
-      <nav style={{ viewTransitionName: "nav" } as React.CSSProperties} onPointerMove={(e) => setPx(e.clientX)} onPointerLeave={() => setPx(null)}
+      <nav ref={dockRef} style={{ viewTransitionName: "nav" } as React.CSSProperties} onPointerMove={(e) => setPx(e.clientX)} onPointerLeave={() => setPx(null)}
         className="pointer-events-auto flex items-end gap-1 rounded-[22px] border border-white/10 bg-sidebar/85 px-3 pt-2 shadow-2xl backdrop-blur-xl">
-        <div className="mb-1.5 me-1 flex size-11 items-center justify-center font-display text-[17px] font-bold text-white" title={`UniOMR v${__APP_VERSION__} — Designed by Eng. Ali Ahmed Ali`}>U</div>
+        <div className="mb-1.5 me-1 flex size-11 items-center justify-center font-display text-[17px] font-bold text-sidebar-strong" title={`UniOMR v${__APP_VERSION__} — Designed by Eng. Ali Ahmed Ali`}>U</div>
         {groups.map((g, gi) => (
           <div key={g.group} className="flex items-end">
             {gi > 0 && <span className="mx-1.5 mb-3.5 h-8 w-px bg-white/10" />}
-            {g.items.map((it) => icon(it.key, `#/${it.key}`, t(it.label), it.icon, active === it.key, it.key === "scan" ? badges?.review ?? 0 : 0))}
-            {g.group === "nav.group.exams" && pinned && icon("pinned", `#/scan/${pinned.id}`, pinned.name, Pin, false, 0, true)}
+            {g.items.map((it, i) => icon(it.key, `#/${it.key}`, t(it.label), it.icon, active === it.key, it.key === "scan" ? badges?.review ?? 0 : 0, false, g.group, i))}
+            {g.group === "nav.group.exams" && pinned && !arr.editing && icon("pinned", `#/scan/${pinned.id}`, pinned.name, Pin, false, 0, true)}
           </div>
         ))}
         <span className="mx-1.5 mb-3.5 h-8 w-px bg-white/10" />
         {update && icon("update", "#/updates", t("upd.banner", { v: update }), ArrowDownCircle, false)}
-        <div className="mb-2.5 flex items-center"><ThemeToggle inline /></div>
+        <div className="mb-2.5 flex items-center gap-1">{arr.done}<ThemeToggle inline /></div>
       </nav>
     </div>
   );
@@ -432,7 +532,7 @@ function ThemeToggle({ inline = false }: { inline?: boolean }) {
   const dark = mode === "dark" || (mode === "system" && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
   return (
     <button type="button" onClick={() => setMode(dark ? "light" : "dark")} title={t(dark ? "set.theme.light" : "set.theme.dark")} aria-label={t("set.theme")}
-      className={cn("u-press flex size-8 items-center justify-center overflow-hidden rounded-md text-sidebar-muted hover:bg-sidebar-2 hover:text-white",
+      className={cn("u-press flex size-8 items-center justify-center overflow-hidden rounded-md text-sidebar-muted hover:bg-sidebar-2 hover:text-sidebar-strong",
         !inline && "absolute right-4 top-1/2 -translate-y-1/2")}>
       <span key={dark ? "d" : "l"} className="u-pop flex">{dark ? <Sun className="size-4" /> : <Moon className="size-4" />}</span>
     </button>

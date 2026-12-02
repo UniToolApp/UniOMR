@@ -1,3 +1,4 @@
+import { ContextMenuProvider } from "./components/ui/contextmenu";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
@@ -37,7 +38,9 @@ createRoot(document.getElementById("root")!).render(
           <ConfirmProvider>
             <CelebrateProvider>
               <JobProvider>
-                <App />
+                <ContextMenuProvider>
+                  <App />
+                </ContextMenuProvider>
               </JobProvider>
             </CelebrateProvider>
           </ConfirmProvider>
