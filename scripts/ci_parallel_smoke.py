@@ -75,6 +75,14 @@ for _ in range(600):
     time.sleep(0.1)
 assert not st["running"] and st["done"] == len(ids + ids2) and st["failed"] == 0, st
 print("background grading in frozen engine: OK")
+st = call("scan.job_import", exam_id=exam["id"], files=[{**f, "name": "bg-" + f["name"]} for f in files[1:3]])
+for _ in range(600):
+    st = call("scan.job_status")
+    if not st["running"]:
+        break
+    time.sleep(0.1)
+assert not st["running"] and st["imported"]["added"] == 2 and st["done"] == 2 and st["failed"] == 0, st
+print("background import + grading in frozen engine: OK")
 # Excel report (openpyxl in the frozen build).
 assert call("reports.excel", exam_id=exam["id"], lang="ar")["bytes"] > 5000
 # Update check over HTTPS (frozen ssl + Windows certificate store).

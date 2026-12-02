@@ -2,13 +2,14 @@ import { FileSpreadsheet, FileText, TableProperties } from "lucide-react";
 import { groupLabel, groupTitle } from "@/lib/groups";
 import { SimilarityView } from "./Similarity";
 import { RemarkCompare } from "./RemarkCompare";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, CardHeader, EmptyState, PageHeader, Segmented, Spinner, Switch } from "@/components/ui/misc";
 import { CountUp, PageSkeleton, TableSkeleton } from "@/components/ui/motion";
+import { VirtualRows } from "@/components/ui/virtual";
 import { useToast } from "@/components/ui/toast";
 import { api, saveGenerated } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
@@ -126,6 +127,7 @@ function StudentTable({ examId }: { examId: number }) {
   const all = useAsync(() => api.results.list(examId), [examId]);
   const depts = useMemo(() => [...new Set((all.data ?? []).map((r) => r.department).filter(Boolean))] as string[], [all.data]);
   const [detail, setDetail] = useState<ResultRow>();
+  const scrollRef = useRef<HTMLDivElement>(null);
   return (
     <Card>
       <div className="flex flex-wrap gap-2 border-b border-border p-3">
@@ -134,13 +136,13 @@ function StudentTable({ examId }: { examId: number }) {
           <option value="">{t("st.allDepartments")}</option>{depts.map((d) => <option key={d}>{d}</option>)}
         </Select>
       </div>
-      <div className="max-h-[60vh] overflow-auto">
+      <div ref={scrollRef} className="max-h-[60vh] overflow-auto">
         <table className="w-full text-[13px]">
-          <thead className="sticky top-0 bg-surface-2 text-[12px] text-muted">
+          <thead className="sticky top-0 z-10 bg-surface-2 text-[12px] text-muted">
             <tr>{["rs.rank", "st.number", "st.name", "st.department", "rs.correct", "rs.wrong", "rs.blank", "sc.score", "rs.grade"].map((k) => <th key={k} className="px-3 py-2 text-start font-medium">{t(k as TKey)}</th>)}</tr>
           </thead>
-          <tbody className="u-stagger divide-y divide-border">
-            {(rows.data ?? []).map((r) => (
+          <tbody className="divide-y divide-border">
+            <VirtualRows items={rows.data ?? []} scrollRef={scrollRef} colSpan={9}>{(r) => (
               <tr key={r.paper_id} className="cursor-pointer hover:bg-surface-2/60" onClick={() => setDetail(r)}>
                 <td className="tabular px-3 py-2 font-semibold">{r.rank}</td>
                 <td className="tabular px-3 py-2">{r.student_number ?? r.student_number_read ?? "—"}</td>
@@ -152,7 +154,7 @@ function StudentTable({ examId }: { examId: number }) {
                 <td className="tabular px-3 py-2"><span dir="ltr">{r.score} / {r.max_score}</span> <span className="text-muted">(<span dir="ltr">{r.percentage}%</span>)</span></td>
                 <td className="px-3 py-2" dir="auto">{r.grade}</td>
               </tr>
-            ))}
+            )}</VirtualRows>
           </tbody>
         </table>
       </div>

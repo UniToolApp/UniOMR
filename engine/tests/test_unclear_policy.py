@@ -157,3 +157,34 @@ def test_exam_student_list_is_temporary_and_rematches(tmp_path):
     out = call(svc, "exams.clear_students", id=exam["id"])
     assert out["enrolled"] == 0 and out["deleted"] == 1  # the student with no sheet is gone
     assert call(svc, "scan.grid", exam_id=exam["id"])["rows"][0]["full_name"] == "زينب علي"
+
+
+def test_background_import_then_grade(tmp_path):
+    """scan.job_import copies and counts the files in the background, then
+    grades them; a large multi-page PDF is handled from disk."""
+    import time
+
+    from PIL import Image
+
+    svc = Services(DataDirs(tmp_path / "d"))
+    tpl = call(svc, "templates.create", name="Q10", question_count=10, options=4)
+    exam = call(svc, "exams.create", name="E", template_id=tpl["id"], marks_per_question=1)
+    call(svc, "exams.set_key", id=exam["id"], answers={str(i + 1): "A" for i in range(10)})
+    design = json.loads(svc.db.scalar("SELECT design_json FROM sheet_layouts WHERE layout_id = ?", (exam["layout_id"],)))
+    from uniomr.pdf.renderer import render_pdf
+    _, lay = render_pdf(design, {})
+    pages = [Image.fromarray(make_scan(design, random_spec(lay, seed=k, blank_rate=0.0), dpi=150, serial=k + 1, seed=k)[0]) for k in range(3)]
+    pdf = tmp_path / "scans.pdf"
+    pages[0].save(pdf, save_all=True, append_images=pages[1:], resolution=150)
+    st = call(svc, "scan.job_import", exam_id=exam["id"], files=[{"path": str(pdf)}])
+    assert st["phase"] == "import"
+    for _ in range(600):
+        st = call(svc, "scan.job_status")
+        if not st["running"]:
+            break
+        time.sleep(0.05)
+    assert st["imported"]["added"] == 3 and st["done"] == 3 and st["failed"] == 0, st
+    again = call(svc, "scan.import", exam_id=exam["id"], files=[{"path": str(pdf)}])
+    assert len(again["duplicates"]) == 3 and not again["added"]
+    from uniomr.services import parallel
+    parallel.shutdown()

@@ -14,6 +14,7 @@ export interface Run {
   finished?: number; // ms timestamp
   elapsed?: number; // seconds, from the engine
   counts?: { ok: number; review: number; failed: number };
+  importing?: { done: number; total: number }; // copying the files, before grading
 }
 
 /** Live view of a grading run: a ring with the count and time left, the
@@ -33,8 +34,13 @@ export function LiveRun({ run, onStop, onClose, onReview }: { run: Run; onStop: 
     <Card className={cn("u-scale-in mb-4 overflow-hidden", done && "border-success/40")}>
       <div className="flex flex-col gap-5 p-5 md:flex-row md:items-center">
         <div className={cn("rounded-full", done && "u-pulse")}>
-          <ProgressRing value={run.n ? run.done / run.n : 0} size={132} stroke={10} tone={done ? "success" : "accent"}>
-            {done ? (
+          <ProgressRing value={run.importing ? run.importing.done / Math.max(1, run.importing.total) : run.n ? run.done / run.n : 0} size={132} stroke={10} tone={done ? "success" : "accent"}>
+            {run.importing ? (
+              <>
+                <span className="tabular text-[26px] font-bold leading-none">{run.importing.done}</span>
+                <span className="tabular mt-1 text-[12px] text-muted">/ {run.importing.total} {t("live.files")}</span>
+              </>
+            ) : done ? (
               <CheckCircle2 className="u-pop size-9 text-success" />
             ) : (
               <>
@@ -47,7 +53,7 @@ export function LiveRun({ run, onStop, onClose, onReview }: { run: Run; onStop: 
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="font-display text-[17px] font-bold">{done ? t("live.doneTitle") : t("live.title")}</h3>
+              <h3 className="font-display text-[17px] font-bold">{run.importing ? t("job.importing") : done ? t("live.doneTitle") : t("live.title")}</h3>
               <p className="mt-1 flex items-center gap-1.5 text-[13px] text-muted">
                 <Clock className="size-3.5" />
                 {done ? t("live.took", { s: elapsed.toFixed(1) }) : run.done ? t("live.left", { s: left }) : t("live.starting")}

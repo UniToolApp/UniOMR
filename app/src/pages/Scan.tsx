@@ -9,6 +9,7 @@ import { Badge, Card, EmptyState, PageHeader, Segmented, Spinner, Switch } from 
 import { PageSkeleton, TableSkeleton } from "@/components/ui/motion";
 import { AnswerGrid, KeySheetCard } from "./AnswerGrid";
 import { LiveRun, type Run } from "./LiveRun";
+import { VirtualRows } from "@/components/ui/virtual";
 import { useJob } from "@/lib/job";
 import { ExamStudentsCard } from "./ExamStudents";
 import { useToast, useUndoDelete } from "@/components/ui/toast";
@@ -65,6 +66,7 @@ function ScanBoard({ examId }: { examId: number }) {
   const papers = useAsync(() => api.scan.list(examId), [examId]);
   const [filter, setFilter] = useState<string>("");
   const job = useJob();
+  const listRef = useRef<HTMLDivElement>(null);
   // Which group these sheets belong to, chosen at import: shifts always; forms
   // (A, B, ...) when the sheet itself has no form bubbles to read.
   const xd = exam.data;
@@ -105,6 +107,7 @@ function ScanBoard({ examId }: { examId: number }) {
     n: mine.total, done: mine.done ?? 0, start: Date.now() - (mine.elapsed ?? 0) * 1000, elapsed: mine.elapsed,
     papers: (mine.recent ?? []) as unknown as PaperRow[], finished: mine.running ? undefined : Date.now(),
     counts: { ok: mine.ok ?? 0, review: mine.review ?? 0, failed: mine.failed ?? 0 },
+    importing: mine.phase === "import" && mine.running ? { done: mine.files_done ?? 0, total: mine.files ?? 0 } : undefined,
   } : null;
   const progress = !!mine?.running;
   // Refresh the sheets now and then while grading, and when it finishes.
@@ -122,11 +125,7 @@ function ScanBoard({ examId }: { examId: number }) {
 
   const importFiles = async (files: ({ path: string } | { name: string; data_base64: string })[]) => {
     try {
-      const r = await api.scan.import(examId, files, chooseAtImport ? shift : undefined);
-      toast("success", `${t("sc.imported", { n: r.added.length })}${r.duplicates.length ? ` · ${t("sc.dupSkipped", { n: r.duplicates.length })}` : ""}`);
-      for (const e of r.errors) toast("error", `${e.file}: ${e.error}`);
-      await papers.reload();
-      if (r.added.length) await process(r.added);
+      await job.startImport(examId, files, chooseAtImport ? shift : undefined);
     } catch (e) {
       toast("error", (e as Error).message);
     }
@@ -203,17 +202,19 @@ function ScanBoard({ examId }: { examId: number }) {
         {papers.loading && !papers.data ? <TableSkeleton rows={6} cols={5} /> : !shown.length ? (
           <EmptyState icon={<ScanLine />} title={t("sc.empty")} />
         ) : (
-          <div className="max-h-[calc(100vh-330px)] overflow-auto">
+          <div ref={listRef} className="max-h-[calc(100vh-330px)] overflow-auto">
             <table className="w-full text-[13px]">
-              <thead className="sticky top-0 bg-surface-2 text-[12px] text-muted">
+              <thead className="sticky top-0 z-10 bg-surface-2 text-[12px] text-muted">
                 <tr>
                   <th className="w-8 px-3 py-2"><Checkbox aria-label="all" checked={shown.length > 0 && selected.size === shown.length} indeterminate={selected.size > 0 && selected.size < shown.length} onChange={(v) => setSelected(v ? new Set(shown.map((r) => r.id)) : new Set())} /></th>
                   {["sc.file", "sc.serial", "sc.student", "sc.score", "sc.flags"].map((k) => <th key={k} className="px-3 py-2 text-start font-medium">{t(k as TKey)}</th>)}
                   <th />
                 </tr>
               </thead>
-              <tbody className="u-stagger divide-y divide-border">
-                {shown.map((p) => <PaperLine key={p.id} p={p} examId={examId} checked={selected.has(p.id)} onCheck={(v) => { const n = new Set(selected); if (v) n.add(p.id); else n.delete(p.id); setSelected(n); }} />)}
+              <tbody className="divide-y divide-border">
+                <VirtualRows items={shown} scrollRef={listRef} colSpan={7} estimate={58}>
+                  {(p) => <PaperLine key={p.id} p={p} examId={examId} checked={selected.has(p.id)} onCheck={(v) => { const n = new Set(selected); if (v) n.add(p.id); else n.delete(p.id); setSelected(n); }} />}
+                </VirtualRows>
               </tbody>
             </table>
           </div>

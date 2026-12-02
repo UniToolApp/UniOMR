@@ -1,6 +1,6 @@
 import { ArrowDownToLine, Check, CheckCheck, Eye, FileCheck2, FileUp, KeyRound, RotateCcw } from "lucide-react";
 import { groupLabel, groupTitle } from "@/lib/groups";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/input";
@@ -58,7 +58,16 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
   const [idDraft, setIdDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState({ top: 0, h: 700 });
+  const [view, setView] = useState({ top: 0, h: 700, left: 0, w: 1400 });
+  // Real row height, measured on screen (Windows scaling and fonts can make a
+  // row taller than planned; a wrong height made rows vanish further down).
+  const [rowH, setRowH] = useState(ROW_H);
+  useLayoutEffect(() => {
+    const tr = gridRef.current?.querySelector<HTMLElement>("tr[data-row]");
+    if (!tr) return;
+    const h = tr.getBoundingClientRect().height;
+    if (h > 10 && Math.abs(h - rowH) > 0.25) setRowH(h);
+  });
   const handlersRef = useRef<RowHandlers>(null!);
   const handlers = useMemo<RowHandlers>(() => ({
     selId: (ri) => handlersRef.current.selId(ri), selCell: (ri, ci) => handlersRef.current.selCell(ri, ci),
@@ -68,7 +77,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
     const g = gridRef.current;
     if (!g) return;
     let raf = 0;
-    const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setView({ top: g.scrollTop, h: g.clientHeight })); };
+    const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setView({ top: g.scrollTop, h: g.clientHeight, left: Math.abs(g.scrollLeft), w: g.clientWidth })); };
     on();
     g.addEventListener("scroll", on, { passive: true });
     const ro = new ResizeObserver(on);
@@ -159,22 +168,38 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
         // Bring the row into view first (it may not be drawn yet), then the cell.
         const g = gridRef.current;
         if (g) {
-          const y = ri * ROW_H, head = 52;
-          if (y < g.scrollTop || y + ROW_H > g.scrollTop + g.clientHeight - head) g.scrollTop = Math.max(0, y - g.clientHeight / 2);
+          const y = ri * rowH, head = 52;
+          if (y < g.scrollTop || y + rowH > g.scrollTop + g.clientHeight - head) g.scrollTop = Math.max(0, y - g.clientHeight / 2);
           if (col === "id") g.scrollLeft = 0;
         }
-        if (col !== "id") setTimeout(() => gridRef.current?.querySelector<HTMLElement>(`[data-cell="${ri}:${col}"]`)?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }), 30);
+        if (col !== "id" && g) {
+          const rtl = getComputedStyle(g).direction === "rtl";
+          const x = Math.max(0, col * COL_W - (g.clientWidth - 380) / 2);
+          g.scrollLeft = rtl ? -x : x;
+        }
         if (col !== "id") gridRef.current?.focus();
         return;
       }
     }
     toast("success", t("grid.noMoreProblems"));
   };
+  const ensureVisible = (ri: number, col: number | "id") => {
+    const g = gridRef.current;
+    if (!g) return;
+    const y = ri * rowH, head = 52;
+    if (y < g.scrollTop) g.scrollTop = y;
+    else if (y + rowH > g.scrollTop + g.clientHeight - head) g.scrollTop = y + rowH - g.clientHeight + head;
+    if (col === "id") return;
+    const rtl = getComputedStyle(g).direction === "rtl", x = col * COL_W, vis = g.clientWidth - 380, left = Math.abs(g.scrollLeft);
+    if (x < left) g.scrollLeft = rtl ? -x : x;
+    else if (x + COL_W > left + vis) g.scrollLeft = (rtl ? -1 : 1) * (x + COL_W - vis);
+  };
   const move = (dr: number, dc: number) => {
     if (!sel) return setSel({ row: 0, col: 0 });
     const col = sel.col === "id" ? (dc > 0 ? 0 : "id") : sel.col + dc < 0 ? "id" : Math.min(data.questions.length - 1, sel.col + dc);
     const row = Math.max(0, Math.min(rows.length - 1, sel.row + dr));
     setSel(col === "id" ? { row, col: "id" } : { row, col });
+    ensureVisible(row, col);
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).tagName === "INPUT") return;
@@ -223,8 +248,13 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
 
   // Virtual rows: draw what is on screen (+ a margin).
   const ncols = data.questions.length + (multiV ? 3 : 2);
-  const first = Math.max(0, Math.floor(view.top / ROW_H) - 8);
-  const last = Math.min(rows.length, Math.ceil((view.top + view.h) / ROW_H) + 8);
+  const first = Math.max(0, Math.floor(view.top / rowH) - 8);
+  const last = Math.min(rows.length, Math.ceil((view.top + view.h) / rowH) + 8);
+  // Columns too: only the questions on screen are drawn (110 x 700 cells
+  // would otherwise be rebuilt on every scroll).
+  const nq = data.questions.length;
+  const c0 = Math.max(0, Math.floor(view.left / COL_W) - 6);
+  const c1 = Math.min(nq, Math.ceil((view.left + view.w) / COL_W) + 6);
   handlersRef.current = {
     selId: (ri) => { setSel({ row: ri, col: "id" }); setIdDraft(rows[ri].student_number ?? rows[ri].student_number_read ?? ""); },
     selCell: (ri, ci) => { setSel({ row: ri, col: ci }); gridRef.current?.focus(); },
@@ -309,25 +339,27 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
               <th className="sticky start-0 z-30 min-w-[260px] border-b border-border bg-surface px-3 py-2 text-start font-medium text-muted">{t("sc.student")}</th>
               <th className="border-b border-border bg-surface px-2 py-2 font-medium text-muted">{t("sc.score")}</th>
               {multiV && <th className="border-b border-border bg-surface px-1 py-2 font-medium text-muted">{groupTitle(data.key_by, t)}</th>}
-              {data.questions.map((q) => (
-                <th key={q.q} className="min-w-[34px] border-b border-border px-0.5 py-1 text-center font-medium">
+              {c0 > 0 && <th aria-hidden className="border-b border-border p-0" style={{ width: c0 * COL_W, minWidth: c0 * COL_W }} />}
+              {data.questions.slice(c0, c1).map((q) => (
+                <th key={q.q} className="border-b border-border px-0.5 py-1 text-center font-medium" style={{ width: COL_W, minWidth: COL_W, maxWidth: COL_W }}>
                   <div className="tabular text-muted">{q.q}</div>
                   <div className="text-[11px] font-bold text-accent-strong">{q.key || "·"}</div>
                 </th>
               ))}
+              {c1 < nq && <th aria-hidden className="border-b border-border p-0" style={{ width: (nq - c1) * COL_W, minWidth: (nq - c1) * COL_W }} />}
             </tr>
           </thead>
           <tbody>
             {/* Only the rows in view are drawn (thousands of sheets stay smooth). */}
-            {first > 0 && <tr aria-hidden style={{ height: first * ROW_H }}><td colSpan={ncols} /></tr>}
+            {first > 0 && <tr aria-hidden style={{ height: first * rowH }}><td colSpan={ncols} /></tr>}
             {rows.slice(first, last).map((r, k) => {
               const ri = first + k;
               return (
                 <GridRowView key={r.id} r={r} ri={ri} selCol={sel?.row === ri ? sel.col : null} multiV={multiV} showCorrect={showCorrect}
-                  questions={data.questions} keys={data.keys} keyBy={data.key_by} versions={data.versions} h={handlers} />
+                  questions={data.questions} keys={data.keys} keyBy={data.key_by} versions={data.versions} h={handlers} c0={c0} c1={c1} />
               );
             })}
-            {last < rows.length && <tr aria-hidden style={{ height: (rows.length - last) * ROW_H }}><td colSpan={ncols} /></tr>}
+            {last < rows.length && <tr aria-hidden style={{ height: (rows.length - last) * rowH }}><td colSpan={ncols} /></tr>}
           </tbody>
         </table>
       </div>
@@ -336,17 +368,18 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
 }
 
 const ROW_H = 46;
+const COL_W = 40;
 type RowHandlers = { selId: (ri: number) => void; selCell: (ri: number, ci: number) => void; approve: (id: number) => void; view: (id: number) => void; version: (r: GridRow, v: string) => void };
 
 /** One student's row; re-drawn only when that row (or its selection) changes. */
-const GridRowView = memo(function GridRowView({ r, ri, selCol, multiV, showCorrect, questions, keys, keyBy, versions, h }: {
+const GridRowView = memo(function GridRowView({ r, ri, selCol, multiV, showCorrect, questions, keys, keyBy, versions, h, c0, c1 }: {
   r: GridRow; ri: number; selCol: number | "id" | null; multiV: boolean; showCorrect: boolean; questions: AnswerGridData["questions"];
-  keys: AnswerGridData["keys"]; keyBy: AnswerGridData["key_by"]; versions: string[]; h: RowHandlers;
+  keys: AnswerGridData["keys"]; keyBy: AnswerGridData["key_by"]; versions: string[]; h: RowHandlers; c0: number; c1: number;
 }) {
   const { t } = useI18n();
   const cellText = (c: GridCell) => (c.k === "unclear" && c.v == null ? `${c.c ?? ""}?` : c.v === "" ? "–" : c.v ?? "");
   return (
-    <tr className="group" style={{ height: ROW_H }}>
+    <tr data-row className="group" style={{ height: ROW_H }}>
       <td className={cn("sticky start-0 z-10 border-b border-border bg-surface px-2 py-1", selCol === "id" && "outline outline-2 -outline-offset-2 outline-accent")}>
         <div className="flex items-center gap-2">
           <StatusDot status={r.status} />
@@ -377,12 +410,13 @@ const GridRowView = memo(function GridRowView({ r, ri, selCol, multiV, showCorre
       )}
       {r.status === "failed" ? (
         <td colSpan={questions.length} className="border-b border-border px-3 text-[12px] text-danger">{r.error_message}</td>
-      ) : r.cells.map((c, ci) => {
+      ) : <>{c0 > 0 && <td aria-hidden className="border-b border-border p-0" />}{r.cells.slice(c0, c1).map((c, k) => {
+        const ci = c0 + k;
         const q = questions[ci];
         const qkey = multiV ? (keys?.[r.exam_version ?? ""]?.[String(q.q)] ?? "") : q.key;
         const right = showCorrect && qkey && c.v && c.k !== "unclear" ? (c.v.length === 1 && qkey.includes(c.v) ? "text-success font-bold" : "text-danger font-bold") : "";
         return (
-          <td key={ci} className="border-b border-border p-0.5">
+          <td key={ci} className="border-b border-border p-0.5" style={{ width: COL_W, minWidth: COL_W, maxWidth: COL_W }}>
             <button type="button" dir="ltr" data-cell={`${ri}:${ci}`} onClick={() => h.selCell(ri, ci)} title={c.u ? t("grid.autoWrong") : undefined}
               className={cn("relative flex h-8 w-full min-w-[30px] items-center justify-center rounded-lg font-semibold", KIND_STYLE[c.k], right,
                 selCol === ci && "outline outline-2 outline-offset-0 outline-accent")}>
@@ -391,7 +425,7 @@ const GridRowView = memo(function GridRowView({ r, ri, selCol, multiV, showCorre
             </button>
           </td>
         );
-      })}
+      })}{c1 < questions.length && <td aria-hidden className="border-b border-border p-0" />}</>}
     </tr>
   );
 });

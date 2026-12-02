@@ -789,6 +789,7 @@ METHODS = {
     "exams.clear_students": "exams_clear_students",
     "scan.rematch": "scan_rematch",
     "scan.job_start": "scan_job_start",
+    "scan.job_import": "scan_job_import",
     "scan.job_status": "scan_job_status",
     "scan.job_cancel": "scan_job_cancel",
     "scan.warm_up": "scan_warm_up",

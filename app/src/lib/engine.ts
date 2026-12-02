@@ -136,6 +136,8 @@ export const api = {
     processMany: (paper_ids: number[]) => call<PaperRow[]>("scan.process_many", { paper_ids }),
     warmUp: () => call<{ workers: number }>("scan.warm_up"),
     list: (exam_id: number, status = "") => call<PaperRow[]>("scan.list", { exam_id, status }),
+    jobImport: (exam_id: number, files: ({ path: string } | { name: string; data_base64: string })[], group?: string) =>
+      call<import("./job").JobStatus>("scan.job_import", { exam_id, files, group }),
     jobStart: (exam_id: number, paper_ids?: number[]) => call<import("./job").JobStatus>("scan.job_start", { exam_id, paper_ids }),
     jobStatus: () => call<import("./job").JobStatus>("scan.job_status"),
     jobCancel: () => call<import("./job").JobStatus>("scan.job_cancel"),

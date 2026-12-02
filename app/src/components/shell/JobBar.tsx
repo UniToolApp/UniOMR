@@ -10,10 +10,11 @@ export function JobBar() {
   const { t } = useI18n();
   const { job, dismiss } = useJob();
   const route = useRoute();
-  if (!job || !job.total) return null;
-  const pct = Math.round(((job.done ?? 0) / Math.max(1, job.total)) * 100);
+  if (!job || (!job.total && job.phase !== "import")) return null;
+  const importing = job.phase === "import";
+  const pct = importing ? Math.round(((job.files_done ?? 0) / Math.max(1, job.files ?? 1)) * 100) : Math.round(((job.done ?? 0) / Math.max(1, job.total)) * 100);
   const onItsPage = route[0] === "scan" && Number(route[1]) === job.exam_id && !route[2];
-  const left = job.running && job.done ? Math.round(((job.elapsed ?? 0) / job.done) * (job.total - job.done)) : null;
+  const left = !importing && job.running && job.done ? Math.round(((job.elapsed ?? 0) / job.done) * (job.total - job.done)) : null;
   return (
     <>
       <div className="pointer-events-none fixed inset-x-0 top-0 z-[70] h-[3px] bg-accent/15" aria-hidden>
@@ -33,9 +34,9 @@ export function JobBar() {
                 <ScanLine className="size-2.5 text-accent" />
               </span>
             ) : <CheckCircle2 className="u-pop size-5 text-success" />}
-            <span className="max-w-56 truncate font-medium" dir="auto">{job.running ? t("job.running") : t("job.done")} · {job.exam_name}</span>
+            <span className="max-w-56 truncate font-medium" dir="auto">{importing ? t("job.importing") : job.running ? t("job.running") : t("job.done")} · {job.exam_name}</span>
             <span className="tabular font-semibold text-accent-strong" dir="ltr">{pct}%</span>
-            <span className="tabular text-muted" dir="ltr">{job.done}/{job.total}</span>
+            <span className="tabular text-muted" dir="ltr">{importing ? `${job.files_done ?? 0}/${job.files}` : `${job.done}/${job.total}`}</span>
             {left != null && <span className="text-muted">{t("job.left", { s: left })}</span>}
           </button>
           {!job.running && (

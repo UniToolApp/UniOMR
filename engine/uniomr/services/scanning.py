@@ -4,6 +4,7 @@ duplicates, manual review and threshold calibration."""
 from __future__ import annotations
 
 import hashlib
+import shutil
 import json
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,34 @@ def _page_count(data: bytes, ext: str) -> int:
     return 1
 
 
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _page_count_file(path: Path, ext: str) -> int:
+    """Pages of a stored scan without loading it all (PDF via PDFium on the file)."""
+    with open(path, "rb") as fh:
+        head = fh.read(16)
+    if head[:5] == b"%PDF-":
+        from ..pdf.raster import _LOCK
+
+        import pypdfium2 as pdfium
+
+        with _LOCK:
+            doc = pdfium.PdfDocument(str(path))
+            try:
+                return len(doc)
+            finally:
+                doc.close()
+    if head[:8] == b"\x89PNG\r\n\x1a\n" or head[:3] == b"\xff\xd8\xff" or head[:2] == b"BM":
+        return 1
+    return _page_count(path.read_bytes(), ext)
+
+
 def recognize(source_file: str, page_index: int, layout: dict, params: dict) -> dict:
     """Pure recognition step (no database): safe to run in a worker process."""
     try:
@@ -108,7 +137,7 @@ class ScanningMixin:
         return ReadParams.from_dict(self.omr_params_get()["params"])
 
     # ---------------------------------------------------------------- import
-    def scan_import(self, exam_id: int, files: list[dict], group: str | None = None) -> dict:
+    def scan_import(self, exam_id: int, files: list[dict], group: str | None = None, progress=None) -> dict:
         """Import files. Each item is ``{"path": ...}`` (desktop) or
         ``{"name": ..., "data_base64": ...}``. Multi-page PDF/TIFF files
         produce one paper per page. Identical images already imported for the
@@ -118,21 +147,34 @@ class ScanningMixin:
         folder = self.dirs.scans / f"exam_{exam['id']}"
         folder.mkdir(parents=True, exist_ok=True)
         added, duplicates, errors = [], [], []
-        for f in files:
+        for fi, f in enumerate(files):
+            if progress:
+                progress(fi, len(files))
             try:
                 if f.get("path"):
+                    # Large scanner PDFs: hash and copy in chunks (never the whole
+                    # file in memory), count pages from the file itself.
                     src = Path(f["path"]).expanduser()
-                    name, data = src.name, src.read_bytes()
+                    name, ext = src.name, src.suffix.lower()
+                    if ext not in IMAGE_EXT:
+                        raise ServiceError("bad_type", "Supported: PDF, PNG, JPG, TIFF, BMP")
+                    sha = _file_sha256(src)
+                    stored = folder / f"{sha[:16]}{ext}"
+                    if not stored.exists():
+                        tmp = stored.with_suffix(stored.suffix + ".part")
+                        shutil.copyfile(src, tmp)
+                        tmp.replace(stored)
+                    pages = _page_count_file(stored, ext)
                 else:
                     name, data = str(f.get("name") or "scan"), unb64(f.get("data_base64", ""))
-                ext = Path(name).suffix.lower()
-                if ext not in IMAGE_EXT:
-                    raise ServiceError("bad_type", "Supported: PDF, PNG, JPG, TIFF, BMP")
-                pages = _page_count(data, ext)
-                sha = hashlib.sha256(data).hexdigest()
-                stored = folder / f"{sha[:16]}{ext}"
-                if not stored.exists():
-                    stored.write_bytes(data)
+                    ext = Path(name).suffix.lower()
+                    if ext not in IMAGE_EXT:
+                        raise ServiceError("bad_type", "Supported: PDF, PNG, JPG, TIFF, BMP")
+                    pages = _page_count(data, ext)
+                    sha = hashlib.sha256(data).hexdigest()
+                    stored = folder / f"{sha[:16]}{ext}"
+                    if not stored.exists():
+                        stored.write_bytes(data)
                 for page in range(pages):
                     page_sha = sha if pages == 1 else hashlib.sha256(f"{sha}:{page}".encode()).hexdigest()
                     dup = self.db.one("SELECT id FROM scanned_papers WHERE exam_id = ? AND image_sha256 = ?", (exam["id"], page_sha))

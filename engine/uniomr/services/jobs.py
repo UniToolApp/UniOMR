@@ -26,11 +26,45 @@ class JobsMixin:
             if paper_ids is None:
                 paper_ids = [r["id"] for r in self.db.all("SELECT id FROM scanned_papers WHERE exam_id = ? AND status = 'pending' ORDER BY id", (exam["id"],))]
             ids = [int(i) for i in paper_ids]
-            self._job = {"id": int(time.time() * 1000), "exam_id": exam["id"], "exam_name": exam["name"], "total": len(ids), "done": 0,
+            self._job = {"id": int(time.time() * 1000), "exam_id": exam["id"], "exam_name": exam["name"], "phase": "grade", "total": len(ids), "done": 0,
                          "ok": 0, "review": 0, "failed": 0, "started": time.time(), "finished": None, "running": True, "cancel": False,
                          "recent": [], "error": None}
             job = self._job
         threading.Thread(target=self._job_run, args=(job, ids), name="grading", daemon=True).start()
+        return self.scan_job_status()
+
+    def scan_job_import(self, exam_id: int, files: list[dict], group: str | None = None) -> dict:
+        """Import scans (large PDFs included) and grade them, all in the
+        background: the UI stays free and shows the progress of both steps."""
+        with self._job_lock:
+            if self._job and self._job["running"]:
+                raise ServiceError("busy", "A grading run is already in progress")
+            exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
+            self._job = {"id": int(time.time() * 1000), "exam_id": exam["id"], "exam_name": exam["name"], "phase": "import",
+                         "files": len(files), "files_done": 0, "total": 0, "done": 0, "ok": 0, "review": 0, "failed": 0,
+                         "started": time.time(), "finished": None, "running": True, "cancel": False, "recent": [], "error": None,
+                         "imported": None}
+            job = self._job
+
+        def run() -> None:
+            try:
+                def prog(i: int, n: int) -> None:
+                    job["files_done"] = i
+                r = self.scan_import(exam["id"], files, group, progress=prog)  # type: ignore[attr-defined]
+                job["files_done"] = len(files)
+                job["imported"] = {"added": len(r["added"]), "duplicates": len(r["duplicates"]), "errors": r["errors"][:20]}
+                job["phase"] = "grade"
+                job["started"] = time.time()
+                if r["added"] and not job["cancel"]:
+                    self._job_run(job, r["added"])
+                    return
+            except Exception as exc:  # noqa: BLE001
+                job["error"] = str(exc)
+                self.db.log("error", "scan", f"Import stopped: {exc}", {})
+            job["finished"] = time.time()
+            job["running"] = False
+
+        threading.Thread(target=run, name="import", daemon=True).start()
         return self.scan_job_status()
 
     def scan_job_cancel(self) -> dict:

@@ -605,6 +605,8 @@ export const enMore = {
   "es.more": "{n} more — search to find them",
   "grp.importForm": "These sheets are form:",
   "cel.review": "Review {n} sheets",
+  "job.importing": "Importing files",
+  "live.files": "files",
 };
 
 export const arMore: typeof enMore = {
@@ -1213,4 +1215,6 @@ export const arMore: typeof enMore = {
   "es.more": "و{n} غيرهم — ابحث للوصول إليهم",
   "grp.importForm": "هذه الأوراق نموذج:",
   "cel.review": "مراجعة {n} ورقة",
+  "job.importing": "جارٍ استيراد الملفات",
+  "live.files": "ملف",
 };
