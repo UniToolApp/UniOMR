@@ -8,10 +8,10 @@
 
 Design an answer sheet, print it, scan the students' papers and get the marks, the statistics and the reports in minutes. The sheets are read by classical computer vision that knows where every bubble is, so nothing is guessed and nothing leaves the computer. Arabic first, English throughout.
 
-[![Download for Windows](https://img.shields.io/badge/⬇_Download-Windows_installer-2e7d57?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/iraqi-man1/UniOMR-releases/releases/latest)
+[![Download for Windows](https://img.shields.io/badge/⬇_Download-Windows_installer-2e7d57?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/iraqi-man1/UniOMR/releases/latest)
 
-[![Release](https://img.shields.io/github/v/release/iraqi-man1/UniOMR-releases?label=version&color=2e7d57)](https://github.com/iraqi-man1/UniOMR-releases/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/iraqi-man1/UniOMR-releases/total?color=c8963a)](https://github.com/iraqi-man1/UniOMR-releases/releases)
+[![Release](https://img.shields.io/github/v/release/iraqi-man1/UniOMR?label=version&color=2e7d57)](https://github.com/iraqi-man1/UniOMR/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/iraqi-man1/UniOMR/total?color=c8963a)](https://github.com/iraqi-man1/UniOMR/releases)
 [![CI](https://github.com/iraqi-man1/UniOMR/actions/workflows/ci.yml/badge.svg)](https://github.com/iraqi-man1/UniOMR/actions/workflows/ci.yml)
 ![Tauri](https://img.shields.io/badge/Tauri_2-Rust_desktop-FFC131?logo=tauri&logoColor=black)
 ![React](https://img.shields.io/badge/React_19-TypeScript-3178C6?logo=react&logoColor=white)
@@ -120,7 +120,7 @@ flowchart LR
 
 ## 🚀 Get started
 
-1. **Download** the installer from the [Releases page](https://github.com/iraqi-man1/UniOMR-releases/releases/latest) and run it (Windows 10/11, 64-bit). It isn't code-signed yet, so SmartScreen may ask: choose *More info* then *Run anyway*.
+1. **Download** the installer from the [Releases page](https://github.com/iraqi-man1/UniOMR/releases/latest) and run it (Windows 10/11, 64-bit). It isn't code-signed yet, so SmartScreen may ask: choose *More info* then *Run anyway*.
 2. **Try an example.** Press **Try an example** on the dashboard: it creates an exam with 24 students, the answer key and 24 filled-in sheets (a few with problems to review), then reads them.
 3. **Grade.** Press **Grade**, then open **Results** and **Reports**.
 4. **Make it yours.** Enter your university profile, design a sheet, print it at **100 % / Actual size** on plain white A4, and scan your students' papers.
@@ -146,7 +146,7 @@ A step-by-step guide with screenshots (Arabic): **[docs/GUIDE.ar.md](docs/GUIDE.
 
 </details>
 
-What changed in each version: **[CHANGELOG.md](CHANGELOG.md)** and the [release notes](https://github.com/iraqi-man1/UniOMR-releases/releases).
+What changed in each version: **[CHANGELOG.md](CHANGELOG.md)** and the [release notes](https://github.com/iraqi-man1/UniOMR/releases).
 
 ---
 

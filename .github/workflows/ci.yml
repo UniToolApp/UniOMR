@@ -158,23 +158,3 @@ jobs:
           name: UniOMR ${{ steps.ver.outputs.tag }}
           files: out/*
           body_path: release_body.md
-      # Installed copies update from the public releases repository (the
-      # source repository is private). Needs the RELEASES_TOKEN secret: a
-      # fine-grained token with "Contents: read and write" on that repository.
-      - name: Check the releases token
-        id: pub
-        if: steps.ver.outputs.publish == 'true'
-        env:
-          HAS_TOKEN: ${{ secrets.RELEASES_TOKEN != '' }}
-        run: |
-          if [ "$HAS_TOKEN" = "true" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "::warning::RELEASES_TOKEN is not set; the release was not published to iraqi-man1/UniOMR-releases, so installed copies won't see it."; fi
-      - uses: softprops/action-gh-release@v2
-        if: steps.pub.outputs.ok == 'true'
-        with:
-          repository: iraqi-man1/UniOMR-releases
-          token: ${{ secrets.RELEASES_TOKEN }}
-          tag_name: ${{ steps.ver.outputs.tag }}
-          name: UniOMR ${{ steps.ver.outputs.tag }}
-          files: out/*
-          body_path: release_body.md
-          make_latest: true

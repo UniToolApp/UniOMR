@@ -28,9 +28,7 @@ from typing import Any
 from .. import __version__
 from .base import ServiceError
 
-# The source repository is private; installers and release notes are
-# published to this public repository, which is what installed copies read.
-REPO = "iraqi-man1/UniOMR-releases"
+REPO = "iraqi-man1/UniOMR"
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
 # GitHub's release list can lag behind for a long time after a release is
 # published, while /releases/latest is current; the check reads both.

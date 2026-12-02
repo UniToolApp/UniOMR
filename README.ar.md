@@ -14,10 +14,10 @@
 
 </div>
 
-[![تحميل لويندوز](https://img.shields.io/badge/⬇_تحميل-ملف_التثبيت_لويندوز-2e7d57?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/iraqi-man1/UniOMR-releases/releases/latest)
+[![تحميل لويندوز](https://img.shields.io/badge/⬇_تحميل-ملف_التثبيت_لويندوز-2e7d57?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/iraqi-man1/UniOMR/releases/latest)
 
-[![الإصدار](https://img.shields.io/github/v/release/iraqi-man1/UniOMR-releases?label=version&color=2e7d57)](https://github.com/iraqi-man1/UniOMR-releases/releases/latest)
-[![التحميلات](https://img.shields.io/github/downloads/iraqi-man1/UniOMR-releases/total?color=c8963a)](https://github.com/iraqi-man1/UniOMR-releases/releases)
+[![الإصدار](https://img.shields.io/github/v/release/iraqi-man1/UniOMR?label=version&color=2e7d57)](https://github.com/iraqi-man1/UniOMR/releases/latest)
+[![التحميلات](https://img.shields.io/github/downloads/iraqi-man1/UniOMR/total?color=c8963a)](https://github.com/iraqi-man1/UniOMR/releases)
 [![CI](https://github.com/iraqi-man1/UniOMR/actions/workflows/ci.yml/badge.svg)](https://github.com/iraqi-man1/UniOMR/actions/workflows/ci.yml)
 ![Offline](https://img.shields.io/badge/100%25-offline-0f4a31)
 ![Languages](https://img.shields.io/badge/UI-العربية_·_English-blueviolet)
@@ -69,7 +69,7 @@
 
 ## 🚀 ابدأ
 
-1. **نزّل** ملف التثبيت من [صفحة الإصدارات](https://github.com/iraqi-man1/UniOMR-releases/releases/latest) وشغّله (ويندوز 10 أو 11، 64 بت). الملف غير موقّع رقمياً بعد، فإذا طلعت رسالة «Windows protected your PC» اضغط **More info** ثم **Run anyway**.
+1. **نزّل** ملف التثبيت من [صفحة الإصدارات](https://github.com/iraqi-man1/UniOMR/releases/latest) وشغّله (ويندوز 10 أو 11، 64 بت). الملف غير موقّع رقمياً بعد، فإذا طلعت رسالة «Windows protected your PC» اضغط **More info** ثم **Run anyway**.
 2. **جرّب بمثال:** اضغط **«جرّب بمثال»** بلوحة المعلومات، فيسوي امتحان بـ 24 طالب والأجوبة النموذجية و24 ورقة مظلّلة (بيها كم مشكلة للمراجعة) ويقرأها.
 3. **صحّح:** اضغط **«تصحيح»**، وبعدين روح للـ **النتائج** و**التقارير**.
 4. **خلّيه إلك:** اكتب ملف الجامعة، صمّم ورقتك، اطبعها بحجم **100 % / Actual size** على ورق A4 أبيض، وامسح أوراق طلابك.
