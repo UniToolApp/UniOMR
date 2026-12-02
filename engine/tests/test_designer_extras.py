@@ -101,6 +101,7 @@ def test_stage_and_shift_key_groups(svc):
     assert [stage_group(s) for s in ("المرحلة الثالثة", "3", "٢", "First year", "الأولى", "")] == ["3", "3", "2", "1", "1", None]
     tpl = call(svc, "templates.create", name="S", question_count=10, options=4)
     exam = call(svc, "exams.create", name="Stages", template_id=tpl["id"], key_by="stage", versions=2)
+    call(svc, "exams.grade", id=exam["id"], include_review=False)  # grade as sheets are read (old flow)
     assert exam["version_letters"] == ["1", "2"] and exam["key_by"] == "stage"
     k1, k2 = "ABCDABCDAB", "DCBADCBADC"
     call(svc, "exams.set_key", id=exam["id"], version="1", answers={str(i + 1): k1[i] for i in range(10)})
@@ -120,6 +121,7 @@ def test_stage_and_shift_key_groups(svc):
 
     # Shift: chosen at import; switching an exam from versions to shifts keeps the first key.
     ex2 = call(svc, "exams.create", name="Shifts", template_id=tpl["id"], key_by="shift", versions=2)
+    call(svc, "exams.grade", id=ex2["id"], include_review=False)  # grade as sheets are read (old flow)
     assert ex2["version_letters"] == ["M", "E"]
     call(svc, "exams.set_key", id=ex2["id"], version="E", answers={str(i + 1): k2[i] for i in range(10)})
     img, _ = make_scan(design, MarkSpec(answers={i + 1: k2[i] for i in range(10)}, ids={"student_id": "00000022"}), dpi=150, seed=3)

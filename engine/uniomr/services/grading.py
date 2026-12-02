@@ -76,10 +76,13 @@ class GradingMixin:
         paper = self.db.one("SELECT * FROM scanned_papers WHERE id = ?", (int(paper_id),))
         if not paper:
             raise ServiceError("not_found", "Paper not found")
-        if paper["status"] not in ("processed", "approved"):
+        exam = self.db.one("SELECT * FROM exams WHERE id = ?", (paper["exam_id"],))
+        # Scores exist only once the user pressed "Grade" for this exam; until
+        # then sheets are just read and checked.
+        allowed = ("processed", "approved", "needs_review") if exam["grade_review"] else ("processed", "approved")
+        if not exam["graded_at"] or paper["status"] not in allowed:
             self.db.execute("DELETE FROM results WHERE paper_id = ?", (paper["id"],))
             return None
-        exam = self.db.one("SELECT * FROM exams WHERE id = ?", (paper["exam_id"],))
         version = self._paper_version(paper, exam)
         if version is None:  # several versions and this paper's is unknown
             self.db.execute("DELETE FROM results WHERE paper_id = ?", (paper["id"],))
@@ -123,6 +126,23 @@ class GradingMixin:
         )
         return {"correct": correct, "incorrect": incorrect, "unanswered": unanswered, "score": round(score, 3),
                 "max_score": max_score, "percentage": pct, "grade": grade}
+
+    def exams_grade(self, id: int, include_review: bool = True) -> dict:
+        """The "Grade" button: compute every score of the exam now.
+        ``include_review``: also grade sheets still marked for review (their
+        open questions count as no answer; unknown students stay unnamed)."""
+        import time
+
+        t0 = time.time()
+        exam = self.db.one("SELECT * FROM exams WHERE id = ?", (int(id),))
+        if not exam:
+            raise ServiceError("not_found", "Examination not found")
+        self.db.execute("UPDATE exams SET graded_at = ?, grade_review = ? WHERE id = ?", (utcnow(), 1 if include_review else 0, exam["id"]))
+        ids = [r["id"] for r in self.db.all("SELECT id FROM scanned_papers WHERE exam_id = ?", (exam["id"],))]
+        graded = sum(1 for i in ids if self.grade_paper(i) is not None)
+        s = self.results_summary(exam["id"])
+        return {"graded": graded, "papers": len(ids), "review_left": s["papers"]["review"], "failed": s["papers"]["failed"],
+                "mean": s["mean"], "pass_rate": s["pass_rate"], "highest": s["highest"], "seconds": round(time.time() - t0, 2)}
 
     def results_recompute(self, exam_id: int) -> dict:
         ids = [r["id"] for r in self.db.all("SELECT id FROM scanned_papers WHERE exam_id = ?", (int(exam_id),))]

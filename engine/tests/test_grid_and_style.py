@@ -31,6 +31,7 @@ def env(tmp_path_factory):
     tpl = call(svc, "templates.create", name="G", question_count=10, options=4)
     call(svc, "students.save", student={"student_number": "11110001", "full_name": "طالب واحد"})
     exam = call(svc, "exams.create", name="E", template_id=tpl["id"])
+    call(svc, "exams.grade", id=exam["id"], include_review=False)  # grade as sheets are read (old flow)
     design = json.loads(svc.db.scalar("SELECT design_json FROM sheet_layouts WHERE layout_id = ?", (exam["layout_id"],)))
     return svc, exam, design
 

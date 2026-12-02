@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./engine";
-import { useCelebrate } from "@/components/ui/celebrate";
 import { useI18n } from "./i18n";
 import { useToast } from "@/components/ui/toast";
 
@@ -20,7 +19,6 @@ const C = createContext<Ctx>({ job: null, start: async () => {}, startImport: as
 export function JobProvider({ children }: { children: ReactNode }) {
   const [job, setJob] = useState<JobStatus | null>(null);
   const [dismissed, setDismissed] = useState<number | null>(null);
-  const celebrate = useCelebrate();
   const { t } = useI18n();
   // When a run we watched finishes: a short celebration with quick links.
   const watching = useRef<number | null>(null);
@@ -29,15 +27,9 @@ export function JobProvider({ children }: { children: ReactNode }) {
     if (job.running) { watching.current = job.id ?? null; return; }
     if (watching.current !== job.id || !job.done) return;
     watching.current = null;
-    const e = job.exam_id;
-    celebrate({
-      title: t("cel.graded"),
-      subtitle: t("cel.gradedSub", { n: job.done, s: Math.round(job.elapsed ?? 0), exam: job.exam_name ?? "" }),
-      stats: [{ label: t("live.ok"), value: job.ok ?? 0, tone: "success" }, { label: t("live.review"), value: job.review ?? 0, tone: "warning" },
-        { label: t("live.failed"), value: job.failed ?? 0, tone: "danger" }],
-      actions: [{ label: t("nav.results"), to: `/results/${e}`, primary: true }, { label: t("nav.reports"), to: `/reports/${e}` },
-        ...(job.review ? [{ label: t("cel.review", { n: job.review }), to: `/scan/${e}` }] : [])],
-    });
+    // Reading done: no celebration yet (that comes with the Grade button),
+    // just a note on what to do next.
+    toast("info", t("job.readDone", { n: job.done }), { duration: 7000 });
   }, [job?.running, job?.id]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const poll = useCallback(async () => {

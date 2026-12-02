@@ -787,6 +787,7 @@ METHODS = {
     "scan.process_many": "scan_process_many",
     "scan.apply_unclear": "scan_apply_unclear",
     "exams.clear_students": "exams_clear_students",
+    "exams.grade": "exams_grade",
     "scan.rematch": "scan_rematch",
     "scan.job_start": "scan_job_start",
     "scan.job_import": "scan_job_import",

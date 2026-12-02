@@ -12,6 +12,7 @@ import { LiveRun, type Run } from "./LiveRun";
 import { VirtualRows } from "@/components/ui/virtual";
 import { useJob } from "@/lib/job";
 import { ExamStudentsCard } from "./ExamStudents";
+import { GradeBar } from "./GradeBar";
 import { useToast, useUndoDelete } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { Checkbox } from "@/components/ui/check";
@@ -183,6 +184,7 @@ function ScanBoard({ examId }: { examId: number }) {
           )}
         </Card>
       </div>
+      {exam.data && <GradeBar exam={exam.data} rows={rows} busy={progress} onGraded={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
       {run && <LiveRun run={run} onStop={job.cancel} onClose={job.dismiss} onReview={() => { job.dismiss(); setView("grid"); }} />}
       <div className="mb-3 flex items-center gap-3">
         <Segmented value={view} onChange={setView} options={[{ value: "grid", label: t("grid.viewGrid") }, { value: "list", label: t("grid.viewList") }]} />

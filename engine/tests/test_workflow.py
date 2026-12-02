@@ -63,6 +63,7 @@ def env(tmp_path_factory):
 
     exam = call(svc, "exams.create", name="Midterm", template_id=tpl["id"], marks_per_question=1, negative_marking=0.25,
                 exam_date="2026-12-01")
+    call(svc, "exams.grade", id=exam["id"], include_review=False)  # grade as sheets are read (old flow)
     assert exam["question_count"] == 20 and exam["layout_id"] == tpl["layout_id"]
     key = "ABCDABCDABCDABCDABCD"
     call(svc, "exams.set_key", id=exam["id"], answers={str(i + 1): key[i] for i in range(20)})

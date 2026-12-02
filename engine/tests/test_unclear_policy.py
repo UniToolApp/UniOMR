@@ -22,6 +22,7 @@ def test_unclear_policy_roundtrip(tmp_path):
     svc = Services(DataDirs(tmp_path))
     tpl = call(svc, "templates.create", name="Q10", question_count=10, options=4)
     exam = call(svc, "exams.create", name="E", template_id=tpl["id"], marks_per_question=1)
+    call(svc, "exams.grade", id=exam["id"], include_review=False)  # grade as sheets are read (old flow)
     call(svc, "exams.set_key", id=exam["id"], answers={str(i + 1): "A" for i in range(10)})
     design = json.loads(svc.db.scalar("SELECT design_json FROM sheet_layouts WHERE layout_id = ?", (exam["layout_id"],)))
     from uniomr.pdf.renderer import render_pdf
@@ -188,3 +189,30 @@ def test_background_import_then_grade(tmp_path):
     assert len(again["duplicates"]) == 3 and not again["added"]
     from uniomr.services import parallel
     parallel.shutdown()
+
+
+def test_scores_only_after_grade_button(tmp_path):
+    """Reading sheets gives answers but no scores; "Grade" computes them all.
+    Sheets still needing review are included only when asked."""
+    svc = Services(DataDirs(tmp_path))
+    tpl = call(svc, "templates.create", name="Q10", question_count=10, options=4)
+    exam = call(svc, "exams.create", name="E", template_id=tpl["id"], marks_per_question=1)
+    call(svc, "exams.set_key", id=exam["id"], answers={str(i + 1): "A" for i in range(10)})
+    call(svc, "students.save", student={"student_number": "20230001", "full_name": "Known"})
+    design = json.loads(svc.db.scalar("SELECT design_json FROM sheet_layouts WHERE layout_id = ?", (exam["layout_id"],)))
+    from uniomr.pdf.renderer import render_pdf
+    _, lay = render_pdf(design, {})
+    files = []
+    for k, sid in enumerate(["20230001", "20239999"]):  # the second student is unknown -> review
+        spec = random_spec(lay, seed=k, blank_rate=0.0, student_id=sid)
+        files.append({"name": f"s{k}.png", "data_base64": base64.b64encode(cv2.imencode(".png", make_scan(design, spec, dpi=200, serial=k + 1, seed=k)[0])[1].tobytes()).decode()})
+    ids = call(svc, "scan.import", exam_id=exam["id"], files=files)["added"]
+    for p in ids:
+        call(svc, "scan.process", paper_id=p)
+    assert call(svc, "results.list", exam_id=exam["id"]) == []
+    assert all(r["score"] is None for r in call(svc, "scan.grid", exam_id=exam["id"])["rows"])
+    g = call(svc, "exams.grade", id=exam["id"], include_review=False)
+    assert g["graded"] == 1 and g["review_left"] == 1
+    g = call(svc, "exams.grade", id=exam["id"], include_review=True)
+    assert g["graded"] == 2
+    assert call(svc, "exams.get", id=exam["id"])["graded_at"]

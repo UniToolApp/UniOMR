@@ -56,6 +56,7 @@ def svc(tmp_path_factory):
 def load_class(svc, A, key, name):
     tpl = call(svc, "templates.create", name=name, question_count=Q, options=4)
     exam = call(svc, "exams.create", name=name, template_id=tpl["id"])
+    call(svc, "exams.grade", id=exam["id"], include_review=False)  # grade as sheets are read (old flow)
     call(svc, "exams.set_key", id=exam["id"], answers={str(j + 1): "ABCD"[key[j] - 1] for j in range(Q)})
     for i, row in enumerate(A):
         sid = svc.db.execute("INSERT INTO students(student_number, full_name, created_at, updated_at) VALUES (?,?,?,?)",

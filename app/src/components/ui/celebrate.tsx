@@ -8,7 +8,7 @@ import { CountUp } from "./motion";
 export type Celebration = {
   title: string;
   subtitle?: string;
-  stats?: { label: string; value: number; tone?: "success" | "warning" | "danger" }[];
+  stats?: { label: string; value: number | string; tone?: "success" | "warning" | "danger" }[];
   actions?: { label: string; to: string; primary?: boolean }[];
 };
 const C = createContext<(c: Celebration) => void>(() => {});

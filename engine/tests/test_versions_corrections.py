@@ -29,6 +29,7 @@ def env(tmp_path_factory):
     for n, name in (("1001", "Ali"), ("1002", "Mona"), ("1003", "Zaid")):
         call(svc, "students.save", student={"student_number": n, "full_name": name})
     exam = call(svc, "exams.create", name="Final", template_id=tpl["id"], marks_per_question=1)
+    call(svc, "exams.grade", id=exam["id"], include_review=False)  # grade as sheets are read (old flow)
     assert exam["versions"] == 2 and exam["version_letters"] == ["A", "B"]
     call(svc, "exams.set_key", id=exam["id"], answers={str(i + 1): KEY_A[i] for i in range(10)})
     call(svc, "exams.set_key", id=exam["id"], version="B", answers={str(i + 1): KEY_B[i] for i in range(10)})

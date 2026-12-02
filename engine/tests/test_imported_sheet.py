@@ -105,6 +105,7 @@ def test_full_workflow_with_imported_sheet(tmp_path):
     assert err(svc, "sheets.export", template_id=tpl["id"])["code"] == "imported_sheet"
 
     exam = call(svc, "exams.create", name="Old exam", template_id=tpl["id"])
+    call(svc, "exams.grade", id=exam["id"], include_review=False)  # grade as sheets are read (old flow)
     assert exam["question_count"] == 40
     layout = svc._exam_layout(svc._exam_row(exam["id"]))
     key = {i + 1: "ABCD"[i % 4] for i in range(40)}

@@ -100,6 +100,7 @@ export interface ImportSummary {
 }
 export interface GradeBand { min: number; grade: string }
 export interface Exam {
+  graded_at?: string | null; grade_review?: number;
   id: number; name: string; description: string; exam_code: string; exam_date: string | null;
   template_id: number | null; template_name: string | null; layout_id: string | null; question_count: number;
   marks_per_question: number; negative_marking: number; unanswered_policy: "zero" | "negative";

@@ -113,6 +113,7 @@ export const api = {
       call<ImportSummary>("students.import", p),
   },
   exams: {
+    grade: (id: number, include_review = true) => call<{ graded: number; papers: number; review_left: number; failed: number; mean: number | null; pass_rate: number | null; highest: number | null; seconds: number }>("exams.grade", { id, include_review }),
     clearStudents: (id: number) => call<Exam & { removed: number; deleted: number }>("exams.clear_students", { id }),
     list: () => call<Exam[]>("exams.list"),
     get: (id: number) => call<Exam>("exams.get", { id }),
