@@ -142,10 +142,18 @@ class StudentsMixin:
                 c.execute("DELETE FROM students WHERE id = ?", (i,))
         return {"deleted": len(ids)}
 
-    def students_import(self, filename: str, data_base64: str, mode: str = "preview", update_existing: bool = True,
-                        enrol_exam_id: int | None = None) -> dict:
-        """Import students. ``mode='preview'`` validates without writing."""
-        rows = [r for r in read_table(unb64(data_base64), filename) if any(c for c in r)]
+    def students_import(self, filename: str = "", data_base64: str = "", mode: str = "preview", update_existing: bool = True,
+                        enrol_exam_id: int | None = None, path: str | None = None) -> dict:
+        """Import students. ``mode='preview'`` validates without writing.
+        The file comes as base64 or, from the desktop (drag and drop), as a path."""
+        if path:
+            from pathlib import Path
+
+            p = Path(path).expanduser()
+            filename, raw = p.name, p.read_bytes()
+        else:
+            raw = unb64(data_base64)
+        rows = [r for r in read_table(raw, filename) if any(c for c in r)]
         if not rows:
             raise ServiceError("empty", "The file has no rows")
         mapping = _detect_columns(rows[0])

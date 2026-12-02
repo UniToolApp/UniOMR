@@ -627,6 +627,12 @@ export const enMore = {
   "cel.pass": "Pass rate",
   "cel.left": "Not graded",
   "job.readDone": "{n} sheets read — check them, then press “Grade”",
+  "drop.sheets": "Drop the scanned sheets here",
+  "drop.key": "Drop the model-answer sheet here",
+  "drop.list": "Drop the student list here",
+  "prog.readingKey": "Reading the model answer…",
+  "prog.loadingList": "Loading the student list…",
+  "drop.hint": "or drag the files here",
 };
 
 export const arMore: typeof enMore = {
@@ -1257,4 +1263,10 @@ export const arMore: typeof enMore = {
   "cel.pass": "نسبة النجاح",
   "cel.left": "لم تُصحَّح",
   "job.readDone": "تمت قراءة {n} ورقة — راجع الأخطاء ثم اضغط «تصحيح»",
+  "drop.sheets": "أفلت أوراق الطلاب هنا",
+  "drop.key": "أفلت ورقة الحل النموذجي هنا",
+  "drop.list": "أفلت قائمة الطلاب هنا",
+  "prog.readingKey": "جارٍ قراءة الأجوبة النموذجية…",
+  "prog.loadingList": "جارٍ تحميل قائمة الطلاب…",
+  "drop.hint": "أو اسحب الملفات وأفلتها هنا",
 };

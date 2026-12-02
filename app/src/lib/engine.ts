@@ -109,7 +109,7 @@ export const api = {
     idLength: () => call<{ digits: number | null; students: number; lengths: { digits: number; count: number }[] }>("students.id_length"),
     save: (student: Partial<Student>) => call<Student>("students.save", { student }),
     remove: (ids: number[]) => call<{ deleted: number }>("students.delete", { ids }),
-    import: (p: { filename: string; data_base64: string; mode: "preview" | "commit"; update_existing?: boolean; enrol_exam_id?: number }) =>
+    import: (p: { filename?: string; data_base64?: string; path?: string; mode: "preview" | "commit"; update_existing?: boolean; enrol_exam_id?: number }) =>
       call<ImportSummary>("students.import", p),
   },
   exams: {

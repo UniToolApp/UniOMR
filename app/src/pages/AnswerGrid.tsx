@@ -11,6 +11,8 @@ import { useI18n, type TKey } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
 import type { AnswerGridData, CellKind, GridCell, GridRow, KeyRead, OmrParams } from "@/lib/types";
 import { cn, storageGet, storageSet } from "@/lib/utils";
+import { ProgressLine, useWorkProgress } from "@/components/ui/motion";
+import { DropHint, useDropZone } from "@/lib/drop";
 import { SheetPeek } from "./SheetPeek";
 import { StudentPicker } from "./StudentPicker";
 
@@ -442,6 +444,7 @@ export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"], 
   const toast = useToast();
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const work = useWorkProgress(busy);
   const [read, setRead] = useState<KeyRead>();
   const [answers, setAnswers] = useState<Record<number, string | null>>({});
   const [keyVersion, setKeyVersion] = useState("A");
@@ -471,6 +474,7 @@ export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"], 
       setBusy(false);
     }
   };
+  const keyDrop = useDropZone<HTMLDivElement>(["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp"], (f) => { if (!busy && f[0]) void handle(f[0]); });
   const pick = async () => {
     if (isTauri()) {
       const p = await pickOpenPaths(["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp"], "Scan");
@@ -491,7 +495,8 @@ export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"], 
   const done = versions.every((v) => (keyedBy?.[v] ?? (v === "A" ? keyed : 0)) === total) && total > 0;
 
   return (
-    <Card className={cn("flex flex-col gap-3 p-5", done && "border-accent/40")}>
+    <Card ref={keyDrop.ref} className={cn("relative flex flex-col gap-3 p-5", done && "border-accent/40")}>
+      <DropHint over={keyDrop.over} label={t("drop.key")} />
       <div className="flex items-start gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong"><KeyRound className="size-5" /></span>
         <div className="min-w-0 flex-1">
@@ -530,6 +535,7 @@ export function KeySheetCard({ examId, keyed, total, onSaved, versions = ["A"], 
         <Button variant={done ? "secondary" : "primary"} size="lg" onClick={pick} disabled={busy}>{busy ? <Spinner /> : done ? <RotateCcw /> : <FileUp />}{versions.length > 1 ? t("grid.uploadKeyFor", { f: label(target) }) : done ? t("grid.replaceKey") : t("grid.uploadKey")}</Button>
         <Button variant="ghost" onClick={() => navigate(`/exams/${examId}`)}>{t("grid.typeKey")}</Button>
       </div>
+      <ProgressLine value={work} label={t("prog.readingKey")} />
       <Dialog open={!!read} onClose={() => setRead(undefined)} title={t("grid.confirmKey")} className="w-[min(94vw,760px)]"
         footer={<><Button variant="ghost" onClick={() => setRead(undefined)}>{t("common.cancel")}</Button>
           <Button variant="primary" disabled={unresolved > 0} onClick={save}><FileCheck2 />{t("grid.saveKey")}{unresolved ? ` (${unresolved} ?)` : ""}</Button></>}>

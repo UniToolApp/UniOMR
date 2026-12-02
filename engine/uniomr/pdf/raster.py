@@ -61,7 +61,10 @@ def _doc(path: str):
         del _DOCS[path]
     while len(_DOCS) >= 3:
         _DOCS.pop(next(iter(_DOCS)))[1].close()
-    doc = pdfium.PdfDocument(path)
+    # Opened by Python, not by PDFium's own path handling: PDFium cannot open
+    # paths with Arabic (non-ASCII) letters on Windows, e.g. a user folder
+    # named in Arabic. The file is read on demand, never all at once.
+    doc = pdfium.PdfDocument(open(path, "rb"), autoclose=True)  # noqa: SIM115
     _DOCS[path] = (key, doc)
     return doc
 

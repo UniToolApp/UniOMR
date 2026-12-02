@@ -131,3 +131,38 @@ export function SheetIllustration({ icon, className }: { icon?: ReactNode; class
     </div>
   );
 }
+
+/** Progress for an operation that reports no steps (one engine call): moves
+ *  quickly at first, slows down near 90 %, jumps to 100 % when it is done. */
+export function useWorkProgress(active: boolean): number | null {
+  const [p, setP] = useState<number | null>(null);
+  const started = useRef(0);
+  useEffect(() => {
+    if (active) {
+      started.current = performance.now();
+      setP(2);
+      const h = setInterval(() => {
+        const s = (performance.now() - started.current) / 1000;
+        setP(Math.min(92, Math.round(92 * (1 - Math.exp(-s / 1.4)))));
+      }, 90);
+      return () => clearInterval(h);
+    }
+    setP((x) => (x == null ? null : 100));
+    const h = setTimeout(() => setP(null), 700);
+    return () => clearTimeout(h);
+  }, [active]);
+  return p;
+}
+
+export function ProgressLine({ value, label }: { value: number | null; label?: string }) {
+  if (value == null) return null;
+  return (
+    <div className="u-fade flex items-center gap-3 text-[12px]">
+      <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
+        <div className={cn("h-full rounded-full transition-[width] duration-200", value >= 100 ? "bg-success" : "bg-accent")} style={{ width: `${value}%` }} />
+      </div>
+      <span className="tabular w-10 text-end font-semibold" dir="ltr">{value}%</span>
+      {label && <span className="text-muted">{label}</span>}
+    </div>
+  );
+}

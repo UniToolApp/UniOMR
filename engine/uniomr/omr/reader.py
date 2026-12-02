@@ -90,6 +90,15 @@ class AlignResult:
 
 
 # ----------------------------------------------------------------- loading
+def imread_gray(path: Any) -> np.ndarray | None:
+    """cv2.imread that also works with Arabic (non-ASCII) paths on Windows."""
+    try:
+        data = np.fromfile(str(path), dtype=np.uint8)
+    except OSError:
+        return None
+    return cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data.size else None
+
+
 def load_gray(source: Any, page_index: int = 0, dpi: int = 200) -> np.ndarray:
     """Load an image (path, bytes, or ndarray) or one PDF page as 8-bit grayscale."""
     if isinstance(source, np.ndarray):
@@ -268,7 +277,7 @@ def _reference(layout: dict, ppm: float) -> dict:
     key = f"{path}:{ppm}"
     if key in _REF_CACHE:
         return _REF_CACHE[key]
-    gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    gray = imread_gray(path)
     if gray is None:
         raise SheetReadError("reference_missing", "The blank reference copy of this sheet is missing")
     s = _WORK_PX / max(gray.shape)

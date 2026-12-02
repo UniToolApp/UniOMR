@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import uuid
 import json
 from pathlib import Path
 from typing import Any
@@ -87,7 +88,7 @@ def _page_count_file(path: Path, ext: str) -> int:
         import pypdfium2 as pdfium
 
         with _LOCK:
-            doc = pdfium.PdfDocument(str(path))
+            doc = pdfium.PdfDocument(open(path, "rb"), autoclose=True)  # noqa: SIM115 - Unicode-safe on Windows
             try:
                 return len(doc)
             finally:
@@ -149,7 +150,7 @@ class ScanningMixin:
         added, duplicates, errors = [], [], []
         for fi, f in enumerate(files):
             if progress:
-                progress(fi, len(files))
+                progress(fi, len(files), 0)
             try:
                 if f.get("path"):
                     # Large scanner PDFs: hash and copy in chunks (never the whole
@@ -158,11 +159,20 @@ class ScanningMixin:
                     name, ext = src.name, src.suffix.lower()
                     if ext not in IMAGE_EXT:
                         raise ServiceError("bad_type", "Supported: PDF, PNG, JPG, TIFF, BMP")
-                    sha = _file_sha256(src)
+                    # One pass: hash while copying, reporting the bytes done.
+                    tmp = folder / f".incoming-{uuid.uuid4().hex}{ext}"
+                    h = hashlib.sha256()
+                    with open(src, "rb") as fin, open(tmp, "wb") as fout:
+                        for chunk in iter(lambda: fin.read(4 << 20), b""):
+                            h.update(chunk)
+                            fout.write(chunk)
+                            if progress:
+                                progress(fi, len(files), len(chunk))
+                    sha = h.hexdigest()
                     stored = folder / f"{sha[:16]}{ext}"
-                    if not stored.exists():
-                        tmp = stored.with_suffix(stored.suffix + ".part")
-                        shutil.copyfile(src, tmp)
+                    if stored.exists():
+                        tmp.unlink(missing_ok=True)
+                    else:
                         tmp.replace(stored)
                     pages = _page_count_file(stored, ext)
                 else:

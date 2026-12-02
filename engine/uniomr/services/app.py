@@ -366,7 +366,9 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
         if has_errors(issues):
             raise ServiceError("design_errors", "Fix the region errors before running the readability check")
         self.resolve_layout(layout)
-        blank = cv2.imread(layout["registration"]["image_path"], cv2.IMREAD_GRAYSCALE)
+        from ..omr.reader import imread_gray
+
+        blank = imread_gray(layout["registration"]["image_path"])
         if blank is None:
             raise ServiceError("not_found", "The blank sheet image is missing")
         dpi = blank.shape[1] / layout["page"]["width"] * 25.4

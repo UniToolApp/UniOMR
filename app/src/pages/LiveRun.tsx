@@ -14,7 +14,7 @@ export interface Run {
   finished?: number; // ms timestamp
   elapsed?: number; // seconds, from the engine
   counts?: { ok: number; review: number; failed: number };
-  importing?: { done: number; total: number }; // copying the files, before grading
+  importing?: { done: number; total: number; pct: number }; // copying the files, before reading
 }
 
 /** Live view of a grading run: a ring with the count and time left, the
@@ -34,18 +34,18 @@ export function LiveRun({ run, onStop, onClose, onReview }: { run: Run; onStop: 
     <Card className={cn("u-scale-in mb-4 overflow-hidden", done && "border-success/40")}>
       <div className="flex flex-col gap-5 p-5 md:flex-row md:items-center">
         <div className={cn("rounded-full", done && "u-pulse")}>
-          <ProgressRing value={run.importing ? run.importing.done / Math.max(1, run.importing.total) : run.n ? run.done / run.n : 0} size={132} stroke={10} tone={done ? "success" : "accent"}>
+          <ProgressRing value={run.importing ? run.importing.pct / 100 : run.n ? run.done / run.n : 0} size={132} stroke={10} tone={done ? "success" : "accent"}>
             {run.importing ? (
               <>
-                <span className="tabular text-[26px] font-bold leading-none">{run.importing.done}</span>
-                <span className="tabular mt-1 text-[12px] text-muted">/ {run.importing.total} {t("live.files")}</span>
+                <span className="tabular text-[26px] font-bold leading-none" dir="ltr">{run.importing.pct}%</span>
+                <span className="tabular mt-1 text-[12px] text-muted">{run.importing.done}/{run.importing.total} {t("live.files")}</span>
               </>
             ) : done ? (
               <CheckCircle2 className="u-pop size-9 text-success" />
             ) : (
               <>
-                <span className="tabular text-[26px] font-bold leading-none">{run.done}</span>
-                <span className="tabular mt-1 text-[12px] text-muted">/ {run.n}</span>
+                <span className="tabular text-[26px] font-bold leading-none" dir="ltr">{Math.round((100 * run.done) / Math.max(1, run.n))}%</span>
+                <span className="tabular mt-1 text-[12px] text-muted" dir="ltr">{run.done} / {run.n}</span>
               </>
             )}
           </ProgressRing>

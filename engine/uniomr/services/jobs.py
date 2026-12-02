@@ -12,6 +12,19 @@ from typing import Any
 from .base import ServiceError
 
 
+def _bytes_total(files: list[dict]) -> int:
+    """Size of what an import has to read (for the progress percentage)."""
+    import os
+
+    n = 0
+    for f in files:
+        try:
+            n += os.path.getsize(f["path"]) if f.get("path") else len(f.get("data_base64") or "") * 3 // 4
+        except OSError:
+            pass
+    return n
+
+
 class JobsMixin:
     db: Any
     _job: dict | None = None
@@ -43,13 +56,14 @@ class JobsMixin:
             self._job = {"id": int(time.time() * 1000), "exam_id": exam["id"], "exam_name": exam["name"], "phase": "import",
                          "files": len(files), "files_done": 0, "total": 0, "done": 0, "ok": 0, "review": 0, "failed": 0,
                          "started": time.time(), "finished": None, "running": True, "cancel": False, "recent": [], "error": None,
-                         "imported": None}
+                         "imported": None, "bytes_done": 0, "bytes_total": _bytes_total(files)}
             job = self._job
 
         def run() -> None:
             try:
-                def prog(i: int, n: int) -> None:
+                def prog(i: int, n: int, nbytes: int = 0) -> None:
                     job["files_done"] = i
+                    job["bytes_done"] += nbytes
                 r = self.scan_import(exam["id"], files, group, progress=prog)  # type: ignore[attr-defined]
                 job["files_done"] = len(files)
                 job["imported"] = {"added": len(r["added"]), "duplicates": len(r["duplicates"]), "errors": r["errors"][:20]}

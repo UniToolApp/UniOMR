@@ -11,6 +11,8 @@ import { AnswerGrid, KeySheetCard } from "./AnswerGrid";
 import { LiveRun, type Run } from "./LiveRun";
 import { VirtualRows } from "@/components/ui/virtual";
 import { useJob } from "@/lib/job";
+import { DropHint, useDropZone } from "@/lib/drop";
+import { importPct } from "@/components/shell/JobBar";
 import { ExamStudentsCard } from "./ExamStudents";
 import { GradeBar } from "./GradeBar";
 import { useToast, useUndoDelete } from "@/components/ui/toast";
@@ -108,7 +110,7 @@ function ScanBoard({ examId }: { examId: number }) {
     n: mine.total, done: mine.done ?? 0, start: Date.now() - (mine.elapsed ?? 0) * 1000, elapsed: mine.elapsed,
     papers: (mine.recent ?? []) as unknown as PaperRow[], finished: mine.running ? undefined : Date.now(),
     counts: { ok: mine.ok ?? 0, review: mine.review ?? 0, failed: mine.failed ?? 0 },
-    importing: mine.phase === "import" && mine.running ? { done: mine.files_done ?? 0, total: mine.files ?? 0 } : undefined,
+    importing: mine.phase === "import" && mine.running ? { done: mine.files_done ?? 0, total: mine.files ?? 0, pct: importPct(mine) } : undefined,
   } : null;
   const progress = !!mine?.running;
   // Refresh the sheets now and then while grading, and when it finishes.
@@ -131,6 +133,7 @@ function ScanBoard({ examId }: { examId: number }) {
       toast("error", (e as Error).message);
     }
   };
+  const sheetsDrop = useDropZone<HTMLDivElement>(["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp"], (f) => { if (!progress) void importFiles(f); });
   const pick = async () => {
     if (isTauri()) {
       const paths = await pickOpenPaths(["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp"], "Scans");
@@ -148,7 +151,8 @@ function ScanBoard({ examId }: { examId: number }) {
       <div className="mb-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         {exam.data && <KeySheetCard examId={examId} versions={exam.data.version_letters} keyBy={exam.data.key_by} keyedBy={exam.data.keyed_by_version} keyed={exam.data.keyed_questions} total={exam.data.question_count} onSaved={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
         {exam.data && <ExamStudentsCard examId={examId} enrolled={exam.data.enrolled ?? 0} onChanged={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
-        <Card className="flex flex-col gap-3 p-5">
+        <Card ref={sheetsDrop.ref} className="relative flex flex-col gap-3 p-5">
+          <DropHint over={sheetsDrop.over} label={t("drop.sheets")} />
           <div className="flex items-start gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong"><Users className="size-5" /></span>
             <div className="min-w-0 flex-1">

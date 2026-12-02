@@ -4,6 +4,12 @@ import { useI18n } from "@/lib/i18n";
 import { navigate, useRoute } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
+/** Import progress: bytes read from the files (big PDFs), else files done. */
+export function importPct(job: { bytes_done?: number; bytes_total?: number; files_done?: number; files?: number }) {
+  if (job.bytes_total) return Math.min(100, Math.round((100 * (job.bytes_done ?? 0)) / job.bytes_total));
+  return Math.round(((job.files_done ?? 0) / Math.max(1, job.files ?? 1)) * 100);
+}
+
 /** Grading progress at the top of every page: a thin bar across the window
  *  and a small pill with the percentage. Click it to open the exam. */
 export function JobBar() {
@@ -12,7 +18,7 @@ export function JobBar() {
   const route = useRoute();
   if (!job || (!job.total && job.phase !== "import")) return null;
   const importing = job.phase === "import";
-  const pct = importing ? Math.round(((job.files_done ?? 0) / Math.max(1, job.files ?? 1)) * 100) : Math.round(((job.done ?? 0) / Math.max(1, job.total)) * 100);
+  const pct = importing ? importPct(job) : Math.round(((job.done ?? 0) / Math.max(1, job.total)) * 100);
   const onItsPage = route[0] === "scan" && Number(route[1]) === job.exam_id && !route[2];
   const left = !importing && job.running && job.done ? Math.round(((job.elapsed ?? 0) / job.done) * (job.total - job.done)) : null;
   return (

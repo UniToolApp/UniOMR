@@ -216,3 +216,39 @@ def test_scores_only_after_grade_button(tmp_path):
     g = call(svc, "exams.grade", id=exam["id"], include_review=True)
     assert g["graded"] == 2
     assert call(svc, "exams.get", id=exam["id"])["graded_at"]
+
+
+def test_arabic_paths_everywhere(tmp_path):
+    """Data folder and scan files under Arabic names (a Windows user folder
+    named in Arabic): import, page count, reading and images all work."""
+    import time
+
+    from PIL import Image
+
+    from uniomr.omr.reader import imread_gray
+
+    root = tmp_path / "المستخدم علي"
+    svc = Services(DataDirs(root / "بيانات"))
+    tpl = call(svc, "templates.create", name="Q10", question_count=10, options=4)
+    exam = call(svc, "exams.create", name="E", template_id=tpl["id"], marks_per_question=1)
+    call(svc, "exams.set_key", id=exam["id"], answers={str(i + 1): "A" for i in range(10)})
+    design = json.loads(svc.db.scalar("SELECT design_json FROM sheet_layouts WHERE layout_id = ?", (exam["layout_id"],)))
+    from uniomr.pdf.renderer import render_pdf
+    _, lay = render_pdf(design, {})
+    pages = [Image.fromarray(make_scan(design, random_spec(lay, seed=k, blank_rate=0.0), dpi=150, serial=k + 1, seed=k)[0]) for k in range(2)]
+    folder = root / "أوراق الطلاب"
+    folder.mkdir(parents=True)
+    pdf = folder / "مسح المرحلة الأولى.pdf"
+    pages[0].save(pdf, save_all=True, append_images=pages[1:], resolution=150)
+    png = folder / "ورقة.png"
+    pages[0].save(png)
+    assert imread_gray(png) is not None and imread_gray(folder / "غير موجود.png") is None
+    call(svc, "scan.job_import", exam_id=exam["id"], files=[{"path": str(pdf)}])
+    for _ in range(600):
+        st = call(svc, "scan.job_status")
+        if not st["running"]:
+            break
+        time.sleep(0.05)
+    assert st["imported"]["added"] == 2 and st["done"] == 2 and st["failed"] == 0 and st["bytes_done"] == st["bytes_total"] > 0, st
+    from uniomr.services import parallel
+    parallel.shutdown()

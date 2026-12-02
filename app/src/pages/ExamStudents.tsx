@@ -5,10 +5,12 @@ import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, Spinner } from "@/components/ui/misc";
+import { ProgressLine, useWorkProgress } from "@/components/ui/motion";
 import { useToast } from "@/components/ui/toast";
 import { api, fileToBase64 } from "@/lib/engine";
 import { useI18n } from "@/lib/i18n";
 import type { Student } from "@/lib/types";
+import { DropHint, useDropZone, type DroppedFile } from "@/lib/drop";
 
 /** This exam's student list (numbers and names), uploaded from Excel/CSV.
  *  It belongs to the exam only: used to put names to the student numbers read
@@ -19,11 +21,14 @@ export function ExamStudentsCard({ examId, enrolled, onChanged }: { examId: numb
   const confirm = useConfirm();
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const work = useWorkProgress(busy);
   const [open, setOpen] = useState(false);
-  const upload = async (f: File) => {
+  const upload = async (f: File | DroppedFile) => {
     setBusy(true);
     try {
-      const r = await api.students.import({ filename: f.name, data_base64: await fileToBase64(f), mode: "commit", update_existing: true, enrol_exam_id: examId });
+      const src = f instanceof File ? { filename: f.name, data_base64: await fileToBase64(f) }
+        : "path" in f ? { path: f.path } : { filename: f.name, data_base64: f.data_base64 };
+      const r = await api.students.import({ ...src, mode: "commit", update_existing: true, enrol_exam_id: examId });
       const m = await api.scan.rematch(examId);
       toast("success", t("es.uploaded", { n: r.new + r.updated + r.skipped, m: m.matched }) + (r.invalid ? ` · ${t("es.invalid", { n: r.invalid })}` : ""));
       onChanged();
@@ -33,6 +38,7 @@ export function ExamStudentsCard({ examId, enrolled, onChanged }: { examId: numb
       setBusy(false);
     }
   };
+  const drop = useDropZone<HTMLDivElement>(["xlsx", "xls", "csv"], (f) => { if (!busy && f[0]) void upload(f[0]); });
   const clear = async () => {
     if (!(await confirm({ message: t("es.clearConfirm"), danger: true, ok: t("es.clear") }))) return;
     try {
@@ -45,7 +51,8 @@ export function ExamStudentsCard({ examId, enrolled, onChanged }: { examId: numb
     }
   };
   return (
-    <Card className="flex flex-col gap-3 p-5">
+    <Card ref={drop.ref} className="relative flex flex-col gap-3 p-5">
+      <DropHint over={drop.over} label={t("drop.list")} />
       <div className="flex items-start gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong"><FileSpreadsheet className="size-5" /></span>
         <div className="min-w-0 flex-1">
@@ -66,6 +73,7 @@ export function ExamStudentsCard({ examId, enrolled, onChanged }: { examId: numb
         {enrolled > 0 && <Button variant="ghost" onClick={() => setOpen(true)}><ListChecks />{t("es.view")}</Button>}
         {enrolled > 0 && <Button variant="ghost" className="text-danger" onClick={clear}><Trash2 />{t("es.clear")}</Button>}
       </div>
+      <ProgressLine value={work} label={t("prog.loadingList")} />
       <p className="text-[11.5px] text-muted">{t("es.format")}</p>
       <StudentsDialog examId={examId} open={open} onClose={() => setOpen(false)} />
     </Card>

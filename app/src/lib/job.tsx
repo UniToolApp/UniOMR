@@ -5,7 +5,7 @@ import { useToast } from "@/components/ui/toast";
 
 export interface JobStatus {
   running: boolean; id?: number; exam_id?: number; exam_name?: string; total: number;
-  phase?: "import" | "grade"; files?: number; files_done?: number;
+  phase?: "import" | "grade"; files?: number; files_done?: number; bytes_done?: number; bytes_total?: number;
   imported?: { added: number; duplicates: number; errors: { file: string; error: string }[] } | null; done?: number; ok?: number; review?: number; failed?: number;
   started?: number; finished?: number | null; elapsed?: number; error?: string | null;
   recent?: { id: number; status: string; percentage: number | null; full_name: string | null; student_number: string | null; student_number_read: string | null }[];
