@@ -100,12 +100,14 @@ print("built-in example exam in frozen engine: OK")
 # Excel report (openpyxl in the frozen build).
 assert call("reports.excel", exam_id=exam["id"], lang="ar")["bytes"] > 5000
 # Update check over HTTPS (frozen ssl + Windows certificate store).
+# Reaching GitHub without an error is what this proves; the releases list may
+# be empty right after the public releases repository is created.
 upd = call("updates.check")
-assert upd["releases"] and upd["current"], upd
+assert isinstance(upd["releases"], list) and upd["current"], upd
 print("update check in frozen engine: OK, latest", upd["latest"], "via", upd.get("source"))
 # The fallback source (releases feed + fixed download links) must work too.
 feed = call("updates.check", source="feed")
-assert feed["releases"] and feed["releases"][0]["installer"], feed
+assert isinstance(feed["releases"], list) and all(r["installer"] for r in feed["releases"]), feed
 print("update check via releases feed: OK, latest", feed["latest"])
 p.stdin.close()
 p.wait(timeout=30)
