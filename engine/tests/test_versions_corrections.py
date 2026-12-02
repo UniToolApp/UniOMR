@@ -97,16 +97,13 @@ def test_question_corrections_and_bonus(env):
     assert detail["version"] == "A" and detail["answers"][1]["outcome"] == "dropped"
     ex = call(svc, "exams.get", id=exam["id"])
     assert ex["corrections"] == 2 and ex["keyed_by_version"] == {"A": 10, "B": 10}
-    # Excel: version column, one key row per version, item analysis per version.
+    # Excel: every paper is marked against its own form; cancelled questions are left out.
     from openpyxl import load_workbook
     import base64
     import io
-    x = call(svc, "reports.excel", exam_id=exam["id"], lang="en", return_data=True, layout="classic")
+    x = call(svc, "reports.excel", exam_id=exam["id"], lang="en", return_data=True)
     wb = load_workbook(io.BytesIO(base64.b64decode(x["data_base64"])))
-    assert "Item Analysis - A" in wb.sheetnames and "Item Analysis - B" in wb.sheetnames
-    resp = wb["Student Responses"]
-    assert resp.cell(5, 1).value == "Answer Key — A" and resp.cell(6, 1).value == "Answer Key — B"
-    assert resp.cell(5, 7).value == "★" and resp.cell(5, 8).value == "✕"
+    assert len(wb.sheetnames) == 11 and wb["Student Response Report"]["A7"].value == "Answer Key"
 
 
 def test_upgrade_from_v2_keeps_answer_keys(tmp_path, monkeypatch):

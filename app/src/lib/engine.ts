@@ -169,7 +169,7 @@ export const api = {
     groups: (exam_id: number, by: string) => call<GroupsResult>("results.groups", { exam_id, by }),
   },
   reports: {
-    excel: (p: { exam_id: number; lang: string; layout?: "remark" | "classic"; out_path?: string; return_data?: boolean }) => call<FileOut>("reports.excel", p),
+    excel: (p: { exam_id: number; lang: string; out_path?: string; return_data?: boolean }) => call<FileOut>("reports.excel", p),
     pdf: (p: { exam_id: number; kind: string; lang: string; paper_ids?: number[]; out_path?: string; return_data?: boolean }) =>
       call<FileOut>("reports.pdf", p),
     exportColumns: () => call<{ columns: { key: string; en: string; ar: string }[]; default: string[] }>("reports.export_columns"),

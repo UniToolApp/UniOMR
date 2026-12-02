@@ -15,14 +15,21 @@ from reportlab.lib.units import mm
 from reportlab.platypus import PageBreak, SimpleDocTemplate, Spacer, Table, TableStyle
 from reportlab.platypus.flowables import Flowable
 
-from ..pdf.text import FONT_BOLD, FONT_REGULAR, FONT_SEMIBOLD, register_fonts, visual
+from ..pdf.text import FONT_BOLD, FONT_REGULAR, register_fonts, visual
 from .base import ServiceError, b64, safe_filename
 
-INK = colors.HexColor("#1d1f21")
-MUTED = colors.HexColor("#6a6d71")
-ACCENT = colors.HexColor("#3f8a5f")
-LINE = colors.HexColor("#d9d6cf")
-ZEBRA = colors.HexColor("#f5f4f0")
+# The look of the results workbook (remark_xlsx.py): blue title band, grey
+# header rows, alice-blue zebra, black frames, red / green / blue bars.
+INK = colors.black
+MUTED = colors.HexColor("#555555")
+BLUE = colors.HexColor("#29559C")
+GRAY = colors.HexColor("#D3D3D3")
+ZEBRA = colors.HexColor("#F0F8FF")
+OK_BG, BAD_BG, BLANK_BG = colors.HexColor("#C6EFCE"), colors.HexColor("#FFC7CE"), colors.HexColor("#FFEB9C")
+BAR_RED, BAR_GREEN, BAR_BLUE = colors.HexColor("#C8504D"), colors.HexColor("#9BC859"), BLUE
+PALETTE = [colors.HexColor(c) for c in ("#4F81BD", "#C0504D", "#9BBB59", "#8064A2", "#4BACC6", "#F79646")]
+ACCENT = BLUE
+LINE = colors.black
 
 L = {
     "rank": ("Rank", "التسلسل"), "number": ("Student no.", "الرقم الجامعي"), "name": ("Name", "الاسم"),
@@ -58,6 +65,16 @@ L = {
 }
 
 
+def grade_label(g: str, lang: str) -> str:
+    """"امتياز / Excellent" -> the part in the report's language."""
+    if " / " not in (g or ""):
+        return g
+    parts = [p.strip() for p in g.split(" / ")]
+    arabic = [p for p in parts if any("\u0600" <= ch <= "\u06ff" for ch in p)]
+    latin = [p for p in parts if p not in arabic]
+    return (arabic or parts)[0] if lang == "ar" else (latin or parts)[0]
+
+
 def tr(key: str, lang: str) -> str:
     en, ar = L[key]
     return ar if lang == "ar" else en
@@ -82,6 +99,65 @@ class _Bidi(Flowable):
             c.drawRightString(self.aw, self.space, visual(self.text))
         else:
             c.drawString(0, self.space, visual(self.text))
+
+
+class _Bar(Flowable):
+    """A table cell like the workbook's data bars: a solid bar for a 0-100
+    value with the number beside it."""
+
+    def __init__(self, value: float | None, color=BAR_BLUE, rtl: bool = False, size: float = 8, maxv: float = 100.0):
+        super().__init__()
+        self.value, self.color, self.rtl, self.size, self.maxv = value, color, rtl, size, maxv
+
+    def wrap(self, aw, ah):
+        self.aw = aw
+        return aw, self.size * 1.3
+
+    def draw(self):
+        c = self.canv
+        if self.value is None:
+            return
+        txt = f"{self.value:.2f}"
+        c.setFont(FONT_REGULAR, self.size)
+        tw = c.stringWidth(txt, FONT_REGULAR, self.size) + 3
+        room = max(0.0, self.aw - tw)
+        w = room * max(0.0, min(1.0, self.value / self.maxv))
+        c.setFillColor(self.color)
+        h = self.size * 1.05
+        if self.rtl:
+            c.rect(self.aw - w, 0, w, h, stroke=0, fill=1)
+            c.setFillColor(INK)
+            c.drawString(0, 1.5, txt)
+        else:
+            c.rect(0, 0, w, h, stroke=0, fill=1)
+            c.setFillColor(INK)
+            c.drawRightString(self.aw, 1.5, txt)
+
+
+class _Section(Flowable):
+    """A section heading framed like the workbook's section rows."""
+
+    def __init__(self, text: str, rtl: bool, size: float = 10.5):
+        super().__init__()
+        self.text, self.rtl, self.size = text, rtl, size
+
+    def wrap(self, aw, ah):
+        self.aw = aw
+        return aw, self.size * 1.9 + 3
+
+    def draw(self):
+        c = self.canv
+        h = self.size * 1.9
+        c.setStrokeColor(INK)
+        c.setLineWidth(1.4)
+        c.rect(0, 0, self.aw, h, stroke=1, fill=0)
+        c.setFont(FONT_BOLD, self.size)
+        c.setFillColor(INK)
+        y = (h - self.size) / 2 + 1.5
+        if self.rtl:
+            c.drawRightString(self.aw - 6, y, visual(self.text))
+        else:
+            c.drawString(6, y, visual(self.text))
 
 
 class ReportsMixin:
@@ -110,20 +186,13 @@ class ReportsMixin:
         return out
 
     # ---------------------------------------------------------------- Excel
-    def reports_excel(self, exam_id: int, lang: str = "ar", out_path: str | None = None, return_data: bool = False,
-                      layout: str = "remark") -> dict:
-        """Results workbook. ``layout="remark"``: identical to the Excel export
-        of Remark Office OMR's reports (``remark_xlsx.py``); ``"classic"``:
-        UniOMR's own workbook with forms, groups and similarity sheets
-        (``excel_report.py``)."""
-        exam = self._report_ctx(exam_id)["exam"]
-        if layout == "classic":
-            from .excel_report import build_workbook
-
-            return self._deliver(build_workbook(self, exam_id, lang), exam, "results", "xlsx", out_path, return_data)
+    def reports_excel(self, exam_id: int, lang: str = "ar", out_path: str | None = None, return_data: bool = False, **_ignored) -> dict:
+        """The results workbook (``remark_xlsx.py``): the eleven sheets of
+        Remark Office OMR's report, in Arabic or English."""
         from .remark_xlsx import build_for_exam
 
-        return self._deliver(build_for_exam(self, exam_id, lang), exam, "remark", "xlsx", out_path, return_data)
+        exam = self._report_ctx(exam_id)["exam"]
+        return self._deliver(build_for_exam(self, exam_id, lang), exam, "results", "xlsx", out_path, return_data)
 
     # ---------------------------------------------------------------- PDF
     def reports_pdf(self, exam_id: int, kind: str = "results", lang: str = "ar", paper_ids: list[int] | None = None,
@@ -141,31 +210,37 @@ class ReportsMixin:
 
         def on_page(c, doc):
             w, h = pagesize
+            m = 15 * mm
             c.saveState()
-            c.setFillColor(ACCENT)
-            c.rect(0, h - 4 * mm, w, 4 * mm, stroke=0, fill=1)
-            c.setFillColor(INK)
-            c.setFont(FONT_BOLD, 11)
-            uni = profile.get("university_name") or "UniOMR"
-            sub = " — ".join(x for x in (profile.get("college_name"), profile.get("department_name")) if x)
-            x = w - 15 * mm if rtl else 15 * mm
+            # Title band (blue, white title) and the line under it, framed.
+            top, band, sub = h - 10 * mm, 11 * mm, 6 * mm
+            c.setFillColor(BLUE)
+            c.rect(m, top - band, w - 2 * m, band, stroke=0, fill=1)
+            c.setStrokeColor(INK)
+            c.setLineWidth(1.2)
+            c.rect(m, top - band - sub, w - 2 * m, band + sub, stroke=1, fill=0)
+            c.line(m, top - band, w - m, top - band)
             draw = c.drawRightString if rtl else c.drawString
-            draw(x, h - 12 * mm, visual(uni))
+            other = c.drawString if rtl else c.drawRightString
+            x, xo = (w - m - 4 * mm, m + 4 * mm) if rtl else (m + 4 * mm, w - m - 4 * mm)
+            c.setFillColor(colors.white)
+            c.setFont(FONT_REGULAR, 16)
+            draw(x, top - band + 3.4 * mm, visual(title))
+            c.setFont(FONT_REGULAR, 9)
+            other(xo, top - band + 4 * mm, visual(exam["name"]))
+            c.setFillColor(INK)
             c.setFont(FONT_REGULAR, 8.5)
-            c.setFillColor(MUTED)
-            if sub:
-                draw(x, h - 16.5 * mm, visual(sub))
-            other = 15 * mm if rtl else w - 15 * mm
-            (c.drawString if rtl else c.drawRightString)(other, h - 12 * mm, visual(f"{title} · {exam['name']}"))
-            if exam.get("exam_date"):
-                (c.drawString if rtl else c.drawRightString)(other, h - 16.5 * mm, visual(f"{tr('date', lang)}: {exam['exam_date']}"))
-            c.setStrokeColor(LINE)
-            c.line(15 * mm, h - 19 * mm, w - 15 * mm, h - 19 * mm)
+            draw(x, top - band - sub + 1.9 * mm, visual(tr("generated", lang)))
+            uni = " — ".join(x for x in (profile.get("university_name"), profile.get("college_name"), profile.get("department_name")) if x)
+            info = " · ".join(x for x in (uni, f"{tr('date', lang)}: {exam['exam_date']}" if exam.get("exam_date") else "") if x)
+            if info:
+                other(xo, top - band - sub + 1.9 * mm, visual(info))
             c.setFont(FONT_REGULAR, 7.5)
-            c.drawCentredString(w / 2, 8 * mm, visual(f"{tr('page', lang)} {doc.page} · {tr('generated', lang)} · {datetime.now():%Y-%m-%d %H:%M}"))
+            c.setFillColor(MUTED)
+            c.drawCentredString(w / 2, 8 * mm, visual(f"{tr('page', lang)} {doc.page} · {datetime.now():%Y-%m-%d %H:%M}"))
             c.restoreState()
 
-        doc = SimpleDocTemplate(buf, pagesize=pagesize, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=24 * mm, bottomMargin=14 * mm,
+        doc = SimpleDocTemplate(buf, pagesize=pagesize, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=31 * mm, bottomMargin=14 * mm,
                                 title=f"{title} — {exam['name']}", author=profile.get("university_name") or "UniOMR", creator="UniOMR")
         story = getattr(self, f"_pdf_{kind}")(exam, lang, rtl, doc.width, paper_ids)
         doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
@@ -174,10 +249,12 @@ class ReportsMixin:
     # helpers ---------------------------------------------------------
     @staticmethod
     def _table(header: list[str], rows: list[list[Any]], widths: list[float], rtl: bool, font_size: float = 8.5,
-               highlight_col: int | None = None) -> Table:
+               highlight_col: int | None = None, backgrounds: dict[tuple[int, int], Any] | None = None) -> Table:
         def cell(v):
             if v is None:
                 return "—"
+            if isinstance(v, Flowable):
+                return v
             if isinstance(v, float):
                 return f"{v:g}"
             return visual(str(v))
@@ -188,17 +265,23 @@ class ReportsMixin:
             widths = list(reversed(widths))
         t = Table(data, colWidths=widths, repeatRows=1)
         style = [
-            ("FONT", (0, 0), (-1, 0), FONT_SEMIBOLD, font_size),
+            ("FONT", (0, 0), (-1, 0), FONT_REGULAR, font_size),
             ("FONT", (0, 1), (-1, -1), FONT_REGULAR, font_size),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("BACKGROUND", (0, 0), (-1, 0), ACCENT),
+            ("TEXTCOLOR", (0, 0), (-1, -1), INK),
+            ("BACKGROUND", (0, 0), (-1, 0), GRAY),
             ("ALIGN", (0, 0), (-1, -1), "CENTER"),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LINEBELOW", (0, 1), (-1, -1), 0.25, LINE),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, ZEBRA]),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [ZEBRA, colors.white]),
+            ("INNERGRID", (0, 0), (-1, -1), 0.35, INK),
+            ("BOX", (0, 0), (-1, -1), 1.4, INK),
+            ("LINEBELOW", (0, 0), (-1, 0), 1.4, INK),
             ("TOPPADDING", (0, 0), (-1, -1), 2.5),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
         ]
+        n = len(header)
+        for (r, c), bg in (backgrounds or {}).items():
+            cc = n - 1 - c if rtl else c
+            style.append(("BACKGROUND", (cc, r + 1), (cc, r + 1), bg))
         if highlight_col is not None:
             col = len(header) - 1 - highlight_col if rtl else highlight_col
             style.append(("ALIGN", (col, 1), (col, -1), "RIGHT" if rtl else "LEFT"))
@@ -219,11 +302,13 @@ class ReportsMixin:
     def _pdf_results(self, exam, lang, rtl, width, _paper_ids):
         rows = self.results_list(exam["id"])  # type: ignore[attr-defined]
         s = self.results_summary(exam["id"])  # type: ignore[attr-defined]
-        story: list[Any] = [_Bidi(tr("summary", lang), 11, FONT_BOLD, rtl), self._summary_table(s, lang, rtl, width), Spacer(1, 6 * mm)]
+        story: list[Any] = [_Section(tr("summary", lang), rtl), self._summary_table(s, lang, rtl, width), Spacer(1, 6 * mm)]
         header = [tr(k, lang) for k in ("rank", "number", "name", "department", "correct", "incorrect", "blank", "score", "pct", "grade")]
+        mean = s["mean"] or 0
         data = [[r["rank"], r["student_number"] or r["student_number_read"] or "", r["full_name"] or tr("unknown", lang), r["department"] or "",
-                 r["correct"], r["incorrect"], r["unanswered"], f"{r['score']:g}/{r['max_score']:g}", f"{r['percentage']:g}", r["grade"]] for r in rows]
-        w = [11, 21, 38, 22, 11, 11, 11, 18, 12, 0]
+                 r["correct"], r["incorrect"], r["unanswered"], f"{r['score']:g}/{r['max_score']:g}",
+                 _Bar(r["percentage"], BAR_GREEN if r["percentage"] >= mean else BAR_RED, rtl, 7.5), grade_label(r["grade"], lang)] for r in rows]
+        w = [10, 19, 34, 18, 10, 10, 10, 16, 24, 0]
         w[-1] = width / mm - sum(w)
         story.append(self._table(header, data, [x * mm for x in w], rtl, 8, highlight_col=2))
         return story
@@ -247,7 +332,7 @@ class ReportsMixin:
                                           r["department"], r["stage"], r["section"]) if x)
             story += [_Bidi(meta, 9, FONT_REGULAR, rtl, MUTED, 4), Spacer(1, 3 * mm)]
             head = [tr(k, lang) for k in ("score", "pct", "grade", "rank", "correct", "incorrect", "blank")]
-            story.append(self._table(head, [[f"{r['score']:g} / {r['max_score']:g}", f"{r['percentage']:g}%", r["grade"], f"{r['rank']} / {total}",
+            story.append(self._table(head, [[f"{r['score']:g} / {r['max_score']:g}", f"{r['percentage']:g}%", grade_label(r["grade"], lang), f"{r['rank']} / {total}",
                                              r["correct"], r["incorrect"], r["unanswered"]]], [width / 7] * 7, rtl, 9))
             story.append(Spacer(1, 5 * mm))
             items = d["answers"]
@@ -266,7 +351,17 @@ class ReportsMixin:
                 grid_rows.append(row)
             head = [tr("question", lang), tr("answer", lang), tr("key", lang), ""] * groups
             cw = width / groups
-            t = self._table(head, grid_rows, [cw * 0.2, cw * 0.3, cw * 0.3, cw * 0.2] * groups, rtl, 7.5 if per > 30 else 8.5)
+            bgs = {}
+            for i in range(per):
+                for g in range(groups):
+                    k = g * per + i
+                    if k < len(items):
+                        o = items[k]["outcome"]
+                        bg = OK_BG if o == "correct" else BLANK_BG if o == "blank" else BAD_BG if o in ("incorrect", "multiple") else None
+                        if bg is not None:
+                            bgs[(i, g * 4 + 1)] = bg
+                            bgs[(i, g * 4 + 3)] = bg
+            t = self._table(head, grid_rows, [cw * 0.2, cw * 0.3, cw * 0.3, cw * 0.2] * groups, rtl, 7.5 if per > 30 else 8.5, backgrounds=bgs)
             story.append(t)
         return story
 
@@ -278,15 +373,16 @@ class ReportsMixin:
         data = []
         for q in qs:
             opts = {o["letter"]: o for o in q["options"]}
-            data.append([q["question"], q["key"] or "—", None if q["p"] is None else f"{100 * q['p']:.1f}",
+            data.append([q["question"], q["key"] or "—", None if q["p"] is None else _Bar(100 * q["p"], BAR_GREEN, rtl, 7.5),
                          tr(q["difficulty"], lang) if q["difficulty"] else "", q["discrimination"]]
                         + [f"{opts[x]['pct']:g}{'*' if opts[x]['is_key'] else ''}" if x in opts else "" for x in letters]
                         + [q["blank_pct"], q["multiple_pct"], (q["most_common_wrong"] or {}).get("letter", "")])
         n = len(header)
-        story: list[Any] = [self._table(header, data, [width / n] * n, rtl, 8)]
+        unit = width / (n + 1.5)
+        story: list[Any] = [self._table(header, data, [unit, unit, unit * 2.5] + [unit] * (n - 3), rtl, 8)]
         keyed = [q for q in qs if q["p"] is not None]
         if keyed:
-            story += [Spacer(1, 6 * mm), _Bidi(tr("hardest", lang), 11, FONT_BOLD, rtl)]
+            story += [Spacer(1, 6 * mm), _Section(tr("hardest", lang), rtl)]
             hard = sorted(keyed, key=lambda q: q["p"])[:10]
             story.append(self._table([tr("question", lang), tr("key", lang), tr("p", lang), tr("wrong_top", lang)],
                                      [[q["question"], q["key"], f"{100 * q['p']:.1f}", (q["most_common_wrong"] or {}).get("letter", "")] for q in hard],
@@ -296,17 +392,17 @@ class ReportsMixin:
     def _pdf_statistics(self, exam, lang, rtl, width, _paper_ids):
         s = self.results_summary(exam["id"])  # type: ignore[attr-defined]
         qs = self.results_question_stats(exam["id"])  # type: ignore[attr-defined]
-        story: list[Any] = [_Bidi(tr("summary", lang), 11, FONT_BOLD, rtl), self._summary_table(s, lang, rtl, width), Spacer(1, 7 * mm)]
-        story += [_Bidi(tr("histogram", lang), 11, FONT_BOLD, rtl), self._bar_chart([f"{h['from']}–{h['to']}" for h in s["histogram"]],
+        story: list[Any] = [_Section(tr("summary", lang), rtl), self._summary_table(s, lang, rtl, width), Spacer(1, 7 * mm)]
+        story += [_Section(tr("histogram", lang), rtl), self._bar_chart([f"{h['from']}–{h['to']}" for h in s["histogram"]],
                                                                                     [h["count"] for h in s["histogram"]], width), Spacer(1, 5 * mm)]
-        story += [_Bidi(tr("grades", lang), 11, FONT_BOLD, rtl),
+        story += [_Section(tr("grades", lang), rtl),
                   self._table([tr("grade", lang), tr("count", lang), "%"],
-                              [[g["grade"], g["count"], f"{100 * g['count'] / s['graded']:.1f}" if s["graded"] else "—"] for g in s["grade_distribution"]],
+                              [[grade_label(g["grade"], lang), g["count"], _Bar(100 * g["count"] / s["graded"], BAR_BLUE, rtl) if s["graded"] else "—"] for g in s["grade_distribution"]],
                               [width * 0.5, width * 0.25, width * 0.25], rtl), Spacer(1, 6 * mm)]
         keyed = [q for q in qs if q["incorrect_pct"] is not None]
         if keyed:
             worst = sorted(keyed, key=lambda q: -q["incorrect_pct"])[:10]
-            story += [_Bidi(tr("most_wrong", lang), 11, FONT_BOLD, rtl),
+            story += [_Section(tr("most_wrong", lang), rtl),
                       self._table([tr("question", lang), tr("key", lang), tr("incorrect", lang) + " %", tr("wrong_top", lang)],
                                   [[q["question"], q["key"], q["incorrect_pct"], (q["most_common_wrong"] or {}).get("letter", "")] for q in worst],
                                   [width / 4] * 4, rtl)]
@@ -319,11 +415,11 @@ class ReportsMixin:
             if len(g["groups"]) < 2 and by != "department":
                 continue
             head = [tr("group", lang), tr("count", lang), tr("mean", lang), tr("median", lang), tr("highest", lang), tr("lowest", lang),
-                    tr("pass_rate", lang)] + g["grades"]
+                    tr("pass_rate", lang)] + [grade_label(x, lang) for x in g["grades"]]
             n = len(head)
             rows = [[x["group"], x["count"], x["mean"], x["median"], x["highest"], x["lowest"], f"{x['pass_rate']}%"]
                     + [x["grades"].get(gr, 0) for gr in g["grades"]] for x in g["groups"]]
-            story += [_Bidi(tr(f"by_{by}", lang), 11, FONT_BOLD, rtl),
+            story += [_Section(tr(f"by_{by}", lang), rtl),
                       self._table(head, rows, [width * 0.22] + [(width * 0.78) / (n - 1)] * (n - 1), rtl, font_size=8), Spacer(1, 6 * mm)]
         return story
 
@@ -335,7 +431,7 @@ class ReportsMixin:
         story += [Spacer(1, 3 * mm),
                             _Bidi(f"{tr('sim_compared', lang)}: {r['pairs_compared']}", 9, FONT_REGULAR, rtl), Spacer(1, 4 * mm)]
         if not r["pairs"]:
-            return story + [_Bidi(tr("sim_none", lang), 11, FONT_BOLD, rtl)]
+            return story + [_Section(tr("sim_none", lang), rtl)]
 
         def who(p):
             return f"{p['name'] or tr('unknown', lang)} ({p['number'] or '—'})" + (f" #{p['serial']}" if p.get("serial") else "")
@@ -361,8 +457,12 @@ class ReportsMixin:
         ch.valueAxis.valueMin = 0
         ch.valueAxis.valueMax = max(values + [1]) * 1.15
         ch.valueAxis.valueStep = max(1, round(max(values + [1]) / 5))
-        ch.bars[0].fillColor = ACCENT
         ch.bars[0].strokeColor = None
+        for i in range(len(values)):
+            ch.bars[(0, i)].fillColor = PALETTE[i % len(PALETTE)]
+        ch.valueAxis.visibleGrid = True
+        ch.valueAxis.gridStrokeColor = colors.HexColor("#BFBFBF")
+        ch.valueAxis.gridStrokeWidth = 0.4
         ch.barLabelFormat = "%d"
         ch.barLabels.fontName = FONT_REGULAR
         ch.barLabels.fontSize = 7

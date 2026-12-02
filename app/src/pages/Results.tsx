@@ -1,4 +1,4 @@
-import { FileSpreadsheet, FileText, TableProperties } from "lucide-react";
+import { CheckCircle2, FileSpreadsheet, FileText, TableProperties } from "lucide-react";
 import { groupLabel, groupTitle } from "@/lib/groups";
 import { SimilarityView } from "./Similarity";
 import { RemarkCompare } from "./RemarkCompare";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, CardHeader, EmptyState, PageHeader, Segmented, Spinner, Switch } from "@/components/ui/misc";
-import { CountUp, PageSkeleton, TableSkeleton } from "@/components/ui/motion";
+import { CountUp, PageSkeleton, ProgressLine, TableSkeleton, useWorkProgress } from "@/components/ui/motion";
 import { VirtualRows } from "@/components/ui/virtual";
 import { useToast } from "@/components/ui/toast";
 import { api, saveGenerated } from "@/lib/engine";
@@ -299,11 +299,11 @@ export function ReportsPage({ examId }: { examId?: number }) {
   const exams = useAsync(() => api.exams.list(), []);
   const [rlang, setRlang] = useState<"ar" | "en">(lang);
   const [busy, setBusy] = useState<string>();
+  const [done, setDone] = useState<{ kind: string; file: string } | null>(null);
   const exam = exams.data?.find((e) => e.id === examId);
   if (exams.error) return <ErrorPanel error={exams.error} onRetry={exams.reload} />;
   const items: { kind: string; title: TKey; hint: TKey; ext: "xlsx" | "pdf"; icon: typeof FileText }[] = [
     { kind: "excel", title: "rp.excel", hint: "rp.excelHint", ext: "xlsx", icon: FileSpreadsheet },
-    { kind: "excel_classic", title: "rp.excelClassic", hint: "rp.excelClassicHint", ext: "xlsx", icon: FileSpreadsheet },
     { kind: "results", title: "rp.results", hint: "rp.resultsHint", ext: "pdf", icon: FileText },
     { kind: "students", title: "rp.students", hint: "rp.studentsHint", ext: "pdf", icon: FileText },
     { kind: "questions", title: "rp.questions", hint: "rp.questionsHint", ext: "pdf", icon: FileText },
@@ -318,12 +318,14 @@ export function ReportsPage({ examId }: { examId?: number }) {
     try {
       const name = `${exam.name}-${kind}.${ext}`;
       const r = await saveGenerated(
-        (o) => (kind.startsWith("excel")
-          ? api.reports.excel({ exam_id: exam.id, lang: rlang, layout: kind === "excel" ? "remark" : "classic", ...o })
-          : api.reports.pdf({ exam_id: exam.id, kind, lang: rlang, ...o })),
+        (o) => (kind === "excel" ? api.reports.excel({ exam_id: exam.id, lang: rlang, ...o }) : api.reports.pdf({ exam_id: exam.id, kind, lang: rlang, ...o })),
         name, ext, ext === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       );
-      if (r) toast("success", t("rp.done", { file: r.file_name }));
+      if (r) {
+        toast("success", t("rp.done", { file: r.file_name }));
+        setDone({ kind, file: r.file_name });
+        window.setTimeout(() => setDone((d) => (d?.kind === kind ? null : d)), 6000);
+      }
     } catch (e) {
       toast("error", (e as Error).message);
     } finally {
@@ -340,13 +342,8 @@ export function ReportsPage({ examId }: { examId?: number }) {
           {!exam.graded && <p className="mb-4 text-[13px] text-warning">{t("rp.noResults")}</p>}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {items.map((it) => (
-              <Card key={it.kind} className="flex flex-col gap-3 p-4">
-                <div className="flex items-start gap-3">
-                  <it.icon className="mt-0.5 size-5 text-accent" />
-                  <div><div className="font-semibold">{t(it.title)}</div><div className="text-[12.5px] text-muted">{t(it.hint)}</div></div>
-                </div>
-                <Button className="self-start" variant="primary" disabled={!exam.graded || !!busy} onClick={() => run(it.kind, it.ext)}>{busy === it.kind ? <Spinner /> : null}{t("rp.generate")}</Button>
-              </Card>
+              <ReportCard key={it.kind} icon={it.icon} title={t(it.title)} hint={t(it.hint)} busy={busy === it.kind}
+                disabled={!exam.graded || !!busy} done={done?.kind === it.kind ? done.file : null} onRun={() => run(it.kind, it.ext)} />
             ))}
             <Card className="flex flex-col gap-3 border-accent/40 p-4">
               <div className="flex items-start gap-3">
@@ -360,6 +357,30 @@ export function ReportsPage({ examId }: { examId?: number }) {
         </>
       )}
     </>
+  );
+}
+
+/** One report: while it is being made a progress line fills up, then a
+ *  check mark with the file name appears for a few seconds. */
+function ReportCard({ icon: Icon, title, hint, busy, disabled, done, onRun }: {
+  icon: typeof FileText; title: string; hint: string; busy: boolean; disabled: boolean; done: string | null; onRun: () => void;
+}) {
+  const { t } = useI18n();
+  const work = useWorkProgress(busy);
+  return (
+    <Card className={cn("flex flex-col gap-3 p-4 transition-colors duration-300", busy && "border-accent/50", done && "border-success/50")}>
+      <div className="flex items-start gap-3">
+        <Icon className={cn("mt-0.5 size-5 text-accent", busy && "animate-pulse")} />
+        <div><div className="font-semibold">{title}</div><div className="text-[12.5px] text-muted">{hint}</div></div>
+      </div>
+      <ProgressLine value={work} label={busy ? t("rp.making") : undefined} />
+      {done && !busy && (
+        <div className="u-pop flex items-center gap-2 rounded-lg bg-success/10 px-3 py-2 text-[12.5px] text-success">
+          <CheckCircle2 className="size-4 shrink-0" /><span className="min-w-0 truncate" dir="auto">{t("rp.ready", { file: done })}</span>
+        </div>
+      )}
+      <Button className="self-start" variant="primary" disabled={disabled} onClick={onRun}>{busy ? <Spinner /> : null}{busy ? t("rp.making") : t("rp.generate")}</Button>
+    </Card>
   );
 }
 

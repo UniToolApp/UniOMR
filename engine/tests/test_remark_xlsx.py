@@ -80,10 +80,10 @@ def test_exam_workbook(tmp_path):
     call("exams.grade", id=demo["exam_id"], include_review=True)
     x = call("reports.excel", exam_id=demo["exam_id"], lang="ar", return_data=True)
     wb = load_workbook(io.BytesIO(base64.b64decode(x["data_base64"])))
-    assert wb.sheetnames == SHEETS
-    ss = wb["Student Statistics Report"]
-    assert ss["A8"].value == "الاسم الثلاثي للطالب" and ss["A2"].value == "Student Statistics Report"
-    assert ss.cell(9 + 24, 1).value == "Mean"
-    assert re.match(r"Q\d+", wb["Student Response Report"]["E6"].value)
-    classic = call("reports.excel", exam_id=demo["exam_id"], lang="ar", return_data=True, layout="classic")
-    assert load_workbook(io.BytesIO(base64.b64decode(classic["data_base64"]))).sheetnames[0] == "درجات الطلاب"
+    assert wb.sheetnames[0] == "تقرير إحصاءات الطلاب" and len(wb.sheetnames) == 11
+    ss = wb.worksheets[0]
+    assert ss["A8"].value == "الاسم الثلاثي للطالب" and ss["A2"].value == "تقرير إحصاءات الطلاب"
+    assert ss.cell(9 + 24, 1).value == "المتوسط" and ss.sheet_view.rightToLeft
+    assert re.match(r"س\d+", wb.worksheets[3]["E6"].value)
+    en = load_workbook(io.BytesIO(base64.b64decode(call("reports.excel", exam_id=demo["exam_id"], lang="en", return_data=True)["data_base64"])))
+    assert en.sheetnames == SHEETS and en["Student Statistics Report"]["A8"].value == "Student Name"

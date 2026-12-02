@@ -115,6 +115,3 @@ def test_reports_groups_similarity_and_export(svc):
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(base64.b64decode(x["data_base64"])))
     assert wb.active.cell(1, 1).value == "الرقم الجامعي" and wb.active.max_row == 81
-    wb = load_workbook(io.BytesIO(base64.b64decode(call(svc, "reports.excel", exam_id=exam["id"], lang="en", return_data=True, layout="classic")["data_base64"])))
-    sim = wb["Answer Similarity"]
-    assert sim.cell(5, 1).value == "Strong"

@@ -161,17 +161,15 @@ def test_full_scan_workflow(env):
     assert cal["separation"] > 0.2 and cal["suggestion"]
 
     # Reports.
-    x = call(svc, "reports.excel", exam_id=exam["id"], lang="ar", return_data=True, layout="classic")
+    x = call(svc, "reports.excel", exam_id=exam["id"], lang="ar", return_data=True)
     from openpyxl import load_workbook
 
     wb = load_workbook(io.BytesIO(base64.b64decode(x["data_base64"])))
-    assert [w.title for w in wb.worksheets] == ["درجات الطلاب", "إجابات الطلاب", "تحليل الأسئلة", "إحصاءات الاختبار", "توزيع التقديرات", "حسب القسم والشعبة", "تحليل تشابه الإجابات"]
-    grades, resp = wb.worksheets[0], wb.worksheets[1]
-    assert grades.max_row == 4 + 4 + 1  # title, info, blank, header, 4 students, class average
-    assert resp.cell(5, 1).value == "مفتاح الإجابة" and resp.cell(5, 6).value
-    en = load_workbook(io.BytesIO(base64.b64decode(call(svc, "reports.excel", exam_id=exam["id"], lang="en", return_data=True, layout="classic")["data_base64"])))
-    stats = {en["Test Statistics"].cell(r, 1).value: en["Test Statistics"].cell(r, 2).value for r in range(5, 24)}
-    assert stats["Number of graded papers"] == 4 and stats["Kuder-Richardson 20 (reliability)"] is not None
+    assert wb.sheetnames[0] == "تقرير إحصاءات الطلاب" and len(wb.sheetnames) == 11
+    assert wb.worksheets[0].sheet_view.rightToLeft
+    en = load_workbook(io.BytesIO(base64.b64decode(call(svc, "reports.excel", exam_id=exam["id"], lang="en", return_data=True)["data_base64"])))
+    ts = en["Test Statistics Report"]
+    assert ts["A30"].value == "Kuder-Richardson Formula 20" and ts["B30"].value is not None
     for kind in ("results", "students", "questions", "statistics"):
         for lang in ("ar", "en"):
             p = call(svc, "reports.pdf", exam_id=exam["id"], kind=kind, lang=lang)
