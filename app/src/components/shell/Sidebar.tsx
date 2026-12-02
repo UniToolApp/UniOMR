@@ -62,9 +62,8 @@ export function Sidebar({ active }: { active: string }) {
   return (
     <aside className="flex w-60 shrink-0 flex-col bg-sidebar text-sidebar-fg">
       <div className="flex items-center gap-3 px-5 pb-5 pt-6">
-        <BrandMark />
         <div className="leading-tight">
-          <div className="font-display text-[16px] font-bold text-white">UniOMR</div>
+          <div className="font-display text-[19px] font-bold tracking-tight text-white">UniOMR</div>
           <div className="text-[11.5px] text-sidebar-muted">{t("app.tagline")}</div>
         </div>
       </div>
@@ -139,9 +138,4 @@ function ThemeToggle() {
       <span key={dark ? "d" : "l"} className="u-pop flex">{dark ? <Sun className="size-4" /> : <Moon className="size-4" />}</span>
     </button>
   );
-}
-
-/** The app icon: an answer sheet with shaded bubbles under a gold band. */
-function BrandMark() {
-  return <img src="/icon.svg" alt="" aria-hidden draggable={false} className="u-pop -m-1 size-11 shrink-0 select-none drop-shadow-[0_4px_10px_rgba(0,0,0,.35)]" />;
 }
