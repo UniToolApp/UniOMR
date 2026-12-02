@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 /** Where the navigation sits and how it looks. Saved on this computer. */
@@ -73,9 +73,16 @@ export function NavPrefsProvider({ children, route }: { children: ReactNode; rou
     }
   }, [route]);
 
+  const current = useRef(prefs);
+  current.current = prefs;
   const set = useCallback((patch: Partial<NavPrefs>, animate = true) => {
     const apply = () => setPrefs((p) => ({ ...p, ...patch }));
-    if (animate) withTransition(apply);
+    // A side bar changing only its width / size animates its width in CSS
+    // (a View Transition would squash its text); moving it uses the slide.
+    const cur = current.current;
+    const side = (p: NavPosition) => p === "start" || p === "end";
+    const sizeOnly = Object.keys(patch).every((k) => k === "size" || k === "width");
+    if (animate && !(sizeOnly && side(cur.position))) withTransition(apply);
     else apply();
   }, []);
   const reset = useCallback(() => withTransition(() => setPrefs(NAV_DEFAULTS)), []);

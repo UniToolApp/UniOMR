@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { FocusExit, Sidebar } from "./components/shell/Sidebar";
 import { ExamTabs } from "./components/shell/ExamTabs";
 import { ShortcutsPanel, SwipeNavigation, ZoomIndicator } from "./components/shell/Gestures";
@@ -43,6 +43,12 @@ function Shell({ route }: { route: string[] }) {
     return () => window.removeEventListener("contextmenu", menu);
   }, []);
   const page = route[0] || "dashboard";
+  const review = page === "scan" && route[2] === "review";
+  const dockSpace = prefs.position === "bottom" && !focus && prefs.size !== "auto";
+  // A new page always opens at its top (it used to keep the previous page's scroll position).
+  const mainRef = useRef<HTMLElement>(null);
+  const routeKey = route.join("/");
+  useLayoutEffect(() => { mainRef.current?.scrollTo({ top: 0 }); }, [routeKey]);
   const fullBleed = page === "designer" && route[1];
   const num = (i: number) => (route[i] ? Number(route[i]) : undefined);
 
@@ -70,11 +76,12 @@ function Shell({ route }: { route: string[] }) {
       <SwipeNavigation />
       <ShortcutsPanel />
       <ZoomIndicator />
-      <main style={{ viewTransitionName: "main" } as React.CSSProperties}
-        className={cn(fullBleed ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-h-0 min-w-0 flex-1 overflow-y-auto",
-          prefs.position === "bottom" && !focus && prefs.size !== "auto" && !fullBleed && "pb-28")}>
+      <main ref={mainRef} style={{ viewTransitionName: "main" } as React.CSSProperties}
+        className={cn("min-h-0 min-w-0 flex-1", fullBleed ? "flex flex-col" : "overflow-y-auto overscroll-contain [scrollbar-gutter:stable]",
+          dockSpace && "pb-24")}>
         {fullBleed ? <div key={route.join("/")} className="u-page flex min-h-0 flex-1 flex-col">{content}</div>
-          : <div key={route.slice(0, 2).join("/")} className={cn("u-page", page === "scan" && route[2] === "review" ? "w-full px-6 py-4" : "mx-auto w-full max-w-[1680px] px-8 py-8 2xl:px-12")}>{!(page === "scan" && route[2] === "review") && <ExamTabs route={route} />}{content}</div>}
+          : <div key={route.slice(0, 2).join("/")} className={cn("u-page mx-auto w-full", review ? "px-6 py-4" : "max-w-[1680px] px-6 py-6 lg:px-8 lg:py-8 2xl:px-12")}>
+            {!review && <ExamTabs route={route} />}{content}</div>}
       </main>
     </div>
   );

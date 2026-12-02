@@ -219,7 +219,8 @@ button, [role="tab"], [role="radio"], [role="option"], nav, th, label, .select-n
 @keyframes u-bubble-fill { 0%, 30% { fill-opacity: 0; } 60%, 100% { fill-opacity: 1; } }
 
 /* Page change: the new page rises in gently. */
-.u-page { animation: u-fade-up 260ms var(--ease-out) both; }
+.u-page { animation: u-page-in 200ms var(--ease-out) both; }
+@keyframes u-page-in { from { opacity: 0; } to { opacity: 1; } }
 /* Lists and tables: children arrive one after another (capped). */
 .u-stagger > * { animation: u-fade-up 320ms var(--ease-out) both; }
 .u-stagger > *:nth-child(1) { animation-delay: 0ms; } .u-stagger > *:nth-child(2) { animation-delay: 30ms; }
@@ -299,14 +300,36 @@ dialog.u-closing::backdrop { animation: u-fade 150ms ease-in reverse both; }
 .u-burst { animation: u-burst 900ms var(--ease-out) both; }
 .u-ring { animation: u-ring 1100ms ease-out both; }
 
-/* Navigation layout changes run as View Transitions: the bar glides to its
-   new edge and the page reflows instead of jumping. */
-::view-transition-group(nav),
-::view-transition-group(main) { animation-duration: 460ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-::view-transition-old(nav),
-::view-transition-new(nav) { animation-duration: 300ms; }
-::view-transition-old(root),
-::view-transition-new(root) { animation-duration: 200ms; }
+/* Moving the navigation (View Transitions). The old bar slides out to its
+   own edge and the new one slides in from its edge (each bar has its own
+   name, so a side bar is never stretched into a top bar). The page keeps its
+   real size while its box glides to the new place: no stretched text. A size
+   change on the same edge (full / icons) is a plain morph. */
+::view-transition-group(*) { animation-duration: 420ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }
+::view-transition-group(main) { overflow: clip; }
+::view-transition-old(main) { display: none; }
+::view-transition-new(main) { animation: none; width: 100%; height: 100%; object-fit: none; object-position: top center; }
+@keyframes u-vt-out-l { to { transform: translateX(-100%); opacity: 0; } }
+@keyframes u-vt-out-r { to { transform: translateX(100%); opacity: 0; } }
+@keyframes u-vt-out-t { to { transform: translateY(-100%); opacity: 0; } }
+@keyframes u-vt-out-b { to { transform: translateY(120%); opacity: 0; } }
+@keyframes u-vt-in-l { from { transform: translateX(-100%); opacity: 0; } }
+@keyframes u-vt-in-r { from { transform: translateX(100%); opacity: 0; } }
+@keyframes u-vt-in-t { from { transform: translateY(-100%); opacity: 0; } }
+@keyframes u-vt-in-b { from { transform: translateY(120%); opacity: 0; } }
+::view-transition-old(nav-start):only-child { animation: u-vt-out-l 300ms cubic-bezier(0.4, 0, 1, 1) both; }
+::view-transition-new(nav-start):only-child { animation: u-vt-in-l 420ms 120ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+::view-transition-old(nav-end):only-child { animation: u-vt-out-r 300ms cubic-bezier(0.4, 0, 1, 1) both; }
+::view-transition-new(nav-end):only-child { animation: u-vt-in-r 420ms 120ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+:root[dir="rtl"]::view-transition-old(nav-start):only-child { animation-name: u-vt-out-r; }
+:root[dir="rtl"]::view-transition-new(nav-start):only-child { animation-name: u-vt-in-r; }
+:root[dir="rtl"]::view-transition-old(nav-end):only-child { animation-name: u-vt-out-l; }
+:root[dir="rtl"]::view-transition-new(nav-end):only-child { animation-name: u-vt-in-l; }
+::view-transition-old(nav-top):only-child { animation: u-vt-out-t 300ms cubic-bezier(0.4, 0, 1, 1) both; }
+::view-transition-new(nav-top):only-child { animation: u-vt-in-t 420ms 120ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+::view-transition-old(nav-bottom):only-child { animation: u-vt-out-b 300ms cubic-bezier(0.4, 0, 1, 1) both; }
+::view-transition-new(nav-bottom):only-child { animation: u-vt-in-b 420ms 120ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 /* Auto-hidden vertical bar waits just off its edge. */
 .u-hide-start { transform: translateX(-105%); }
@@ -375,3 +398,7 @@ dialog.u-closing::backdrop { animation: u-fade 150ms ease-in reverse both; }
 .u-bd-paper { background-image: repeating-linear-gradient(to bottom, transparent 0 6px, color-mix(in srgb, var(--accent) 18%, transparent) 6px 7px); }
 .u-bd-dots { background-image: radial-gradient(color-mix(in srgb, var(--fg) 25%, transparent) 1px, transparent 1.3px); background-size: 6px 6px; }
 .u-bd-gradient { background-image: radial-gradient(circle at 85% 0%, color-mix(in srgb, var(--accent) 35%, transparent), transparent 70%); }
+
+/* Dock icons grow from their base (one CSS variable written per frame). */
+.u-dock-icon { --m: 1; transform: translateY(calc((1 - var(--m)) * 22px)) scale(var(--m)); transform-origin: 50% 100%;
+  transition: transform 120ms var(--ease-out), background-color 200ms; will-change: transform; }

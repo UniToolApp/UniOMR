@@ -65,7 +65,7 @@ export function ExamTabs({ route }: { route: string[] }) {
     }, 220);
   };
   return (
-    <div ref={ref} role="tablist" className="relative -mt-2 mb-4 flex items-end gap-1 overflow-x-auto border-b border-border">
+    <div ref={ref} role="tablist" className="relative mb-5 flex items-end gap-1 overflow-x-auto border-b border-border">
       {bar && <span aria-hidden className="absolute bottom-0 h-[2px] rounded-full bg-accent transition-[left,width] duration-300 ease-[var(--ease-out)]" style={{ left: bar.left, width: bar.width }} />}
       {tabs.map((x) => (
         <div key={x.id} data-flip={String(x.id)} role="tab" aria-selected={x.id === id} {...(x.id === id ? { "data-active": "" } : {})}

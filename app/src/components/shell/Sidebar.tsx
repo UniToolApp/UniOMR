@@ -294,7 +294,7 @@ function VerticalBar({ active }: { active: string }) {
   );
 
   return (
-    <aside ref={asideRef} style={{ width, viewTransitionName: "nav" } as React.CSSProperties}
+    <aside ref={asideRef} style={{ width, viewTransitionName: `nav-${prefs.position}` } as React.CSSProperties}
       className={cn("relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-fg", drag == null && "transition-[width] duration-300 ease-[var(--ease-out)]")}>
       <div className={cn("flex items-center gap-3 pb-5 pt-6", mini ? "justify-center px-2" : "px-5")}>
         {mini ? <div className="font-display text-[19px] font-bold text-sidebar-strong" title="UniOMR">U</div> : (
@@ -418,7 +418,7 @@ function TopBar({ active }: { active: string }) {
     </span>
   );
   return (
-    <header style={{ viewTransitionName: "nav" } as React.CSSProperties} className="relative flex h-14 w-full shrink-0 items-center gap-3 bg-sidebar px-4 text-sidebar-fg">
+    <header style={{ viewTransitionName: "nav-top" } as React.CSSProperties} className="relative flex h-14 w-full shrink-0 items-center gap-3 bg-sidebar px-4 text-sidebar-fg">
       <div className="shrink-0 font-display text-[18px] font-bold tracking-tight text-sidebar-strong">UniOMR</div>
       <nav ref={navRef} className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-2">
         {pill && (
@@ -461,27 +461,36 @@ function Dock({ active }: { active: string }) {
   const dockRef = useRef<HTMLElement>(null);
   const arr = useNavArrange(dockRef);
   const groups = arr.groups;
-  const [px, setPx] = useState<number | null>(null);
-  const refs = useRef<Map<string, HTMLElement>>(new Map());
-  const scale = (key: string) => {
-    const el = refs.current.get(key);
-    if (px == null || !el) return 1;
-    const r = el.getBoundingClientRect();
-    const d = Math.abs(px - (r.left + r.width / 2));
-    return 1 + 0.55 * Math.max(0, 1 - d / 110);
+  // Magnification runs outside React: icon centres are measured once when the
+  // pointer enters, then each frame only writes a CSS variable per icon.
+  const centers = useRef<{ el: HTMLElement; x: number }[]>([]);
+  const frame = useRef(0);
+  const pointer = useRef<number | null>(null);
+  const measure = () => {
+    centers.current = [...(dockRef.current?.querySelectorAll<HTMLElement>("[data-mag]") ?? [])].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { el, x: r.left + r.width / 2 };
+    });
   };
+  const paint = () => {
+    frame.current = 0;
+    const x = pointer.current;
+    for (const c of centers.current) {
+      const s = x == null || arr.editing ? 1 : 1 + 0.5 * Math.max(0, 1 - Math.abs(x - c.x) / 110);
+      c.el.style.setProperty("--m", s.toFixed(3));
+    }
+  };
+  const schedule = () => { if (!frame.current) frame.current = requestAnimationFrame(paint); };
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const icon = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false, group = "", i = 0) => {
-    const s = arr.editing ? 1 : scale(key);
     return (
       <a key={key} href={href} title={label} aria-current={isActive ? "page" : undefined}
-        ref={(el) => { if (el) refs.current.set(key, el); else refs.current.delete(key); }}
         data-flip={group ? key : undefined}
         {...(group ? arr.bind(group, key) : {})}
         className={cn("relative flex flex-col items-center gap-1 rounded-2xl px-1 pb-1.5 pt-1", group && arr.look(key, i))}>
         {group && arr.ctrl(key, "-start-0.5")}
-        <span className={cn("relative flex size-11 items-center justify-center rounded-2xl shadow-sm transition-[background-color] duration-200",
-          isActive ? "bg-accent text-accent-fg" : pin ? "bg-warning/25 text-warning" : "bg-white/[0.07] text-sidebar-fg hover:bg-white/15")}
-          style={{ transform: `translateY(${-(s - 1) * 22}px) scale(${s})`, transition: "transform 140ms var(--ease-out)" }}>
+        <span data-mag className={cn("u-dock-icon relative flex size-11 items-center justify-center rounded-2xl shadow-sm",
+          isActive ? "bg-accent text-accent-fg" : pin ? "bg-warning/25 text-warning" : "bg-white/[0.07] text-sidebar-fg hover:bg-white/15")}>
           <Icon className="size-5" />
           <Badge n={badge} mini />
         </span>
@@ -492,8 +501,11 @@ function Dock({ active }: { active: string }) {
   };
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-3 z-40 flex justify-center">
-      <nav ref={dockRef} style={{ viewTransitionName: "nav" } as React.CSSProperties} onPointerMove={(e) => setPx(e.clientX)} onPointerLeave={() => setPx(null)}
-        className="pointer-events-auto flex items-end gap-1 rounded-[22px] border border-white/10 bg-sidebar/85 px-3 pt-2 shadow-2xl backdrop-blur-xl">
+      <nav ref={dockRef} style={{ viewTransitionName: "nav-bottom" } as React.CSSProperties}
+        onPointerEnter={(e) => { measure(); pointer.current = e.clientX; schedule(); }}
+        onPointerMove={(e) => { pointer.current = e.clientX; schedule(); }}
+        onPointerLeave={() => { pointer.current = null; schedule(); }}
+        className="pointer-events-auto flex items-end gap-1 rounded-[22px] border border-white/10 bg-sidebar/95 px-3 pt-2 shadow-2xl">
         <div className="mb-1.5 me-1 flex size-11 items-center justify-center font-display text-[17px] font-bold text-sidebar-strong" title={`UniOMR v${__APP_VERSION__} — Designed by Eng. Ali Ahmed Ali`}>U</div>
         {groups.map((g, gi) => (
           <div key={g.group} className="flex items-end">
