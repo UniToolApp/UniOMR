@@ -75,7 +75,11 @@ for _ in range(600):
     time.sleep(0.1)
 assert not st["running"] and st["done"] == len(ids + ids2) and st["failed"] == 0, st
 print("background grading in frozen engine: OK")
-st = call("scan.job_import", exam_id=exam["id"], files=[{**f, "name": "bg-" + f["name"]} for f in files[1:3]])
+new_files = []
+for i in range(10, 12):  # new sheets (identical images would be skipped as duplicates)
+    img, _ = make_scan(design, random_spec(layout, seed=i), dpi=150, seed=i)
+    new_files.append({"name": f"bg{i}.png", "data_base64": base64.b64encode(cv2.imencode(".png", img)[1].tobytes()).decode()})
+st = call("scan.job_import", exam_id=exam["id"], files=new_files)
 for _ in range(600):
     st = call("scan.job_status")
     if not st["running"]:
