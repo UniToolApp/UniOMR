@@ -303,6 +303,7 @@ export function ReportsPage({ examId }: { examId?: number }) {
   if (exams.error) return <ErrorPanel error={exams.error} onRetry={exams.reload} />;
   const items: { kind: string; title: TKey; hint: TKey; ext: "xlsx" | "pdf"; icon: typeof FileText }[] = [
     { kind: "excel", title: "rp.excel", hint: "rp.excelHint", ext: "xlsx", icon: FileSpreadsheet },
+    { kind: "excel_classic", title: "rp.excelClassic", hint: "rp.excelClassicHint", ext: "xlsx", icon: FileSpreadsheet },
     { kind: "results", title: "rp.results", hint: "rp.resultsHint", ext: "pdf", icon: FileText },
     { kind: "students", title: "rp.students", hint: "rp.studentsHint", ext: "pdf", icon: FileText },
     { kind: "questions", title: "rp.questions", hint: "rp.questionsHint", ext: "pdf", icon: FileText },
@@ -317,7 +318,9 @@ export function ReportsPage({ examId }: { examId?: number }) {
     try {
       const name = `${exam.name}-${kind}.${ext}`;
       const r = await saveGenerated(
-        (o) => (kind === "excel" ? api.reports.excel({ exam_id: exam.id, lang: rlang, ...o }) : api.reports.pdf({ exam_id: exam.id, kind, lang: rlang, ...o })),
+        (o) => (kind.startsWith("excel")
+          ? api.reports.excel({ exam_id: exam.id, lang: rlang, layout: kind === "excel" ? "remark" : "classic", ...o })
+          : api.reports.pdf({ exam_id: exam.id, kind, lang: rlang, ...o })),
         name, ext, ext === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       );
       if (r) toast("success", t("rp.done", { file: r.file_name }));

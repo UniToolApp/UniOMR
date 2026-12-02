@@ -101,7 +101,7 @@ def test_question_corrections_and_bonus(env):
     from openpyxl import load_workbook
     import base64
     import io
-    x = call(svc, "reports.excel", exam_id=exam["id"], lang="en", return_data=True)
+    x = call(svc, "reports.excel", exam_id=exam["id"], lang="en", return_data=True, layout="classic")
     wb = load_workbook(io.BytesIO(base64.b64decode(x["data_base64"])))
     assert "Item Analysis - A" in wb.sheetnames and "Item Analysis - B" in wb.sheetnames
     resp = wb["Student Responses"]

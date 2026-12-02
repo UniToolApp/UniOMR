@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "uniomr-engine"
-version = "0.17.7"
+version = "0.18.0"
 description = "UniOMR offline engine: sheet layout compiler, PDF generator, OMR recognition and local data store."
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -29,7 +29,7 @@ uniomr-engine = "uniomr.rpc.server:main"
 include = ["uniomr*"]
 
 [tool.setuptools.package-data]
-uniomr = ["assets/fonts/*", "db/*.sql"]
+uniomr = ["assets/fonts/*", "assets/*.xml", "db/*.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -110,13 +110,20 @@ class ReportsMixin:
         return out
 
     # ---------------------------------------------------------------- Excel
-    def reports_excel(self, exam_id: int, lang: str = "ar", out_path: str | None = None, return_data: bool = False) -> dict:
-        """Results workbook in the layout of Remark Office OMR's reports
-        (see ``excel_report.py``)."""
-        from .excel_report import build_workbook
-
+    def reports_excel(self, exam_id: int, lang: str = "ar", out_path: str | None = None, return_data: bool = False,
+                      layout: str = "remark") -> dict:
+        """Results workbook. ``layout="remark"``: identical to the Excel export
+        of Remark Office OMR's reports (``remark_xlsx.py``); ``"classic"``:
+        UniOMR's own workbook with forms, groups and similarity sheets
+        (``excel_report.py``)."""
         exam = self._report_ctx(exam_id)["exam"]
-        return self._deliver(build_workbook(self, exam_id, lang), exam, "results", "xlsx", out_path, return_data)
+        if layout == "classic":
+            from .excel_report import build_workbook
+
+            return self._deliver(build_workbook(self, exam_id, lang), exam, "results", "xlsx", out_path, return_data)
+        from .remark_xlsx import build_for_exam
+
+        return self._deliver(build_for_exam(self, exam_id, lang), exam, "remark", "xlsx", out_path, return_data)
 
     # ---------------------------------------------------------------- PDF
     def reports_pdf(self, exam_id: int, kind: str = "results", lang: str = "ar", paper_ids: list[int] | None = None,

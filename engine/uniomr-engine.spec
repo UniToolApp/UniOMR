@@ -9,6 +9,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, co
 root = Path(SPECPATH)
 datas = [
     (str(root / "uniomr" / "assets" / "fonts"), "uniomr/assets/fonts"),
+    (str(root / "uniomr" / "assets" / "remark_styles.xml"), "uniomr/assets"),
 ]
 datas += [(str(p), "uniomr/db") for p in (root / "uniomr" / "db").glob("[0-9][0-9][0-9]_*.sql")]
 datas += collect_data_files("reportlab")
