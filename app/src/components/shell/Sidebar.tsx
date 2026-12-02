@@ -2,7 +2,7 @@ import {
   BarChart3, Building2, ClipboardList, FileText, LayoutDashboard, LayoutTemplate, ArrowDownCircle, Moon, PenTool,
   RefreshCw, ScanLine, Search, Settings, Sun, Pin, ChevronsLeft, Minimize2, Check, Hand, Minus, Plus,
 } from "lucide-react";
-import { useArrangeDrag, useExitArrange, useFlip, useLongPress } from "@/lib/arrange";
+import { offsetWithin, useArrangeDrag, useExitArrange, useFlip, useLongPress } from "@/lib/arrange";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent } from "react";
 import { api } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
@@ -111,9 +111,9 @@ function useNavArrange(ref: React.RefObject<HTMLElement | null>) {
     const [g, k] = (el.dataset.arrange ?? "").split(":");
     if (g && k) drag.start(g, k);
   }, [setEditing, drag]));
-  useFlip(ref, drag.dragKey);
-  useExitArrange(editing, ref, useCallback(() => setEditing(false), [setEditing]));
   const groups = useMemo(() => orderedNav(prefs, editing), [prefs, editing]);
+  useFlip(ref, drag.dragKey, groups.map((g) => g.items.map((i) => i.key).join(",")).join("|"));
+  useExitArrange(editing, ref, useCallback(() => setEditing(false), [setEditing]));
   const bind = (group: string, key: string) => ({
     "data-arrange": `${group}:${key}`,
     draggable: false,
@@ -230,11 +230,13 @@ function VerticalBar({ active }: { active: string }) {
       const nav = navRef.current;
       const el = nav?.querySelector<HTMLElement>('a[aria-current="page"]');
       if (!nav || !el) return setPill(null);
-      const a = el.getBoundingClientRect(), b = nav.getBoundingClientRect();
-      setPill({ top: a.top - b.top + nav.scrollTop, height: a.height });
+      const o = offsetWithin(el, nav);
+      setPill({ top: o.y, height: o.h });
     };
     place();
-    const tm = setTimeout(() => { first.current = false; }, 50);
+    // The highlight jumps into place until the fonts are in, then glides.
+    let tm = 0;
+    void (document.fonts?.ready ?? Promise.resolve()).then(() => { tm = window.setTimeout(() => { first.current = false; }, 120); });
     const ro = new ResizeObserver(place);
     if (navRef.current) {
       ro.observe(navRef.current);
@@ -242,7 +244,7 @@ function VerticalBar({ active }: { active: string }) {
     }
     void document.fonts?.ready.then(place);
     window.addEventListener("resize", place);
-    return () => { clearTimeout(tm); ro.disconnect(); window.removeEventListener("resize", place); };
+    return () => { window.clearTimeout(tm); ro.disconnect(); window.removeEventListener("resize", place); };
   }, [active, update, mini, groups, pinned?.id]);
 
   // Drag the inner edge to resize; below the snap width it becomes icons-only.
@@ -392,16 +394,18 @@ function TopBar({ active }: { active: string }) {
       const nav = navRef.current;
       const el = nav?.querySelector<HTMLElement>('a[aria-current="page"]');
       if (!nav || !el) return setPill(null);
-      const a = el.getBoundingClientRect(), b = nav.getBoundingClientRect();
-      setPill({ left: a.left - b.left + nav.scrollLeft, width: a.width });
+      const o = offsetWithin(el, nav);
+      setPill({ left: o.x, width: o.w });
     };
     place();
-    const tm = setTimeout(() => { first.current = false; }, 50);
+    // The highlight jumps into place until the fonts are in, then glides.
+    let tm = 0;
+    void (document.fonts?.ready ?? Promise.resolve()).then(() => { tm = window.setTimeout(() => { first.current = false; }, 120); });
     const ro = new ResizeObserver(place);
     if (navRef.current) ro.observe(navRef.current);
     void document.fonts?.ready.then(place);
     window.addEventListener("resize", place);
-    return () => { clearTimeout(tm); ro.disconnect(); window.removeEventListener("resize", place); };
+    return () => { window.clearTimeout(tm); ro.disconnect(); window.removeEventListener("resize", place); };
   }, [active, mini, groups, pinned?.id]);
   const link = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false, group = "", i = 0) => (
     <span key={key} className="relative" {...(group ? { "data-flip": key } : {})}>
@@ -467,18 +471,34 @@ function Dock({ active }: { active: string }) {
   const frame = useRef(0);
   const pointer = useRef<number | null>(null);
   const measure = () => {
-    centers.current = [...(dockRef.current?.querySelectorAll<HTMLElement>("[data-mag]") ?? [])].map((el) => {
+    // Measure at rest (all icons at size 1) so the bump does not drift.
+    const els = [...(dockRef.current?.querySelectorAll<HTMLElement>("[data-mag]") ?? [])];
+    const rest = els.every((el) => (current.current.get(el) ?? 1) === 1);
+    if (!rest && centers.current.length) return;
+    centers.current = els.map((el) => {
       const r = el.getBoundingClientRect();
       return { el, x: r.left + r.width / 2 };
     });
   };
+  // Like the macOS dock: icons really grow (so neighbours move aside instead
+  // of being covered), following a gentle spring towards a cosine bump
+  // centred on the pointer. Centres are taken from the resting layout.
+  const current = useRef(new Map<HTMLElement, number>());
   const paint = () => {
     frame.current = 0;
     const x = pointer.current;
+    let moving = false;
     for (const c of centers.current) {
-      const s = x == null || arr.editing ? 1 : 1 + 0.5 * Math.max(0, 1 - Math.abs(x - c.x) / 110);
-      c.el.style.setProperty("--m", s.toFixed(3));
+      const d = x == null || arr.editing ? Infinity : Math.abs(x - c.x);
+      const target = d < 150 ? 1 + 0.62 * (Math.cos((d / 150) * Math.PI) + 1) / 2 : 1;
+      const now = current.current.get(c.el) ?? 1;
+      const next = now + (target - now) * 0.28;
+      const done = Math.abs(target - next) < 0.003;
+      current.current.set(c.el, done ? target : next);
+      c.el.style.setProperty("--m", (done ? target : next).toFixed(4));
+      if (!done) moving = true;
     }
+    if (moving) frame.current = requestAnimationFrame(paint);
   };
   const schedule = () => { if (!frame.current) frame.current = requestAnimationFrame(paint); };
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
@@ -489,7 +509,7 @@ function Dock({ active }: { active: string }) {
         {...(group ? arr.bind(group, key) : {})}
         className={cn("relative flex flex-col items-center gap-1 rounded-2xl px-1 pb-1.5 pt-1", group && arr.look(key, i))}>
         {group && arr.ctrl(key, "-start-0.5")}
-        <span data-mag className={cn("u-dock-icon relative flex size-11 items-center justify-center rounded-2xl shadow-sm",
+        <span data-mag className={cn("u-dock-icon relative flex items-center justify-center shadow-sm",
           isActive ? "bg-accent text-accent-fg" : pin ? "bg-warning/25 text-warning" : "bg-white/[0.07] text-sidebar-fg hover:bg-white/15")}>
           <Icon className="size-5" />
           <Badge n={badge} mini />
@@ -505,8 +525,11 @@ function Dock({ active }: { active: string }) {
         onPointerEnter={(e) => { measure(); pointer.current = e.clientX; schedule(); }}
         onPointerMove={(e) => { pointer.current = e.clientX; schedule(); }}
         onPointerLeave={() => { pointer.current = null; schedule(); }}
-        className="pointer-events-auto flex items-end gap-1 rounded-[22px] border border-white/10 bg-sidebar/95 px-3 pt-2 shadow-2xl">
-        <div className="mb-1.5 me-1 flex size-11 items-center justify-center font-display text-[17px] font-bold text-sidebar-strong" title={`UniOMR v${__APP_VERSION__} — Designed by Eng. Ali Ahmed Ali`}>U</div>
+        className="pointer-events-auto flex items-end gap-0.5 rounded-[22px] border border-white/10 bg-sidebar/95 px-3 pt-2 shadow-2xl">
+        <div className="mb-2 me-2 flex flex-col justify-end self-stretch leading-none" title={`UniOMR v${__APP_VERSION__} — Designed by Eng. Ali Ahmed Ali`}>
+          <span className="font-display text-[15px] font-bold tracking-tight text-sidebar-strong">UniOMR</span>
+          <span className="tabular mt-1 text-[9.5px] text-sidebar-muted" dir="ltr">v{__APP_VERSION__}</span>
+        </div>
         {groups.map((g, gi) => (
           <div key={g.group} className="flex items-end">
             {gi > 0 && <span className="mx-1.5 mb-3.5 h-8 w-px bg-white/10" />}

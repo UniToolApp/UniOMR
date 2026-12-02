@@ -99,7 +99,7 @@ function DashboardCards({ cards }: { cards: Record<CardKey, ReactNode> }) {
   }), []);
   const drag = useArrangeDrag(onMove);
   const lp = useLongPress(useCallback((el: HTMLElement) => { setEditing(true); drag.start("dash", el.dataset.arrange!.split(":")[1]); }, [drag]));
-  useFlip(ref, drag.dragKey);
+  useFlip(ref, drag.dragKey, `${state.order.join()}|${state.hidden.join()}|${editing}`);
   useExitArrange(editing, ref, useCallback(() => setEditing(false), []));
   const visible = state.order.filter((k) => !state.hidden.includes(k));
   return (

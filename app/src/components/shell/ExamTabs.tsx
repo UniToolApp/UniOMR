@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useFlip } from "@/lib/arrange";
+import { offsetWithin, useFlip } from "@/lib/arrange";
 import { api } from "@/lib/engine";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
@@ -38,14 +38,13 @@ export function ExamTabs({ route }: { route: string[] }) {
 
   const ref = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<number | null>(null);
-  useFlip(ref, drag == null ? null : String(drag));
+  useFlip(ref, drag == null ? null : String(drag), tabs.map((x) => x.id).join());
   const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current?.querySelector<HTMLElement>("[data-active]");
-    const box = ref.current?.getBoundingClientRect();
-    if (!el || !box) return setBar(null);
-    const r = el.getBoundingClientRect();
-    setBar({ left: r.left - box.left + (ref.current?.scrollLeft ?? 0), width: r.width });
+    if (!el || !ref.current) return setBar(null);
+    const o = offsetWithin(el, ref.current);
+    setBar({ left: o.x, width: o.w });
   }, [id, tabs, closing]);
 
   if (!onExamPage || tabs.length < 2) return null;

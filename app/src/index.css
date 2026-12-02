@@ -399,6 +399,7 @@ dialog.u-closing::backdrop { animation: u-fade 150ms ease-in reverse both; }
 .u-bd-dots { background-image: radial-gradient(color-mix(in srgb, var(--fg) 25%, transparent) 1px, transparent 1.3px); background-size: 6px 6px; }
 .u-bd-gradient { background-image: radial-gradient(circle at 85% 0%, color-mix(in srgb, var(--accent) 35%, transparent), transparent 70%); }
 
-/* Dock icons grow from their base (one CSS variable written per frame). */
-.u-dock-icon { --m: 1; transform: translateY(calc((1 - var(--m)) * 22px)) scale(var(--m)); transform-origin: 50% 100%;
-  transition: transform 120ms var(--ease-out), background-color 200ms; will-change: transform; }
+/* Dock icons really change size (layout makes room, like the macOS dock);
+   --m is driven by a small spring in JS, so no CSS transition is needed. */
+.u-dock-icon { --m: 1; width: calc(44px * var(--m)); height: calc(44px * var(--m)); border-radius: calc(14px * var(--m)); }
+.u-dock-icon > svg { width: calc(20px * var(--m)); height: calc(20px * var(--m)); }

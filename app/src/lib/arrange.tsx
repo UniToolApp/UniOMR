@@ -42,24 +42,44 @@ export function useLongPress(onLong: (el: HTMLElement, e: PointerEvent) => void,
 }
 
 /** FLIP: elements with [data-flip] inside the container glide from their
- *  previous place to the new one whenever the order changes. */
-export function useFlip(ref: RefObject<HTMLElement | null>, skip?: string | null) {
-  const pos = useRef(new Map<string, DOMRect>());
+ *  previous place to the new one, but ONLY when `order` (a signature of the
+ *  items' order) changed. Anything else that moves them (fonts loading, a
+ *  resize, zoom, the bar moving or shrinking) just updates the record, so
+ *  icons never fly around on their own. */
+export function useFlip(ref: RefObject<HTMLElement | null>, skip: string | null | undefined, order: string) {
+  const pos = useRef(new Map<string, { x: number; y: number }>());
+  const last = useRef(order);
   useLayoutEffect(() => {
+    const changed = last.current !== order;
+    last.current = order;
+    const zoom = parseFloat(getComputedStyle(document.documentElement).zoom || "1") || 1;
     const els = ref.current?.querySelectorAll<HTMLElement>("[data-flip]") ?? [];
-    const next = new Map<string, DOMRect>();
+    const next = new Map<string, { x: number; y: number }>();
     els.forEach((el) => {
       const k = el.dataset.flip!;
       const r = el.getBoundingClientRect();
-      next.set(k, r);
+      const p = { x: r.left / zoom, y: r.top / zoom };
+      next.set(k, p);
       const before = pos.current.get(k);
-      if (before && k !== skip && (Math.abs(before.left - r.left) > 1 || Math.abs(before.top - r.top) > 1)) {
-        el.animate([{ translate: `${before.left - r.left}px ${before.top - r.top}px` }, { translate: "0 0" }],
-          { duration: 280, easing: "cubic-bezier(0.22,1,0.36,1)" });
+      if (changed && before && k !== skip && (Math.abs(before.x - p.x) > 1 || Math.abs(before.y - p.y) > 1)) {
+        el.animate([{ translate: `${before.x - p.x}px ${before.y - p.y}px` }, { translate: "0 0" }],
+          { duration: 260, easing: "cubic-bezier(0.22,1,0.36,1)" });
       }
     });
     pos.current = next;
   });
+}
+
+/** Offset of `el` inside `box` in CSS pixels (unaffected by zoom or display
+ *  scaling, unlike getBoundingClientRect). */
+export function offsetWithin(el: HTMLElement, box: HTMLElement) {
+  let x = 0, y = 0;
+  for (let n: HTMLElement | null = el; n && n !== box; n = n.offsetParent as HTMLElement | null) {
+    x += n.offsetLeft;
+    y += n.offsetTop;
+    if (!box.contains(n.offsetParent)) break;
+  }
+  return { x, y, w: el.offsetWidth, h: el.offsetHeight };
 }
 
 /** While arranging: dragging an item over a sibling of the same group moves
