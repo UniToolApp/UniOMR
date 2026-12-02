@@ -1,131 +1,158 @@
 <div align="center">
 
-<img src="docs/assets/icon.png" width="128" alt="UniOMR icon" />
+<img src="docs/assets/banner.svg" alt="UniOMR: design, print, scan and grade bubble sheets, offline" width="100%">
 
-# UniOMR
+<br>
 
-**Offline OMR for universities: design bubble sheets, print, scan and grade, in Arabic or English.**
+**A complete exam-marking office that fits on your laptop and needs no internet.**
 
-**English** · [العربية](README.ar.md)
+Design an answer sheet, print it, scan the students' papers and get the marks, the statistics and the reports in minutes. The sheets are read by classical computer vision that knows where every bubble is, so nothing is guessed and nothing leaves the computer. Arabic first, English throughout.
 
-[![Latest release](https://img.shields.io/github/v/release/iraqi-man1/UniOMR?label=release&color=2e7d57)](https://github.com/iraqi-man1/UniOMR/releases/latest)
+[![Download for Windows](https://img.shields.io/badge/⬇_Download-Windows_installer-2e7d57?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/iraqi-man1/UniOMR/releases/latest)
+
+[![Release](https://img.shields.io/github/v/release/iraqi-man1/UniOMR?label=version&color=2e7d57)](https://github.com/iraqi-man1/UniOMR/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/iraqi-man1/UniOMR/total?color=c8963a)](https://github.com/iraqi-man1/UniOMR/releases)
 [![CI](https://github.com/iraqi-man1/UniOMR/actions/workflows/ci.yml/badge.svg)](https://github.com/iraqi-man1/UniOMR/actions/workflows/ci.yml)
-![Platform](https://img.shields.io/badge/platform-Windows-0f4a31)
+![Tauri](https://img.shields.io/badge/Tauri_2-Rust_desktop-FFC131?logo=tauri&logoColor=black)
+![React](https://img.shields.io/badge/React_19-TypeScript-3178C6?logo=react&logoColor=white)
+![Python](https://img.shields.io/badge/Python-OpenCV_engine-3776AB?logo=python&logoColor=white)
 ![Offline](https://img.shields.io/badge/100%25-offline-0f4a31)
+![Languages](https://img.shields.io/badge/UI-العربية_·_English-blueviolet)
 
-### [⬇️ Download for Windows](https://github.com/iraqi-man1/UniOMR/releases/latest)
-
-<img src="docs/assets/demo.gif" width="900" alt="From the built-in example to graded results in seconds" />
+<img src="docs/assets/gifs/scan-and-grade.gif" alt="Pressing Try an example: 24 sheets are read, graded in one click, and the results open with the grade distribution" width="100%">
 
 </div>
 
-## Try it in a minute
+---
 
-1. Download `UniOMR_x.y.z_x64-setup.exe` from the [latest release](https://github.com/iraqi-man1/UniOMR/releases/latest) and install it.
-2. Open UniOMR and press **Try an example** on the dashboard.
-3. It creates an example exam with 24 students, the answer key and 24 filled-in sheets (a few with problems to review), then reads them.
-4. Press **Grade**, then open **Results** and **Reports**.
+## Contents
 
-> Windows may show "Windows protected your PC" because the installer isn't code-signed yet: choose **More info → Run anyway**.
+- [UniOMR in motion](#-uniomr-in-motion)
+- [What you can do](#-what-you-can-do)
+- [How it works](#-how-it-works)
+- [Why this technology](#-why-this-technology)
+- [Get started](#-get-started)
+- [Build it yourself](#️-build-it-yourself)
+- [Project structure](#️-project-structure)
+- [Documentation](#-documentation)
 
 UniOMR = **Uni**versity + **O**ptical **M**ark **R**ecognition.
 
-## Features
+---
 
-- **Sheet designer**: drag-and-drop A4 bubble sheets with university header, logo, QR, student-ID grid, true/false and multiple-choice sections, live readability check and numbered PDF export.
-- **Scan & grade**: import PDF/TIFF/PNG/JPG by picking or dragging files; background recognition with live progress; rotated or upside-down pages handled; review only what needs a human.
-- **Answer grid**: one row per student, one cell per question, coloured by problem; click a cell to see the scanned sheet, type a letter to correct, Enter jumps to the next problem.
-- **Results & reports**: statistics, histogram, item analysis (difficulty, discrimination, point-biserial, KR-20), Remark-style Excel workbook, PDF result sheets, answer-similarity (cheating) report.
-- **Arabic first**: full RTL interface with Arabic sheets and reports; English available throughout.
-- **Built-in example**: one click creates a sample exam with students, an answer key and filled-in sheets to try everything.
-- **In-app updates** from GitHub Releases with checksum verification.
+## ✨ UniOMR in motion
 
-## Screenshots
+Every clip here is the real app reading real scanned sheets. Nothing is mocked.
 
-| Dashboard | Results |
+<table>
+<tr>
+<td width="50%"><img src="docs/assets/gifs/answer-grid.gif" alt="The answer grid: clicking a flagged cell shows the scanned bubbles, typing a letter corrects it, Enter jumps to the next problem"><br><b>Fix only what needs a human.</b> One row per student, one cell per question, coloured by problem. Click a cell to see the scanned bubbles, type a letter to correct it, press Enter for the next problem.</td>
+<td width="50%"><img src="docs/assets/gifs/designer.gif" alt="The sheet designer with a live A4 preview, zooming in on the bubbles"><br><b>Design the sheet you want.</b> University header and logo, QR code, student-ID grid, multiple-choice and true/false sections. A live A4 preview and a readability check before you print.</td>
+</tr>
+<tr>
+<td><img src="docs/assets/gifs/results.gif" alt="The results page: averages, pass rate, grade distribution and the student list"><br><b>Results the moment you grade.</b> Mean, median, pass rate, the grade distribution, the hardest questions and every student's mark, filterable and sortable.</td>
+<td><img src="docs/assets/gifs/reports.gif" alt="The reports page with the Excel workbook and PDF reports"><br><b>Reports ready to hand in.</b> An Excel workbook in the layout of Remark Office OMR (item analysis, KR-20, point-biserial), and PDF result lists and sheets, in Arabic or English.</td>
+</tr>
+<tr>
+<td><img src="docs/assets/gifs/navigation.gif" alt="Moving the navigation bar from the top to the side and to a macOS-style dock"><br><b>Your layout, your way.</b> Put the navigation on top, on either side or as a dock that magnifies under the pointer. Reorder the pages with a long press.</td>
+<td><img src="docs/assets/gifs/dark-mode.gif" alt="Switching the results page to the dark theme"><br><b>Easy on the eyes.</b> Light and dark themes, four accent colours, text size and density, all switched instantly with smooth cross-fades.</td>
+</tr>
+</table>
+
+---
+
+## 📝 What you can do
+
+| Area | What you get |
 |---|---|
-| <img src="docs/assets/screenshots/dashboard.png" alt="Dashboard" /> | <img src="docs/assets/screenshots/results.png" alt="Results" /> |
-| **Sheet designer** | **Reports** |
-| <img src="docs/assets/screenshots/designer.png" alt="Sheet designer" /> | <img src="docs/assets/screenshots/reports.png" alt="Reports" /> |
+| **Design sheets** | Drag-and-drop A4 bubble sheets: header and logo, QR, student-ID bubbles, multiple-choice and true/false sections with titles. Alignment guides, undo/redo, a readability self-check, and master or numbered PDF export. |
+| **Use existing sheets** | Sheets not made by UniOMR work too: upload a blank copy and drag a box over each block of bubbles. Scans are aligned to it by feature matching. |
+| **Scan & grade** | Drop in PDF, TIFF, PNG or JPG files. Recognition runs in the background with live progress; rotated or upside-down pages are handled; duplicates and missing markers are caught. |
+| **Answer key** | Scan the model-answer sheet and its answers become the key. Exam versions A–D, several correct answers, "marks for everyone", cancelled questions, bonus marks and negative marking. |
+| **Review** | The answer grid shows only what needs a human: two marks, faint marks, blank answers and student-ID problems, each next to the scanned bubbles. |
+| **Results** | Scores, grades, ranking, mean, median, standard deviation, pass rate, histogram, question difficulty and discrimination, option distribution and answer-similarity (cheating) checks. |
+| **Reports** | Excel workbook identical in layout to Remark Office OMR (grades, responses, item analysis, KR-20/KR-21, grade distribution), plus PDF result lists, individual sheets and statistics. |
+| **Students & exams** | Import class lists from Excel or CSV with Arabic or English headers, organise exams in folders by year and term, open several exams as tabs. |
+| **Your interface** | Navigation on any edge or as a dock, page order and visibility, focus mode (F11), right-click menus, keyboard shortcuts (`?`), touchpad swipe back and forward. |
+| **Your data, safe** | A local SQLite database, backup and restore, an activity log and in-app updates with checksum verification. No cloud, no accounts. |
 
-## User guide
+---
 
-A step-by-step guide with screenshots (Arabic): **[docs/GUIDE.ar.md](docs/GUIDE.ar.md)**.
-Student list template: [`samples/students-template.xlsx`](samples/students-template.xlsx) · [`.csv`](samples/students-template.csv).
-Found a problem or have an idea? [Open an issue](https://github.com/iraqi-man1/UniOMR/issues/new/choose).
+## 🔧 How it works
 
-## How it works
+```mermaid
+flowchart LR
+    subgraph UI["Desktop app (React + TypeScript)"]
+        D[Sheet designer] --> L[Layout<br/>every bubble's position]
+        G[Answer grid · results<br/>reports]
+    end
+    L -- "PDF" --> P[Printed sheets]
+    P -- "scanned PDF / images" --> R
+    L --> R
+    subgraph ENG["Engine (Python, JSON-RPC)"]
+        R[Reader<br/>OpenCV] --> S[Grading<br/>key · policies]
+        S --> A[Statistics<br/>item analysis]
+        A --> X[Excel · PDF]
+        DB[(SQLite)]
+    end
+    S --> G
+    A --> G
+```
 
-1. **University profile**: names and logo.
-2. **Design** a sheet (or register an existing one) and print it.
-3. **Scan & grade**: load the student list, scan the model-answer sheet, drop in the students' sheets, fix the flagged ones, then press **Grade**.
-4. **Results / Reports**: analyse and export to Excel or PDF.
+1. **The designer compiles a layout.** Each sheet becomes a precise map of every bubble. The printed PDF is drawn from that map.
+2. **The reader samples the same map.** Scans are aligned by the corner markers, the bubbles are measured where the layout says they are, and unclear marks are flagged rather than guessed. The PDF and the reader can't disagree.
+3. **The engine grades and analyses.** The answer key and the marking policies give each student's score; the statistics and the reports are computed from the same data, all on this computer.
 
-Everything stays on the computer: a local SQLite database, no cloud, no network calls, no machine learning.
-The sheet designer compiles each template into a layout with the exact position of every bubble; the PDF is
-drawn from that layout and the classical-CV reader samples from it, so they can't disagree.
+---
+
+## 💡 Why this technology
+
+| Choice | Why |
+|---|---|
+| **Tauri 2 (Rust)** | A small, fast Windows installer instead of a heavy browser bundle, with the engine bundled as a sidecar. |
+| **React + TypeScript + Tailwind** | A large interface with many pages, kept reliable by types. Every string is translated into Arabic and checked. |
+| **Python engine** | All the logic in one tested place (270+ tests, including synthetic scan round trips and a full workflow), reachable over JSON-RPC. |
+| **OpenCV, no machine learning** | Classical computer vision is predictable and explainable: the same sheet always gives the same answer, and every decision can be shown. |
+| **ReportLab + Arabic shaping** | Sheets and reports with correct right-to-left Arabic text, printed at exact sizes. |
+| **Offline first** | No accounts, no cloud, no network calls. Exam data stays on the computer it was scanned on. |
+
+---
+
+## 🚀 Get started
+
+1. **Download** the installer from the [Releases page](https://github.com/iraqi-man1/UniOMR/releases/latest) and run it (Windows 10/11, 64-bit). It isn't code-signed yet, so SmartScreen may ask: choose *More info* then *Run anyway*.
+2. **Try an example.** Press **Try an example** on the dashboard: it creates an exam with 24 students, the answer key and 24 filled-in sheets (a few with problems to review), then reads them.
+3. **Grade.** Press **Grade**, then open **Results** and **Reports**.
+4. **Make it yours.** Enter your university profile, design a sheet, print it at **100 % / Actual size** on plain white A4, and scan your students' papers.
+
+A step-by-step guide with screenshots (Arabic): **[docs/GUIDE.ar.md](docs/GUIDE.ar.md)**. Student list template: [`samples/students-template.xlsx`](samples/students-template.xlsx) · [`.csv`](samples/students-template.csv).
 
 <details>
-<summary><b>Module overview</b></summary>
+<summary><b>Keyboard shortcuts</b></summary>
 
-| Module | What it does |
+| Action | Keys |
 |---|---|
-| University profile | Names (two languages), college, department, faculty, exam header, contact, logo (PNG/JPG/SVG) |
-| Sheet designer & templates | Simple tabs (Elements / Look / Advanced): one-click switches for logo, university name, QR, ID bubbles and every student field; sheet language (Arabic / English / both); margins, header alignment, bubble size, text size, frames and thickness, rounded corners; drag & resize with pink alignment guides (same height / width), Ctrl+wheel zoom, undo/redo, live validation, readability self-check, master or numbered PDF export |
-| Existing (old) sheets | Use answer sheets not made by UniOMR: upload a blank copy, drag a rectangle over each block of bubbles (questions, options, ID digits) and line up the live preview; scans are aligned to the blank copy by feature matching (ORB + RANSAC, ECC refinement, per-area template matching) and printed letters inside bubbles are subtracted automatically; badly matching scans go to review |
-| Versions & corrections | Exam forms A–D with one key each (read from the sheet); per-question "marks for everyone" / cancel / several correct answers; bonus marks; automatic regrade |
-| Updates | In-app list of versions with release notes; download, checksum verification and install of new versions from GitHub Releases |
-| Students | Excel/CSV import with Arabic/English header detection, preview, duplicate handling; add/edit/delete |
-| Examinations | Created from a template (layout locked), answer key editor (multi-accept, per-question marks, paste), negative marking, unanswered and multiple-mark policies, grading scale, pass mark, enrolment, duplication, exam-specific sheet printing |
-| Scan & grade | Import PDF/TIFF/PNG/JPG (multi-page), batch processing with progress and retry, student-ID matching, duplicate image/sheet/student detection, missing-marker detection |
-| Model answer sheet | Step 1 of Scan & Grade: scan the sheet filled with the correct answers (ورقة الحل النموذجي); its answers are shown for confirmation and become the answer key for all papers |
-| Answer grid | Remark-style table: one row per student, one cell per question, coloured by problem (two or more answers, unclear mark, student-ID problem, blank, corrected); click a cell or type A–E to correct; approve ready papers in one click |
-| Manual review | Aligned scan with detected answers highlighted, click-to-correct, student reassignment, approve & next, recognition debug overlay, use a paper as the answer key |
-| Results | Scores, grades, ranking, mean/median/std/high/low/pass rate, histogram, question difficulty & discrimination, option distribution, most difficult / most-missed questions, search and department filter |
-| Reports | Excel workbook in the layout of Remark Office OMR (student grades, student responses with the answer key, item analysis with point-biserial, test statistics with KR-20/KR-21, grade distribution); PDF result list, individual result sheets, question analysis, statistics (Arabic or English) |
-| Settings | Language, theme, backup/restore, activity log, recognition thresholds and calibration from reviewed papers |
-
+| Search everything | Ctrl+K |
+| All shortcuts | `?` |
+| Focus mode | F11 · Esc to leave |
+| Text size | Ctrl+= · Ctrl+− · Ctrl+0 |
+| Back / forward | Alt+← · Alt+→ · two-finger swipe |
+| Answer grid: set a letter / add a letter | A–E · Shift+A–E |
+| Answer grid: next / previous problem | Enter · Shift+Enter |
+| Answer grid: move / blank | arrow keys · Space |
+| Designer: select all, undo, redo | Ctrl+A · Ctrl+Z · Ctrl+Y |
+| Designer: copy, paste, duplicate, delete | Ctrl+C · Ctrl+V · Ctrl+D · Del |
+| Designer: nudge / zoom | arrow keys · Ctrl+wheel |
 
 </details>
 
-## Repository layout
+What changed in each version: **[CHANGELOG.md](CHANGELOG.md)** and the [release notes](https://github.com/iraqi-man1/UniOMR/releases).
 
-```
-engine/            Python engine (all logic; no UI)
-  uniomr/design/   design model, layout compiler, auto-arrange
-  uniomr/pdf/      ReportLab renderer, Arabic shaping, PDFium rasteriser
-  uniomr/omr/      recognition (OpenCV)
-  uniomr/services/ students, exams, scanning, grading, reports (JSON-RPC methods)
-  uniomr/rpc/      stdio server (Tauri) + localhost HTTP bridge (dev only)
-  uniomr/db/       SQLite schema and migrations
-  tests/           270+ tests incl. synthetic scan round trips and a full workflow
-app/               React + TypeScript + Tailwind UI
-  src-tauri/       Tauri 2 shell (spawns the engine sidecar)
-docs/              research, architecture, roadmap & risks, validation
-scripts/           engine sidecar build (PyInstaller)
-```
+---
 
-## Run as a local website (simplest)
+## 🛠️ Build it yourself
 
-The whole app can run in a normal browser on this computer, with no Tauri build:
-
-```bash
-pip install -e engine
-```
-
-```bash
-./scripts/start-web.sh
-```
-
-On Windows, double-click `scripts\start-web.bat`. Both build the UI on first run (needs Node), start the
-engine on `http://127.0.0.1:8765` and open the browser. The server binds to localhost only, so it isn't
-reachable from other computers and no internet connection is needed. Data is stored in the same app-data
-folder as the desktop app (override with `--data-dir`).
-
-## Development
-
-Requirements: Python ≥ 3.10, Node ≥ 20, Rust (for the desktop shell).
+Requires **Python 3.10+**, **Node 20+** and, for the desktop app, **Rust**.
 
 ```bash
 pip install -e "engine[dev]"
@@ -135,39 +162,31 @@ pip install -e "engine[dev]"
 cd engine && python -m pytest -q
 ```
 
-To run the UI in a browser, open two terminals. In the first, start the engine
-in dev mode (localhost-only HTTP bridge; data goes to `.uniomr-dev-data/`):
+### Run in a browser
+
+The whole app runs in a normal browser on this computer, with no Tauri build. On Windows double-click `scripts\start-web.bat`, elsewhere:
+
+```bash
+./scripts/start-web.sh
+```
+
+It builds the interface on first run, starts the engine on `http://127.0.0.1:8765` (localhost only) and opens the browser.
+
+### Develop the interface
+
+In one terminal start the engine (data goes to `.uniomr-dev-data/`), in a second start Vite, then open http://127.0.0.1:5173:
 
 ```bash
 cd app && npm install && npm run engine:dev
 ```
 
-In the second, start Vite:
-
 ```bash
 cd app && npm run dev
 ```
 
-Then open http://127.0.0.1:5173.
+### Build the Windows installer
 
-## Typical workflow
-
-1. **University Profile**: enter names and upload the logo.
-2. **Templates / Sheet Designer**: create a sheet (questions, options, layout) and run the readability check.
-3. **Students**: import the class list from Excel/CSV.
-4. **Examinations**: create an exam from the template, enter the answer key and marking policy, enrol students, print the sheets (numbered).
-5. **Scan & Grade**: import the scanned PDF/images; papers are recognised and graded automatically; review the flagged ones.
-6. **Results / Reports**: analyse and export to Excel or PDF.
-
-To run as a desktop app with the engine from source:
-
-```bash
-cd app && UNIOMR_ENGINE_PYTHON=python npm run tauri dev
-```
-
-## Building the Windows installer
-
-Run on Windows:
+On Windows:
 
 ```powershell
 pip install -e engine pyinstaller
@@ -181,23 +200,53 @@ pip install -e engine pyinstaller
 cd app; npm install; npm run tauri build
 ```
 
-`build-engine` freezes the engine into
-`app/src-tauri/engine-bin/` (a one-folder build that starts in well under a
-second), which Tauri bundles as a resource. The output is an NSIS installer (Arabic and English) and
-an MSI. The packaged app stores data in `%APPDATA%\edu.uniomr.desktop\`.
+`build-engine` freezes the engine into `app/src-tauri/engine-bin/`, which Tauri bundles. The output is an NSIS installer (Arabic and English) and an MSI. Data is stored in `%APPDATA%\edu.uniomr.desktop\`. Every push builds the installers in CI, and a new version publishes a release.
 
-## Printing guidance
+---
 
-Print at **100% / Actual size**, never "Fit to page", on plain white A4. Keep
-the four corner squares clean and unfolded: the top-left bullseye tells the
-scanner which way up the page is.
+## 🗂️ Project structure
 
-## Documentation
+```
+├── engine/               Python engine: all the logic, no UI
+│   ├── uniomr/design/    sheet model, layout compiler, auto-arrange
+│   ├── uniomr/pdf/       ReportLab renderer, Arabic shaping, PDFium rasteriser
+│   ├── uniomr/omr/       recognition (OpenCV)
+│   ├── uniomr/services/  students, exams, scanning, grading, reports
+│   ├── uniomr/rpc/       stdio server (Tauri) and localhost HTTP bridge
+│   ├── uniomr/db/        SQLite schema and migrations
+│   └── tests/            270+ tests, synthetic scans and a full workflow
+├── app/                  React + TypeScript + Tailwind interface
+│   └── src-tauri/        Tauri 2 shell that starts the engine
+├── docs/                 guide, architecture, research, roadmap, validation
+├── samples/              student-list templates
+└── scripts/              engine build, browser mode
+```
 
-* [docs/RESEARCH.md](docs/RESEARCH.md): survey of OMRChecker, OMRFlow,
-  FormScanner and AMC, the reuse decision, and dependency licences.
-* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components, the layout
-  contract, the recognition pipeline and the data model.
-* [docs/ROADMAP.md](docs/ROADMAP.md): phases, status and technical risks.
-* [docs/VALIDATION.md](docs/VALIDATION.md): the recognition test matrix and
-  what it does and doesn't prove.
+---
+
+## 📚 Documentation
+
+- [User guide (Arabic)](docs/GUIDE.ar.md)
+- [Architecture: the layout contract, the recognition pipeline, the data model](docs/ARCHITECTURE.md)
+- [Research: OMRChecker, FormScanner, AMC and the reuse decision; licences](docs/RESEARCH.md)
+- [Roadmap and technical risks](docs/ROADMAP.md)
+- [Validation: the recognition test matrix](docs/VALIDATION.md)
+- Found a problem or have an idea? [Open an issue](https://github.com/iraqi-man1/UniOMR/issues/new/choose).
+
+---
+
+<details>
+<summary><b>نبذة بالعربي</b></summary>
+
+<div dir="rtl">
+
+**UniOMR** برنامج لويندوز يشتغل بدون إنترنت لتصحيح الامتحانات الجامعية بأوراق الإجابة (الببلز). تصمّم الورقة بشعار الجامعة، تطبعها، تمسح أوراق الطلاب، والبرنامج يقرأها ويصحّحها ويطلّع النتائج والإحصائيات وتحليل الأسئلة، ومصنّف إكسل بنفس تنسيق Remark، وتقارير PDF بالعربي أو الإنكليزي. كل البيانات تبقى على الحاسبة. التفاصيل الكاملة بالعربي: **[README.ar.md](README.ar.md)**.
+
+</div>
+</details>
+
+<div align="center">
+
+**Designed and built by [Ali Ahmed](https://github.com/iraqi-man1)** · Computer engineer from Iraq
+
+</div>

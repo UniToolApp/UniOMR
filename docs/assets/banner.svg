@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-label="UniOMR — design, print, scan and grade bubble sheets, offline">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#06140d"/>
+      <stop offset="0.55" stop-color="#0b2418"/>
+      <stop offset="1" stop-color="#12321f"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.74" cy="0.45" r="0.5">
+      <stop offset="0" stop-color="#4fb987" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#4fb987" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f3dfb4"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#c8963a"/>
+      <stop offset="1" stop-color="#f0c674"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5fe0a0" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#5fe0a0" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#5fe0a0" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1.5" fill="#ffffff" fill-opacity="0.05"/>
+    </pattern>
+    <clipPath id="r"><rect width="1200" height="340" rx="22"/></clipPath>
+    <clipPath id="sheet"><rect x="740" y="40" width="250" height="262" rx="10"/></clipPath>
+    <style>
+      .t1 { font: 700 64px 'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif; letter-spacing: -1.5px; }
+      .t2 { font: 500 21px 'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif; fill: #cfe3d7; }
+      .ar { font: 600 20px 'Segoe UI', Tahoma, 'Noto Naskh Arabic', Arial, sans-serif; fill: #f0c674; }
+      .chip { font: 600 13px 'Cascadia Code', Consolas, 'SFMono-Regular', Menlo, monospace; letter-spacing: 1.4px; fill: #bfe6cf; }
+      .qn { font: 600 12px Consolas, Menlo, monospace; fill: #6b7f74; }
+      .lt { font: 600 10px 'Segoe UI', Arial, sans-serif; fill: #8a9a90; text-anchor: middle; }
+      .bub { fill: none; stroke: #9fb0a6; stroke-width: 1.4; }
+      .fill { fill: #13261b; opacity: 0; transform-box: fill-box; transform-origin: center; animation: ink 6s ease-out infinite both; }
+      .mark { font: 700 16px 'Segoe UI', Arial, sans-serif; opacity: 0; animation: tick 6s ease-out infinite both; }
+      .ok { fill: #2e9e64; } .bad { fill: #d65151; }
+      .beam { animation: sweep 6s cubic-bezier(.45,0,.55,1) infinite; }
+      .score { animation: pop 6s ease-out infinite both; transform-box: fill-box; transform-origin: center; }
+      .fade { animation: up 1s cubic-bezier(.2,.7,.2,1) both; } .d1 { animation-delay: .15s; } .d2 { animation-delay: .3s; } .d3 { animation-delay: .45s; }
+      @keyframes ink { 0% { opacity: 0; transform: scale(.3); } 4%, 88% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+      @keyframes tick { 0%, 2% { opacity: 0; } 6%, 88% { opacity: 1; } 100% { opacity: 0; } }
+      @keyframes sweep { 0%, 42% { transform: translateY(-40px); opacity: 0; } 45% { opacity: 1; } 70% { transform: translateY(280px); opacity: 1; } 72%, 100% { transform: translateY(280px); opacity: 0; } }
+      @keyframes pop { 0%, 70% { opacity: 0; transform: scale(.7); } 75%, 92% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+      @keyframes up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+    </style>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect width="1200" height="340" fill="url(#bg)"/>
+    <rect width="1200" height="340" fill="url(#dots)"/>
+    <rect width="1200" height="340" fill="url(#glow)"/>
+
+    <g class="fade">
+      <rect x="64" y="58" width="62" height="62" rx="16" fill="#1f6b46"/>
+      <rect x="64" y="58" width="62" height="62" rx="16" fill="none" stroke="#f0c674" stroke-opacity="0.55"/>
+      <g fill="#ffffff"><circle cx="84" cy="78" r="6"/><circle cx="106" cy="78" r="6" fill-opacity="0.35"/><circle cx="84" cy="100" r="6" fill-opacity="0.35"/><circle cx="106" cy="100" r="6"/></g>
+    </g>
+    <text x="144" y="112" class="t1 fade d1" fill="url(#title)">UniOMR</text>
+    <rect x="64" y="140" width="96" height="4" rx="2" fill="url(#gold)" class="fade d1"/>
+    <text x="64" y="182" class="t2 fade d2">Design, print, scan and grade bubble sheets.</text>
+    <text x="64" y="210" class="t2 fade d2">Item analysis, Excel and PDF reports, all offline.</text>
+    <text x="64" y="248" class="ar fade d3">صمّم ورقة الإجابة، اطبعها، امسحها وصحّحها — بدون إنترنت</text>
+
+    <g class="fade d3">
+      <rect x="64" y="272" width="118" height="30" rx="15" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="123" y="292" class="chip" text-anchor="middle">OFFLINE</text>
+      <rect x="192" y="272" width="138" height="30" rx="15" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="261" y="292" class="chip" text-anchor="middle">عربي · ENGLISH</text>
+      <rect x="340" y="272" width="118" height="30" rx="15" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="399" y="292" class="chip" text-anchor="middle">WINDOWS</text>
+    </g>
+
+    <g>
+      <rect x="748" y="48" width="250" height="262" rx="10" fill="#000" fill-opacity="0.35"/>
+      <rect x="740" y="40" width="250" height="262" rx="10" fill="#f7f5ef"/>
+      <rect x="740" y="40" width="250" height="22" rx="10" fill="#1f6b46"/>
+      <rect x="740" y="52" width="250" height="10" fill="#1f6b46"/>
+      <text x="756" y="56" style="font: 700 11px 'Segoe UI', Arial, sans-serif; fill: #f3dfb4; letter-spacing: 1px">ANSWER SHEET · A</text>
+      <rect x="748" y="46" width="8" height="8" fill="#13261b" transform="translate(228 0)"/>
+      <text x="764" y="83" class="qn">01</text><circle cx="806" cy="78" r="10" class="bub"/><text x="806" y="82" class="lt">A</text><circle cx="840" cy="78" r="10" class="bub"/><text x="840" y="82" class="lt">B</text><circle cx="840" cy="78" r="10" class="fill" style="animation-delay:0.35s"/><circle cx="874" cy="78" r="10" class="bub"/><text x="874" y="82" class="lt">C</text><circle cx="908" cy="78" r="10" class="bub"/><text x="908" y="82" class="lt">D</text><text x="960" y="83" class="mark ok" style="animation-delay:3.20s">✓</text><text x="764" y="109" class="qn">02</text><circle cx="806" cy="104" r="10" class="bub"/><text x="806" y="108" class="lt">A</text><circle cx="840" cy="104" r="10" class="bub"/><text x="840" y="108" class="lt">B</text><circle cx="874" cy="104" r="10" class="bub"/><text x="874" y="108" class="lt">C</text><circle cx="908" cy="104" r="10" class="bub"/><text x="908" y="108" class="lt">D</text><circle cx="908" cy="104" r="10" class="fill" style="animation-delay:0.67s"/><text x="960" y="109" class="mark ok" style="animation-delay:3.32s">✓</text><text x="764" y="135" class="qn">03</text><circle cx="806" cy="130" r="10" class="bub"/><text x="806" y="134" class="lt">A</text><circle cx="806" cy="130" r="10" class="fill" style="animation-delay:0.99s"/><circle cx="840" cy="130" r="10" class="bub"/><text x="840" y="134" class="lt">B</text><circle cx="874" cy="130" r="10" class="bub"/><text x="874" y="134" class="lt">C</text><circle cx="908" cy="130" r="10" class="bub"/><text x="908" y="134" class="lt">D</text><text x="960" y="135" class="mark ok" style="animation-delay:3.44s">✓</text><text x="764" y="161" class="qn">04</text><circle cx="806" cy="156" r="10" class="bub"/><text x="806" y="160" class="lt">A</text><circle cx="840" cy="156" r="10" class="bub"/><text x="840" y="160" class="lt">B</text><circle cx="874" cy="156" r="10" class="bub"/><text x="874" y="160" class="lt">C</text><circle cx="874" cy="156" r="10" class="fill" style="animation-delay:1.31s"/><circle cx="908" cy="156" r="10" class="bub"/><text x="908" y="160" class="lt">D</text><text x="960" y="161" class="mark ok" style="animation-delay:3.56s">✓</text><text x="764" y="187" class="qn">05</text><circle cx="806" cy="182" r="10" class="bub"/><text x="806" y="186" class="lt">A</text><circle cx="840" cy="182" r="10" class="bub"/><text x="840" y="186" class="lt">B</text><circle cx="840" cy="182" r="10" class="fill" style="animation-delay:1.63s"/><circle cx="874" cy="182" r="10" class="bub"/><text x="874" y="186" class="lt">C</text><circle cx="908" cy="182" r="10" class="bub"/><text x="908" y="186" class="lt">D</text><text x="960" y="187" class="mark ok" style="animation-delay:3.68s">✓</text><text x="764" y="213" class="qn">06</text><circle cx="806" cy="208" r="10" class="bub"/><text x="806" y="212" class="lt">A</text><circle cx="840" cy="208" r="10" class="bub"/><text x="840" y="212" class="lt">B</text><circle cx="874" cy="208" r="10" class="bub"/><text x="874" y="212" class="lt">C</text><circle cx="908" cy="208" r="10" class="bub"/><text x="908" y="212" class="lt">D</text><circle cx="908" cy="208" r="10" class="fill" style="animation-delay:1.95s"/><text x="960" y="213" class="mark bad" style="animation-delay:3.80s">✗</text><text x="764" y="239" class="qn">07</text><circle cx="806" cy="234" r="10" class="bub"/><text x="806" y="238" class="lt">A</text><circle cx="806" cy="234" r="10" class="fill" style="animation-delay:2.27s"/><circle cx="840" cy="234" r="10" class="bub"/><text x="840" y="238" class="lt">B</text><circle cx="874" cy="234" r="10" class="bub"/><text x="874" y="238" class="lt">C</text><circle cx="908" cy="234" r="10" class="bub"/><text x="908" y="238" class="lt">D</text><text x="960" y="239" class="mark ok" style="animation-delay:3.92s">✓</text><text x="764" y="265" class="qn">08</text><circle cx="806" cy="260" r="10" class="bub"/><text x="806" y="264" class="lt">A</text><circle cx="840" cy="260" r="10" class="bub"/><text x="840" y="264" class="lt">B</text><circle cx="874" cy="260" r="10" class="bub"/><text x="874" y="264" class="lt">C</text><circle cx="874" cy="260" r="10" class="fill" style="animation-delay:2.59s"/><circle cx="908" cy="260" r="10" class="bub"/><text x="908" y="264" class="lt">D</text><text x="960" y="265" class="mark ok" style="animation-delay:4.04s">✓</text>
+      <g clip-path="url(#sheet)"><rect x="740" y="40" width="250" height="34" fill="url(#beam)" class="beam"/></g>
+    </g>
+
+    <g class="score">
+      <rect x="1018" y="118" width="134" height="96" rx="16" fill="#0f2a1c" stroke="#f0c674" stroke-opacity="0.6"/>
+      <text x="1085" y="160" text-anchor="middle" style="font: 700 34px 'Segoe UI', Arial, sans-serif; fill: #ffffff">7/8</text>
+      <text x="1085" y="190" text-anchor="middle" style="font: 600 13px 'Segoe UI', Arial, sans-serif; fill: #8fd3ad; letter-spacing: 1px">87.5% · PASS</text>
+    </g>
+  </g>
+</svg>

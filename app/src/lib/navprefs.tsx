@@ -12,15 +12,21 @@ export interface NavPrefs {
   order: Record<string, string[]>; // group -> item keys in the user's order
   hidden: string[];
   pinLast: boolean;
+  layout?: number; // saved-layout version (see load)
 }
 
-export const NAV_DEFAULTS: NavPrefs = { position: "start", size: "full", width: 240, order: {}, hidden: [], pinLast: true };
+export const NAV_DEFAULTS: NavPrefs = { position: "top", size: "full", width: 240, order: {}, hidden: [], pinLast: true, layout: 2 };
 export const NAV_WIDTH = { min: 200, max: 340, mini: 68, snap: 150 };
 const KEY = "uniomr.nav";
 
 function load(): NavPrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
+    // v0.21.4 made the top bar the default; move older saved layouts there once.
+    if (raw.layout !== 2) {
+      raw.position = "top";
+      raw.layout = 2;
+    }
     return { ...NAV_DEFAULTS, ...raw };
   } catch {
     return NAV_DEFAULTS;
