@@ -23,7 +23,7 @@ const splashStart = performance.now();
 function hideSplash() {
   const el = document.getElementById("splash");
   if (!el) return;
-  const wait = Math.max(0, 900 - (performance.now() - splashStart));
+  const wait = Math.max(0, 1500 - (performance.now() - splashStart));
   const go = () => { el.classList.add("gone"); setTimeout(() => el.remove(), 450); };
   setTimeout(() => (document.fonts?.ready ?? Promise.resolve()).then(go, go), wait);
 }

@@ -1,17 +1,63 @@
+<div align="center">
+
+<img src="docs/assets/icon.png" width="128" alt="UniOMR icon" />
+
 # UniOMR
 
-An offline desktop application for universities to design OMR bubble sheets,
-print them, scan completed papers, and grade examinations. It supports Arabic
-(RTL) and English.
+**تصميم أوراق الامتحانات وتصحيحها آلياً للجامعات، بدون إنترنت.**<br/>
+Offline OMR for universities: design bubble sheets, print, scan and grade in Arabic or English.
 
-* **100% local.** No cloud, accounts, network calls or machine learning. Data
-  lives in a local SQLite database.
-* **Machine-readable by design.** The sheet designer compiles every template
-  into a layout definition with the exact position of every bubble. The PDF is
-  drawn from that layout and the classical-CV reader samples from it, so they
-  can't disagree.
+[![Latest release](https://img.shields.io/github/v/release/iraqi-man1/ROO-ENG?label=release&color=2e7d57)](https://github.com/iraqi-man1/ROO-ENG/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/iraqi-man1/ROO-ENG/total?color=c8963a)](https://github.com/iraqi-man1/ROO-ENG/releases)
+[![CI](https://github.com/iraqi-man1/ROO-ENG/actions/workflows/ci.yml/badge.svg)](https://github.com/iraqi-man1/ROO-ENG/actions/workflows/ci.yml)
+![Platform](https://img.shields.io/badge/platform-Windows-0f4a31)
+![Offline](https://img.shields.io/badge/100%25-offline-0f4a31)
 
-## Status: all nine phases implemented
+### [⬇️ تحميل آخر إصدار لويندوز — Download for Windows](https://github.com/iraqi-man1/ROO-ENG/releases/latest)
+
+<img src="docs/assets/screenshots/scan.png" width="900" alt="Scan and grade" />
+
+</div>
+
+## نبذة
+
+برنامج سطح مكتب يشتغل بالكامل على حاسوبك، بدون إنترنت ولا حسابات. تصمم بيه ورقة الإجابة، وتطبعها، وتمسح أوراق الطلاب بالماسح الضوئي، والبرنامج يقرا التظليل ويصحح ويطلع النتائج والتقارير بالعربي أو الإنكليزي.
+
+- **سريع:** يقرا مئات الأوراق بالدقيقة بالخلفية، وتگدر تشتغل بباقي البرنامج وهو يقرا (مجرّب على 700+ ورقة).
+- **دقيق:** كل ورقة يعرف مكان كل فقاعة بيها بالضبط. والأوراق المايلة أو المقلوبة تنقرا، والتظليل المزدوج أو غير الواضح يتعلم عليه حتى تراجعه.
+- **مرن:** يدعم نماذج A–D، وأكثر من مرحلة أو شعبة، وأوراق قديمة مو مصممة بالبرنامج، وأسئلة صح وخطأ.
+- **تقارير كاملة:** ملف Excel بنفس تنسيق Remark Office، وكشوف PDF، وتحليل الأسئلة، وكشف تشابه الإجابات.
+
+## Features
+
+- **Sheet designer**: drag-and-drop A4 bubble sheets with university header, logo, QR, student-ID grid, true/false and multiple-choice sections, live readability check and numbered PDF export.
+- **Scan & grade**: import PDF/TIFF/PNG/JPG by picking or dragging files; background recognition with live progress; rotated or upside-down pages handled; review only what needs a human.
+- **Answer grid**: one row per student, one cell per question, coloured by problem; click a cell to see the scanned sheet, type a letter to correct, Enter jumps to the next problem.
+- **Results & reports**: statistics, histogram, item analysis (difficulty, discrimination, point-biserial, KR-20), Remark-style Excel workbook, PDF result sheets, answer-similarity (cheating) report.
+- **Arabic first**: full RTL interface with Arabic sheets and reports; English available throughout.
+- **In-app updates** from GitHub Releases with checksum verification.
+
+## Screenshots
+
+| Dashboard | Results |
+|---|---|
+| <img src="docs/assets/screenshots/dashboard.png" alt="Dashboard" /> | <img src="docs/assets/screenshots/results.png" alt="Results" /> |
+| **Sheet designer** | **Reports** |
+| <img src="docs/assets/screenshots/designer.png" alt="Sheet designer" /> | <img src="docs/assets/screenshots/reports.png" alt="Reports" /> |
+
+## How it works
+
+1. **University profile**: names and logo.
+2. **Design** a sheet (or register an existing one) and print it.
+3. **Scan & grade**: load the student list, scan the model-answer sheet, drop in the students' sheets, fix the flagged ones, then press **Grade**.
+4. **Results / Reports**: analyse and export to Excel or PDF.
+
+Everything stays on the computer: a local SQLite database, no cloud, no network calls, no machine learning.
+The sheet designer compiles each template into a layout with the exact position of every bubble; the PDF is
+drawn from that layout and the classical-CV reader samples from it, so they can't disagree.
+
+<details>
+<summary><b>Module overview</b></summary>
 
 | Module | What it does |
 |---|---|
@@ -30,9 +76,8 @@ print them, scan completed papers, and grade examinations. It supports Arabic
 | Reports | Excel workbook in the layout of Remark Office OMR (student grades, student responses with the answer key, item analysis with point-biserial, test statistics with KR-20/KR-21, grade distribution); PDF result list, individual result sheets, question analysis, statistics (Arabic or English) |
 | Settings | Language, theme, backup/restore, activity log, recognition thresholds and calibration from reviewed papers |
 
-What still needs the university: validation on **real** printed, hand-filled and
-scanned sheets (see [docs/VALIDATION.md](docs/VALIDATION.md)) and a Windows build
-from CI (`.github/workflows/ci.yml` builds the NSIS/MSI installer on a Windows runner).
+
+</details>
 
 ## Repository layout
 
@@ -44,7 +89,7 @@ engine/            Python engine (all logic; no UI)
   uniomr/services/ students, exams, scanning, grading, reports (JSON-RPC methods)
   uniomr/rpc/      stdio server (Tauri) + localhost HTTP bridge (dev only)
   uniomr/db/       SQLite schema and migrations
-  tests/           190 tests incl. synthetic scan round trips and a full workflow
+  tests/           270+ tests incl. synthetic scan round trips and a full workflow
 app/               React + TypeScript + Tailwind UI
   src-tauri/       Tauri 2 shell (spawns the engine sidecar)
 docs/              research, architecture, roadmap & risks, validation
