@@ -23,7 +23,7 @@
 
 ## 1. التثبيت
 
-1. من [صفحة الإصدارات](https://github.com/iraqi-man1/ROO-ENG/releases/latest) نزّل `UniOMR_x.y.z_x64-setup.exe`.
+1. من [صفحة الإصدارات](https://github.com/iraqi-man1/UniOMR/releases/latest) نزّل `UniOMR_x.y.z_x64-setup.exe`.
 2. شغّله واختر اللغة. إن ظهرت رسالة **Windows protected your PC** فاضغط **More info** ثم **Run anyway** (الملف غير موقّع رقمياً بعد).
 3. التحديثات اللاحقة تظهر في صفحة **التحديثات** داخل البرنامج، وتُنزَّل وتُثبَّت من هناك.
 
@@ -134,6 +134,6 @@
 هذه ذاكرة الأيقونات في ويندوز. أعد تشغيل الحاسوب، أو احذف الاختصار وأنشئه من قائمة ابدأ.
 
 **وجدت مشكلة؟**
-افتح [بلاغاً](https://github.com/iraqi-man1/ROO-ENG/issues/new/choose) وأرفق صورة الشاشة ورقم الإصدار (أسفل الشريط الجانبي).
+افتح [بلاغاً](https://github.com/iraqi-man1/UniOMR/issues/new/choose) وأرفق صورة الشاشة ورقم الإصدار (أسفل الشريط الجانبي).
 
 </div>

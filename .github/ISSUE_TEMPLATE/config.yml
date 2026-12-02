@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: "📘 دليل الاستخدام — User guide"
-    url: https://github.com/iraqi-man1/ROO-ENG/blob/HEAD/docs/GUIDE.ar.md
+    url: https://github.com/iraqi-man1/UniOMR/blob/HEAD/docs/GUIDE.ar.md
     about: "خطوات استخدام البرنامج بالصور والأسئلة الشائعة. Step-by-step guide and FAQ."
   - name: "⬇️ آخر إصدار — Latest release"
-    url: https://github.com/iraqi-man1/ROO-ENG/releases/latest
+    url: https://github.com/iraqi-man1/UniOMR/releases/latest
     about: "تأكد أنك على آخر إصدار قبل الإبلاغ. Make sure you're on the latest version."

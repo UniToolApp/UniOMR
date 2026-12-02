@@ -8,12 +8,12 @@
 
 [English](README.md) · **العربية**
 
-[![آخر إصدار](https://img.shields.io/github/v/release/iraqi-man1/ROO-ENG?label=%D8%A2%D8%AE%D8%B1%20%D8%A5%D8%B5%D8%AF%D8%A7%D8%B1&color=2e7d57)](https://github.com/iraqi-man1/ROO-ENG/releases/latest)
-[![التحميلات](https://img.shields.io/github/downloads/iraqi-man1/ROO-ENG/total?label=%D8%A7%D9%84%D8%AA%D8%AD%D9%85%D9%8A%D9%84%D8%A7%D8%AA&color=c8963a)](https://github.com/iraqi-man1/ROO-ENG/releases)
+[![آخر إصدار](https://img.shields.io/github/v/release/iraqi-man1/UniOMR?label=%D8%A2%D8%AE%D8%B1%20%D8%A5%D8%B5%D8%AF%D8%A7%D8%B1&color=2e7d57)](https://github.com/iraqi-man1/UniOMR/releases/latest)
+[![التحميلات](https://img.shields.io/github/downloads/iraqi-man1/UniOMR/total?label=%D8%A7%D9%84%D8%AA%D8%AD%D9%85%D9%8A%D9%84%D8%A7%D8%AA&color=c8963a)](https://github.com/iraqi-man1/UniOMR/releases)
 ![ويندوز](https://img.shields.io/badge/Windows-10%20%7C%2011-0f4a31)
 ![بدون إنترنت](https://img.shields.io/badge/100%25-offline-0f4a31)
 
-### [⬇️ تحميل آخر إصدار لويندوز](https://github.com/iraqi-man1/ROO-ENG/releases/latest)
+### [⬇️ تحميل آخر إصدار لويندوز](https://github.com/iraqi-man1/UniOMR/releases/latest)
 
 <img src="docs/assets/demo.gif" width="900" alt="من المثال الجاهز إلى النتائج خلال ثوانٍ" />
 
@@ -29,7 +29,7 @@
 
 ## جرّبه خلال دقيقة
 
-1. نزّل ملف التثبيت `UniOMR_x.y.z_x64-setup.exe` من [صفحة الإصدارات](https://github.com/iraqi-man1/ROO-ENG/releases/latest) وثبّته.
+1. نزّل ملف التثبيت `UniOMR_x.y.z_x64-setup.exe` من [صفحة الإصدارات](https://github.com/iraqi-man1/UniOMR/releases/latest) وثبّته.
 2. افتح البرنامج واضغط **«جرّب بمثال»** في لوحة المعلومات.
 3. ينشئ البرنامج امتحاناً تجريبياً فيه 24 طالباً والأجوبة النموذجية و24 ورقة مظللة، ويقرؤها أمامك.
 4. اضغط **«تصحيح»**، ثم انتقل إلى **النتائج** و**التقارير**.
@@ -66,7 +66,7 @@
 
 ## الإبلاغ عن مشكلة أو اقتراح ميزة
 
-افتح [بلاغاً جديداً](https://github.com/iraqi-man1/ROO-ENG/issues/new/choose) واختر النوع المناسب.
+افتح [بلاغاً جديداً](https://github.com/iraqi-man1/UniOMR/issues/new/choose) واختر النوع المناسب.
 
 ## للمطورين
 

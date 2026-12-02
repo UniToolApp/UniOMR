@@ -8,13 +8,13 @@
 
 **English** · [العربية](README.ar.md)
 
-[![Latest release](https://img.shields.io/github/v/release/iraqi-man1/ROO-ENG?label=release&color=2e7d57)](https://github.com/iraqi-man1/ROO-ENG/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/iraqi-man1/ROO-ENG/total?color=c8963a)](https://github.com/iraqi-man1/ROO-ENG/releases)
-[![CI](https://github.com/iraqi-man1/ROO-ENG/actions/workflows/ci.yml/badge.svg)](https://github.com/iraqi-man1/ROO-ENG/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/iraqi-man1/UniOMR?label=release&color=2e7d57)](https://github.com/iraqi-man1/UniOMR/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/iraqi-man1/UniOMR/total?color=c8963a)](https://github.com/iraqi-man1/UniOMR/releases)
+[![CI](https://github.com/iraqi-man1/UniOMR/actions/workflows/ci.yml/badge.svg)](https://github.com/iraqi-man1/UniOMR/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows-0f4a31)
 ![Offline](https://img.shields.io/badge/100%25-offline-0f4a31)
 
-### [⬇️ Download for Windows](https://github.com/iraqi-man1/ROO-ENG/releases/latest)
+### [⬇️ Download for Windows](https://github.com/iraqi-man1/UniOMR/releases/latest)
 
 <img src="docs/assets/demo.gif" width="900" alt="From the built-in example to graded results in seconds" />
 
@@ -22,7 +22,7 @@
 
 ## Try it in a minute
 
-1. Download `UniOMR_x.y.z_x64-setup.exe` from the [latest release](https://github.com/iraqi-man1/ROO-ENG/releases/latest) and install it.
+1. Download `UniOMR_x.y.z_x64-setup.exe` from the [latest release](https://github.com/iraqi-man1/UniOMR/releases/latest) and install it.
 2. Open UniOMR and press **Try an example** on the dashboard.
 3. It creates an example exam with 24 students, the answer key and 24 filled-in sheets (a few with problems to review), then reads them.
 4. Press **Grade**, then open **Results** and **Reports**.
@@ -53,7 +53,7 @@ UniOMR = **Uni**versity + **O**ptical **M**ark **R**ecognition.
 
 A step-by-step guide with screenshots (Arabic): **[docs/GUIDE.ar.md](docs/GUIDE.ar.md)**.
 Student list template: [`samples/students-template.xlsx`](samples/students-template.xlsx) · [`.csv`](samples/students-template.csv).
-Found a problem or have an idea? [Open an issue](https://github.com/iraqi-man1/ROO-ENG/issues/new/choose).
+Found a problem or have an idea? [Open an issue](https://github.com/iraqi-man1/UniOMR/issues/new/choose).
 
 ## How it works
 

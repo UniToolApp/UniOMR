@@ -142,14 +142,14 @@ FEED_XML = """<?xml version="1.0" encoding="UTF-8"?>
   <entry>
     <id>tag:github.com,2008:Repository/1/v{new}</id>
     <updated>2026-12-20T10:00:00Z</updated>
-    <link rel="alternate" type="text/html" href="https://github.com/iraqi-man1/ROO-ENG/releases/tag/v{new}"/>
+    <link rel="alternate" type="text/html" href="https://github.com/iraqi-man1/UniOMR/releases/tag/v{new}"/>
     <title>UniOMR v{new}</title>
     <content type="html">&lt;ul&gt;&lt;li&gt;&lt;strong&gt;New:&lt;/strong&gt; feed notes&lt;/li&gt;&lt;/ul&gt;&lt;hr&gt;&lt;p&gt;Install text&lt;/p&gt;</content>
   </entry>
   <entry>
     <id>tag:github.com,2008:Repository/1/v{cur}</id>
     <updated>2026-11-20T10:00:00Z</updated>
-    <link rel="alternate" type="text/html" href="https://github.com/iraqi-man1/ROO-ENG/releases/tag/v{cur}"/>
+    <link rel="alternate" type="text/html" href="https://github.com/iraqi-man1/UniOMR/releases/tag/v{cur}"/>
     <title>UniOMR v{cur}</title>
     <content type="html">&lt;p&gt;UniOMR — offline university OMR&lt;/p&gt;</content>
   </entry>

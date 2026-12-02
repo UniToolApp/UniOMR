@@ -28,7 +28,7 @@ from typing import Any
 from .. import __version__
 from .base import ServiceError
 
-REPO = "iraqi-man1/ROO-ENG"
+REPO = "iraqi-man1/UniOMR"
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
 UA = "UniOMR-updater"
 TIMEOUT = 15

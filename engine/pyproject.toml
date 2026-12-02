@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "uniomr-engine"
-version = "0.17.6"
+version = "0.17.7"
 description = "UniOMR offline engine: sheet layout compiler, PDF generator, OMR recognition and local data store."
 requires-python = ">=3.10"
 license = { text = "MIT" }

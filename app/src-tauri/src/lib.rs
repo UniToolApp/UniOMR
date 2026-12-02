@@ -48,8 +48,9 @@ fn install_update(app: tauri::AppHandle, engine: State<'_, Engine>, file_name: S
 /// system browser. Any other address is refused.
 #[tauri::command]
 fn open_project_page(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    const PREFIX: &str = "https://github.com/iraqi-man1/ROO-ENG/";
-    if !url.starts_with(PREFIX) || url.chars().any(|c| c.is_whitespace() || c == '"' || c == '\\') {
+    // The repository was renamed from ROO-ENG; GitHub redirects the old name.
+    const PREFIXES: [&str; 2] = ["https://github.com/iraqi-man1/UniOMR/", "https://github.com/iraqi-man1/ROO-ENG/"];
+    if !PREFIXES.iter().any(|p| url.starts_with(p)) || url.chars().any(|c| c.is_whitespace() || c == '"' || c == '\\') {
         return Err("only UniOMR's GitHub pages can be opened".into());
     }
     #[allow(deprecated)]
