@@ -1,0 +1,98 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+
+/** Where the navigation sits and how it looks. Saved on this computer. */
+export type NavPosition = "start" | "end" | "top" | "bottom";
+export type NavSize = "full" | "mini" | "auto";
+
+export interface NavPrefs {
+  position: NavPosition;
+  size: NavSize;
+  width: number;
+  order: Record<string, string[]>; // group -> item keys in the user's order
+  hidden: string[];
+  pinLast: boolean;
+}
+
+export const NAV_DEFAULTS: NavPrefs = { position: "start", size: "full", width: 240, order: {}, hidden: [], pinLast: true };
+export const NAV_WIDTH = { min: 200, max: 340, mini: 68, snap: 150 };
+const KEY = "uniomr.nav";
+
+function load(): NavPrefs {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
+    return { ...NAV_DEFAULTS, ...raw };
+  } catch {
+    return NAV_DEFAULTS;
+  }
+}
+
+/** Run a layout change as a View Transition when the browser can (the bar
+ *  glides to its new place and the page reflows smoothly); otherwise just
+ *  apply it. Respects "reduce motion". */
+export function withTransition(change: () => void) {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+  if (!doc.startViewTransition || document.documentElement.dataset.motion === "reduce") {
+    change();
+    return;
+  }
+  doc.startViewTransition(() => flushSync(change));
+}
+
+interface Ctx {
+  prefs: NavPrefs;
+  set: (patch: Partial<NavPrefs>, animate?: boolean) => void;
+  reset: () => void;
+  focus: boolean;
+  setFocus: (v: boolean) => void;
+  lastExam: number | null;
+}
+
+const C = createContext<Ctx>({ prefs: NAV_DEFAULTS, set: () => {}, reset: () => {}, focus: false, setFocus: () => {}, lastExam: null });
+
+export function NavPrefsProvider({ children, route }: { children: ReactNode; route: string[] }) {
+  const [prefs, setPrefs] = useState<NavPrefs>(load);
+  const [focus, setFocusState] = useState(false);
+  const [lastExam, setLastExam] = useState<number | null>(() => Number(localStorage.getItem("uniomr.lastExam")) || null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(prefs));
+    } catch { /* private mode */ }
+  }, [prefs]);
+
+  // Remember the exam last opened in exams / scan / results / reports.
+  useEffect(() => {
+    const id = Number(route[1]);
+    if (["exams", "scan", "results", "reports"].includes(route[0]) && id > 0) {
+      setLastExam(id);
+      try { localStorage.setItem("uniomr.lastExam", String(id)); } catch { /* ignore */ }
+    }
+  }, [route]);
+
+  const set = useCallback((patch: Partial<NavPrefs>, animate = true) => {
+    const apply = () => setPrefs((p) => ({ ...p, ...patch }));
+    if (animate) withTransition(apply);
+    else apply();
+  }, []);
+  const reset = useCallback(() => withTransition(() => setPrefs(NAV_DEFAULTS)), []);
+  const setFocus = useCallback((v: boolean) => withTransition(() => setFocusState(v)), []);
+
+  // Focus mode: F11 toggles it, Escape leaves it.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "F11") {
+        e.preventDefault();
+        setFocus(!focus);
+      } else if (e.key === "Escape" && focus && !document.querySelector("[role=dialog]")) {
+        setFocus(false);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [focus, setFocus]);
+
+  return <C.Provider value={{ prefs, set, reset, focus, setFocus, lastExam }}>{children}</C.Provider>;
+}
+
+export const useNavPrefs = () => useContext(C);

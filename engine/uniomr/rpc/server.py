@@ -43,7 +43,7 @@ class Dispatcher:
     # they never wait behind a long call. The database has its own lock.
     UNLOCKED = frozenset({"scan.job_status", "scan.job_cancel", "scan.list", "scan.grid", "exams.list", "exams.get", "folders.list",
                           "students.list", "students.facets", "results.summary", "results.list", "templates.list", "system.info",
-                          "omr.params_get"})
+                          "omr.params_get", "nav.badges"})
 
     def handle(self, request: Any) -> dict:
         if isinstance(request, dict) and request.get("method") in self.UNLOCKED:

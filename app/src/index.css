@@ -296,3 +296,27 @@ dialog.u-closing::backdrop { animation: u-fade 150ms ease-in reverse both; }
 .u-draw { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: u-draw 600ms var(--ease-out) forwards; }
 .u-burst { animation: u-burst 900ms var(--ease-out) both; }
 .u-ring { animation: u-ring 1100ms ease-out both; }
+
+/* Navigation layout changes run as View Transitions: the bar glides to its
+   new edge and the page reflows instead of jumping. */
+::view-transition-group(nav),
+::view-transition-group(main) { animation-duration: 460ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+::view-transition-old(nav),
+::view-transition-new(nav) { animation-duration: 300ms; }
+::view-transition-old(root),
+::view-transition-new(root) { animation-duration: 200ms; }
+
+/* Auto-hidden vertical bar waits just off its edge. */
+.u-hide-start { transform: translateX(-105%); }
+.u-hide-end { transform: translateX(105%); }
+[dir="rtl"] .u-hide-start { transform: translateX(105%); }
+[dir="rtl"] .u-hide-end { transform: translateX(-105%); }
+
+/* Labels fade in one after another when the bar widens. */
+.u-nav-label { animation: u-fade 260ms var(--ease-out) both; }
+
+/* A badge pulses once when its number changes. */
+.u-badge-pulse { animation: u-badge 620ms var(--ease-spring) both; }
+@keyframes u-badge { 0% { transform: scale(0.4); opacity: 0; } 45% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); } }
+
+[data-motion="reduce"] .u-nav-label, [data-motion="reduce"] .u-badge-pulse { animation: none; }

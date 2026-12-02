@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { Sidebar } from "./components/shell/Sidebar";
+import { FocusExit, Sidebar } from "./components/shell/Sidebar";
+import { NavPrefsProvider, useNavPrefs } from "./lib/navprefs";
 import { call } from "./lib/engine";
 import { TooltipLayer } from "./components/ui/tooltip";
 import { CommandPalette } from "./components/shell/Palette";
@@ -19,6 +20,11 @@ import { ReportsPage, ResultsPage } from "./pages/Results";
 
 export function App() {
   const route = useRoute();
+  return <NavPrefsProvider route={route}><Shell route={route} /></NavPrefsProvider>;
+}
+
+function Shell({ route }: { route: string[] }) {
+  const { prefs, focus } = useNavPrefs();
   // Daily automatic backup of the database (kept: last 7 days).
   useEffect(() => {
     const h = setTimeout(() => call("backup.auto").catch(() => {}), 3000);
@@ -53,12 +59,15 @@ export function App() {
   else content = <DashboardPage />;
 
   return (
-    <div className="flex h-full">
+    <div className={cn("flex h-full", { start: "flex-row", end: "flex-row-reverse", top: "flex-col", bottom: "flex-col" }[prefs.position])}>
       <TooltipLayer />
       <CommandPalette />
       <JobBar />
       <Sidebar active={page} />
-      <main className={fullBleed ? "flex min-w-0 flex-1 flex-col" : "min-w-0 flex-1 overflow-y-auto"}>
+      <FocusExit />
+      <main style={{ viewTransitionName: "main" } as React.CSSProperties}
+        className={cn(fullBleed ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-h-0 min-w-0 flex-1 overflow-y-auto",
+          prefs.position === "bottom" && !focus && prefs.size !== "auto" && !fullBleed && "pb-28")}>
         {fullBleed ? <div key={route.join("/")} className="u-page flex min-h-0 flex-1 flex-col">{content}</div>
           : <div key={route.slice(0, 2).join("/")} className={cn("u-page", page === "scan" && route[2] === "review" ? "w-full px-6 py-4" : "mx-auto w-full max-w-[1680px] px-8 py-8 2xl:px-12")}>{content}</div>}
       </main>

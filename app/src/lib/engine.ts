@@ -57,6 +57,7 @@ export async function restartEngine(): Promise<void> {
 export const api = {
   systemInfo: () => call<SystemInfo>("system.info"),
   dashboard: () => call<DashboardStats>("dashboard.stats"),
+  navBadges: () => call<{ review: number; failed: number; pending: number }>("nav.badges"),
   demo: () => call<{ exam_id: number; folder: string; key_file: string; files: string[]; students: number; questions: number }>("demo.create"),
   profile: {
     get: () => call<Profile>("profile.get"),

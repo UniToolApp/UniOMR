@@ -9,6 +9,7 @@ import { useI18n, type TKey } from "@/lib/i18n";
 import { ACCENTS, useTheme, type ThemeMode } from "@/lib/theme";
 import { useAsync } from "@/lib/useAsync";
 import { RecognitionSettings } from "./Recognition";
+import { NavSettings } from "./NavSettings";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 export function SettingsPage() {
@@ -38,6 +39,7 @@ export function SettingsPage() {
     <>
       <PageHeader title={t("set.title")} subtitle={t("set.subtitle")} />
       <div className="grid gap-6 lg:grid-cols-2">
+        <NavSettings />
         <Card>
           <CardHeader title={t("set.appearance")} />
           <div className="grid gap-5 p-5">

@@ -99,6 +99,12 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
             "profile_complete": bool(prof["university_name"]),
         }
 
+    def nav_badges(self) -> dict:
+        """Small counts for the navigation (cheap, polled by the UI)."""
+        row = self.db.one("""SELECT SUM(status = 'needs_review') AS review, SUM(status = 'failed') AS failed,
+                                    SUM(status = 'pending') AS pending FROM scanned_papers""") or {}
+        return {k: int(row.get(k) or 0) for k in ("review", "failed", "pending")}
+
     # ================================================================ profile
     def _logo_path(self) -> Path | None:
         row = self.db.one("SELECT logo_file FROM university_profile WHERE id = 1")
@@ -716,6 +722,7 @@ class Services(StudentsMixin, ExamsMixin, GradingMixin, ScanningMixin, GridMixin
 METHODS = {
     "system.info": "system_info",
     "dashboard.stats": "dashboard_stats",
+    "nav.badges": "nav_badges",
     "profile.get": "profile_get",
     "profile.save": "profile_save",
     "profile.set_logo": "profile_set_logo",

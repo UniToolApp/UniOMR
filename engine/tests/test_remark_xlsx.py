@@ -77,6 +77,7 @@ def test_exam_workbook(tmp_path):
     call("scan.import", exam_id=demo["exam_id"], files=[{"path": f} for f in demo["files"]])
     for p in call("scan.list", exam_id=demo["exam_id"]):
         call("scan.process", paper_id=p["id"])
+    assert call("nav.badges")["review"] == 1  # the sheet with an unknown student ID
     call("exams.grade", id=demo["exam_id"], include_review=True)
     x = call("reports.excel", exam_id=demo["exam_id"], lang="ar", return_data=True)
     wb = load_workbook(io.BytesIO(base64.b64decode(x["data_base64"])))
