@@ -1,0 +1,63 @@
+name: "🐞 الإبلاغ عن مشكلة — Bug report"
+description: "شيء لا يعمل كما يجب في البرنامج. Something in UniOMR doesn't work as expected."
+title: "[مشكلة] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        شكراً للإبلاغ! كلما كانت التفاصيل أوضح كان الإصلاح أسرع.
+        Thanks for reporting! The clearer the details, the faster the fix.
+  - type: input
+    id: version
+    attributes:
+      label: "رقم الإصدار — Version"
+      description: "يظهر أسفل الشريط الجانبي في البرنامج، مثل v0.17.6. Shown at the bottom of the sidebar."
+      placeholder: "v0.17.6"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: "أين حدثت المشكلة؟ — Where?"
+      options:
+        - "التثبيت أو التحديث — Install / update"
+        - "مصمم الورقة والقوالب — Sheet designer / templates"
+        - "الامتحانات ومفتاح الإجابة — Exams / answer key"
+        - "المسح وقراءة الأوراق — Scanning / reading sheets"
+        - "جدول الإجابات والمراجعة — Answer grid / review"
+        - "التصحيح والنتائج — Grading / results"
+        - "التقارير (Excel / PDF) — Reports"
+        - "قائمة الطلاب — Student list"
+        - "شيء آخر — Something else"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: "ماذا حدث؟ — What happened?"
+      description: "اكتب رسالة الخطأ كما ظهرت إن وُجدت. Include any error message."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "خطوات إعادة المشكلة — Steps to reproduce"
+      placeholder: |
+        1. فتحت صفحة المسح والتصحيح
+        2. استوردت ملف PDF فيه 300 ورقة
+        3. ...
+  - type: textarea
+    id: expected
+    attributes:
+      label: "ماذا كنت تتوقع؟ — What did you expect?"
+  - type: textarea
+    id: screens
+    attributes:
+      label: "صور الشاشة أو الملفات — Screenshots / files"
+      description: "اسحب الصور هنا. لا ترفع أوراقاً فيها بيانات طلاب حقيقية. Drag images here; don't upload sheets with real student data."
+  - type: input
+    id: windows
+    attributes:
+      label: "نسخة ويندوز — Windows version"
+      placeholder: "Windows 11"

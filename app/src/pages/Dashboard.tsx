@@ -1,5 +1,7 @@
-import { FileImage, ArrowUpRight, Building2, ClipboardList, FileStack, LayoutTemplate, PenTool, Percent, Printer, ScanLine, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import { FileImage, ArrowUpRight, Sparkles, Loader2, Building2, ClipboardList, FileStack, LayoutTemplate, PenTool, Percent, Printer, ScanLine, Users } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useJob } from "@/lib/job";
+import { useToast } from "@/components/ui/toast";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, EmptyState, PageHeader } from "@/components/ui/misc";
@@ -23,15 +25,57 @@ function Stat({ icon, label, value, note }: { icon: ReactNode; label: string; va
   );
 }
 
+/** One click: an example exam with a student list, the answer key and 24
+ *  filled-in sheets, imported like real scans. */
+function useDemo() {
+  const { t } = useI18n();
+  const job = useJob();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const d = await api.demo();
+      navigate(`/scan/${d.exam_id}`);
+      await job.startImport(d.exam_id, d.files.map((path) => ({ path })));
+      toast("success", t("demo.started"));
+    } catch (e) {
+      toast("error", (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, run };
+}
+
+function DemoCard() {
+  const { t } = useI18n();
+  const { busy, run } = useDemo();
+  return (
+    <Card className="u-lift relative mb-6 flex flex-wrap items-center gap-4 overflow-hidden p-5">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong"><Sparkles className="size-5" /></span>
+      <div className="min-w-0 flex-1">
+        <div className="text-[15px] font-semibold">{t("demo.title")}</div>
+        <div className="text-[13px] text-muted">{t("demo.body")}</div>
+      </div>
+      <Button variant="primary" className="h-11" disabled={busy} onClick={() => void run()}>
+        {busy ? <Loader2 className="animate-spin" /> : <Sparkles />}{busy ? t("demo.making") : t("demo.button")}
+      </Button>
+    </Card>
+  );
+}
+
 export function DashboardPage() {
   const { t, lang } = useI18n();
   const { data, error, loading, reload } = useAsync(() => api.dashboard(), []);
+  const demo = useDemo();
   if (error) return <ErrorPanel error={error} onRetry={reload} />;
   if (loading || !data) return <PageSkeleton stats={6} rows={5} />;
 
   return (
     <>
       <PageHeader title={t("dash.title")} subtitle={t("dash.subtitle")} />
+      {data.exams === 0 && <DemoCard />}
       {!data.profile_complete && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-[13.5px] text-fg">
           <span className="flex items-center gap-2"><Building2 className="size-4 text-warning" />{t("dash.profileMissing")}</span>
@@ -78,6 +122,7 @@ export function DashboardPage() {
             <Button className="h-11 justify-start" onClick={() => navigate("/profile")}><Building2 />{t("dash.editProfile")}</Button>
             <Button className="h-11 justify-start" onClick={() => navigate("/exams")}><ClipboardList />{t("dash.newExam")}</Button>
             <Button className="h-11 justify-start" onClick={() => navigate("/scan")}><ScanLine />{t("dash.scanPapers")}</Button>
+            <Button className="h-11 justify-start" disabled={demo.busy} onClick={() => void demo.run()}>{demo.busy ? <Loader2 className="animate-spin" /> : <Sparkles />}{t("demo.button")}</Button>
           </div>
           <div className="border-t border-border px-5 py-3">
             <div className="mb-1.5 text-[13px] font-medium">{t("dash.recentExams")}</div>

@@ -87,6 +87,16 @@ for _ in range(600):
     time.sleep(0.1)
 assert not st["running"] and st["imported"]["added"] == 2 and st["done"] == 2 and st["failed"] == 0, st
 print("background import + grading in frozen engine: OK")
+# "Try an example": the synthetic-sheet generator is bundled and its sheets read.
+demo = call("demo.create")
+st = call("scan.job_import", exam_id=demo["exam_id"], files=[{"path": f} for f in demo["files"]])
+for _ in range(1200):
+    st = call("scan.job_status")
+    if not st["running"]:
+        break
+    time.sleep(0.1)
+assert not st["running"] and st["imported"]["added"] == 24 and st["failed"] == 0, st
+print("built-in example exam in frozen engine: OK")
 # Excel report (openpyxl in the frozen build).
 assert call("reports.excel", exam_id=exam["id"], lang="ar")["bytes"] > 5000
 # Update check over HTTPS (frozen ssl + Windows certificate store).

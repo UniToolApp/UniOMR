@@ -1,0 +1,22 @@
+name: "💡 اقتراح ميزة — Feature request"
+description: "فكرة لتحسين البرنامج. An idea to make UniOMR better."
+title: "[اقتراح] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: "ما المشكلة أو الحاجة؟ — What problem would it solve?"
+      placeholder: "مثلاً: أحتاج ملف Excel منفصل لكل مرحلة..."
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: "ما الذي تقترحه؟ — What do you suggest?"
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: "صور أو أمثلة — Screenshots or examples"

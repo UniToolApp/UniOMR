@@ -146,7 +146,9 @@ jobs:
           v="${{ steps.ver.outputs.tag }}"
           awk -v h="## $v" '$0==h{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "UniOMR $v" > notes.md
-          { cat notes.md; echo; echo "<!-- install -->"; echo "---"; echo; cat .github/release-install.md; } > release_body.md
+          n="${v#v}"
+          sed -e "s/{{V}}/$v/g" -e "s/{{N}}/$n/g" -e "s/{{SHA}}/${{ github.sha }}/g" .github/release-install.md > install.md
+          { echo "## ✨ ما الجديد — What's new"; echo; cat notes.md; echo; echo "<!-- install -->"; echo "---"; echo; cat install.md; } > release_body.md
           cat release_body.md
       - uses: softprops/action-gh-release@v2
         if: steps.ver.outputs.publish == 'true'

@@ -633,6 +633,11 @@ export const enMore = {
   "prog.readingKey": "Reading the model answer…",
   "prog.loadingList": "Loading the student list…",
   "drop.hint": "or drag the files here",
+  "demo.title": "Try UniOMR with a ready-made example",
+  "demo.body": "Creates an example exam with 24 students, the answer key and 24 filled-in sheets (a few with problems to review), then reads them. Takes about a minute.",
+  "demo.button": "Try an example",
+  "demo.making": "Preparing the example…",
+  "demo.started": "Example exam created: the sheets are being read now.",
 };
 
 export const arMore: typeof enMore = {
@@ -1269,4 +1274,9 @@ export const arMore: typeof enMore = {
   "prog.readingKey": "جارٍ قراءة الأجوبة النموذجية…",
   "prog.loadingList": "جارٍ تحميل قائمة الطلاب…",
   "drop.hint": "أو اسحب الملفات وأفلتها هنا",
+  "demo.title": "جرّب البرنامج بمثال جاهز",
+  "demo.body": "ينشئ امتحاناً تجريبياً فيه 24 طالباً والأجوبة النموذجية و24 ورقة مظللة (في بعضها مشكلات لتجربة المراجعة)، ثم يقرؤها. يستغرق نحو دقيقة.",
+  "demo.button": "جرّب بمثال",
+  "demo.making": "جارٍ تجهيز المثال…",
+  "demo.started": "أُنشئ الامتحان التجريبي، وتجري قراءة الأوراق الآن.",
 };

@@ -46,6 +46,8 @@ def release_notes(body: str) -> str:
         if marker in body:
             body = body.split(marker, 1)[0]
     body = body.strip()
+    if body.startswith("## ✨"):  # the release page's "What's new" heading
+        body = body.split("\n", 1)[1].strip() if "\n" in body else ""
     # Releases before v0.6.0 carry only the generic install text.
     return "" if body.startswith("UniOMR — offline") else body
 

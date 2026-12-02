@@ -4,8 +4,9 @@
 
 # UniOMR
 
-**تصميم أوراق الامتحانات وتصحيحها آلياً للجامعات، بدون إنترنت.**<br/>
-Offline OMR for universities: design bubble sheets, print, scan and grade in Arabic or English.
+**Offline OMR for universities: design bubble sheets, print, scan and grade, in Arabic or English.**
+
+**English** · [العربية](README.ar.md)
 
 [![Latest release](https://img.shields.io/github/v/release/iraqi-man1/ROO-ENG?label=release&color=2e7d57)](https://github.com/iraqi-man1/ROO-ENG/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/iraqi-man1/ROO-ENG/total?color=c8963a)](https://github.com/iraqi-man1/ROO-ENG/releases)
@@ -13,20 +14,22 @@ Offline OMR for universities: design bubble sheets, print, scan and grade in Ara
 ![Platform](https://img.shields.io/badge/platform-Windows-0f4a31)
 ![Offline](https://img.shields.io/badge/100%25-offline-0f4a31)
 
-### [⬇️ تحميل آخر إصدار لويندوز — Download for Windows](https://github.com/iraqi-man1/ROO-ENG/releases/latest)
+### [⬇️ Download for Windows](https://github.com/iraqi-man1/ROO-ENG/releases/latest)
 
-<img src="docs/assets/screenshots/scan.png" width="900" alt="Scan and grade" />
+<img src="docs/assets/demo.gif" width="900" alt="From the built-in example to graded results in seconds" />
 
 </div>
 
-## نبذة
+## Try it in a minute
 
-برنامج سطح مكتب يشتغل بالكامل على حاسوبك، بدون إنترنت ولا حسابات. تصمم بيه ورقة الإجابة، وتطبعها، وتمسح أوراق الطلاب بالماسح الضوئي، والبرنامج يقرا التظليل ويصحح ويطلع النتائج والتقارير بالعربي أو الإنكليزي.
+1. Download `UniOMR_x.y.z_x64-setup.exe` from the [latest release](https://github.com/iraqi-man1/ROO-ENG/releases/latest) and install it.
+2. Open UniOMR and press **Try an example** on the dashboard.
+3. It creates an example exam with 24 students, the answer key and 24 filled-in sheets (a few with problems to review), then reads them.
+4. Press **Grade**, then open **Results** and **Reports**.
 
-- **سريع:** يقرا مئات الأوراق بالدقيقة بالخلفية، وتگدر تشتغل بباقي البرنامج وهو يقرا (مجرّب على 700+ ورقة).
-- **دقيق:** كل ورقة يعرف مكان كل فقاعة بيها بالضبط. والأوراق المايلة أو المقلوبة تنقرا، والتظليل المزدوج أو غير الواضح يتعلم عليه حتى تراجعه.
-- **مرن:** يدعم نماذج A–D، وأكثر من مرحلة أو شعبة، وأوراق قديمة مو مصممة بالبرنامج، وأسئلة صح وخطأ.
-- **تقارير كاملة:** ملف Excel بنفس تنسيق Remark Office، وكشوف PDF، وتحليل الأسئلة، وكشف تشابه الإجابات.
+> Windows may show "Windows protected your PC" because the installer isn't code-signed yet: choose **More info → Run anyway**.
+
+UniOMR = **Uni**versity + **O**ptical **M**ark **R**ecognition.
 
 ## Features
 
@@ -35,6 +38,7 @@ Offline OMR for universities: design bubble sheets, print, scan and grade in Ara
 - **Answer grid**: one row per student, one cell per question, coloured by problem; click a cell to see the scanned sheet, type a letter to correct, Enter jumps to the next problem.
 - **Results & reports**: statistics, histogram, item analysis (difficulty, discrimination, point-biserial, KR-20), Remark-style Excel workbook, PDF result sheets, answer-similarity (cheating) report.
 - **Arabic first**: full RTL interface with Arabic sheets and reports; English available throughout.
+- **Built-in example**: one click creates a sample exam with students, an answer key and filled-in sheets to try everything.
 - **In-app updates** from GitHub Releases with checksum verification.
 
 ## Screenshots
@@ -44,6 +48,12 @@ Offline OMR for universities: design bubble sheets, print, scan and grade in Ara
 | <img src="docs/assets/screenshots/dashboard.png" alt="Dashboard" /> | <img src="docs/assets/screenshots/results.png" alt="Results" /> |
 | **Sheet designer** | **Reports** |
 | <img src="docs/assets/screenshots/designer.png" alt="Sheet designer" /> | <img src="docs/assets/screenshots/reports.png" alt="Reports" /> |
+
+## User guide
+
+A step-by-step guide with screenshots (Arabic): **[docs/GUIDE.ar.md](docs/GUIDE.ar.md)**.
+Student list template: [`samples/students-template.xlsx`](samples/students-template.xlsx) · [`.csv`](samples/students-template.csv).
+Found a problem or have an idea? [Open an issue](https://github.com/iraqi-man1/ROO-ENG/issues/new/choose).
 
 ## How it works
 
