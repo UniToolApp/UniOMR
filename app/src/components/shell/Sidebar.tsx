@@ -141,13 +141,7 @@ function ThemeToggle() {
   );
 }
 
-/** Four bubbles of an answer row, one shaded. */
+/** The app icon: an answer sheet with shaded bubbles under a gold band. */
 function BrandMark() {
-  return (
-    <span aria-hidden className="grid size-9 grid-cols-2 place-items-center gap-[3px] rounded-lg bg-sidebar-2 p-[7px]">
-      {[0, 1, 2, 3].map((i) => (
-        <span key={i} className={cn("size-[9px] rounded-full border-[1.5px]", i === 1 ? "border-accent-on-dark bg-accent-on-dark" : "border-sidebar-muted")} />
-      ))}
-    </span>
-  );
+  return <img src="/icon.svg" alt="" aria-hidden draggable={false} className="u-pop -m-1 size-11 shrink-0 select-none drop-shadow-[0_4px_10px_rgba(0,0,0,.35)]" />;
 }
