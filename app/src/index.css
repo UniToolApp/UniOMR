@@ -401,5 +401,8 @@ dialog.u-closing::backdrop { animation: u-fade 150ms ease-in reverse both; }
 
 /* Dock icons really change size (layout makes room, like the macOS dock);
    --m is driven by a small spring in JS, so no CSS transition is needed. */
-.u-dock-icon { --m: 1; width: calc(44px * var(--m)); height: calc(44px * var(--m)); border-radius: calc(14px * var(--m)); }
-.u-dock-icon > svg { width: calc(20px * var(--m)); height: calc(20px * var(--m)); }
+/* Icons grow from their centre into room the dock keeps above and below them,
+   so a grown icon stays inside the dock and the dock never changes size. */
+.u-dock-icon { transform-origin: 50% 50%; }
+.u-dock-tile { background: color-mix(in srgb, var(--sidebar) 86%, white); transition: background-color 160ms; }
+.u-dock-tile:hover { background: color-mix(in srgb, var(--sidebar) 76%, white); }

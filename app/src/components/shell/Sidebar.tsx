@@ -465,52 +465,82 @@ function Dock({ active }: { active: string }) {
   const dockRef = useRef<HTMLElement>(null);
   const arr = useNavArrange(dockRef);
   const groups = arr.groups;
-  // Magnification runs outside React: icon centres are measured once when the
-  // pointer enters, then each frame only writes a CSS variable per icon.
-  const centers = useRef<{ el: HTMLElement; x: number }[]>([]);
+  // Magnification runs outside React and never changes the layout: the dock
+  // keeps one fixed size. Each icon grows with a transform (rising above the
+  // dock, like macOS) and the items beside it slide apart into room the row
+  // reserves on both sides, so nothing ever overlaps and nothing reflows.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const items = useRef<{ el: HTMLElement; icon: HTMLElement | null; x: number; w: number }[]>([]);
   const frame = useRef(0);
   const pointer = useRef<number | null>(null);
+  const scale = useRef(new Map<HTMLElement, number>());
+  const [slack, setSlack] = useState(0);
+  const RADIUS = 140, PEAK = 0.36, ROOM = 1.3; // ROOM: extra space beside a grown icon
+  const bump = (d: number) => (d < RADIUS ? 1 + PEAK * (Math.cos((d / RADIUS) * Math.PI) + 1) / 2 : 1);
   const measure = () => {
-    // Measure at rest (all icons at size 1) so the bump does not drift.
-    const els = [...(dockRef.current?.querySelectorAll<HTMLElement>("[data-mag]") ?? [])];
-    const rest = els.every((el) => (current.current.get(el) ?? 1) === 1);
-    if (!rest && centers.current.length) return;
-    centers.current = els.map((el) => {
-      const r = el.getBoundingClientRect();
-      return { el, x: r.left + r.width / 2 };
+    const row = rowRef.current;
+    // Only at rest: mid-animation the items are shifted and scaled.
+    if (!row || [...scale.current.values()].some((v) => v !== 1)) return;
+    items.current = [...row.querySelectorAll<HTMLElement>("[data-row]")].map((el) => {
+      const icon = el.querySelector<HTMLElement>("[data-mag]");
+      const r = (icon ?? el).getBoundingClientRect();
+      // Centres in viewport pixels (pointer space); widths in CSS pixels.
+      return { el, icon, x: r.left + r.width / 2, w: icon ? icon.offsetWidth : 0 };
     });
   };
-  // Like the macOS dock: icons really grow (so neighbours move aside instead
-  // of being covered), following a gentle spring towards a cosine bump
-  // centred on the pointer. Centres are taken from the resting layout.
-  const current = useRef(new Map<HTMLElement, number>());
+  // Room to reserve: the largest total growth any pointer position can cause.
+  useLayoutEffect(() => {
+    if (frame.current) return;
+    measure();
+    const icons = items.current.filter((c) => c.icon);
+    let most = 0;
+    for (let i = 0; i < icons.length; i++) {
+      for (const off of [0, 0.5]) {
+        const x = icons[i].x + off * ((icons[i + 1]?.x ?? icons[i].x) - icons[i].x);
+        let e = 0;
+        for (const c of icons) e += c.w * ROOM * (bump(Math.abs(x - c.x)) - 1);
+        most = Math.max(most, e);
+      }
+    }
+    setSlack(Math.ceil(most / 2) + 2);
+  });
   const paint = () => {
     frame.current = 0;
     const x = pointer.current;
     let moving = false;
-    for (const c of centers.current) {
-      const d = x == null || arr.editing ? Infinity : Math.abs(x - c.x);
-      const target = d < 150 ? 1 + 0.62 * (Math.cos((d / 150) * Math.PI) + 1) / 2 : 1;
-      const now = current.current.get(c.el) ?? 1;
-      const next = now + (target - now) * 0.28;
-      const done = Math.abs(target - next) < 0.003;
-      current.current.set(c.el, done ? target : next);
-      c.el.style.setProperty("--m", (done ? target : next).toFixed(4));
-      if (!done) moving = true;
+    const grow: number[] = [];
+    for (const c of items.current) {
+      if (!c.icon) { grow.push(0); continue; }
+      const target = x == null || arr.editing ? 1 : bump(Math.abs(x - c.x));
+      const now = scale.current.get(c.icon) ?? 1;
+      let next = now + (target - now) * 0.24;
+      if (Math.abs(target - next) < 0.002) next = target; else moving = true;
+      scale.current.set(c.icon, next);
+      c.icon.style.transform = next === 1 ? "" : `scale(${next.toFixed(4)})`;
+      grow.push(c.w * ROOM * (next - 1));
     }
+    // Spread the items apart around the middle of the extra width.
+    const total = grow.reduce((a, b) => a + b, 0);
+    const dir = getComputedStyle(rowRef.current!).direction === "rtl" ? -1 : 1;
+    let before = 0;
+    items.current.forEach((c, i) => {
+      const shift = (before + grow[i] / 2 - total / 2) * dir;
+      c.el.style.translate = Math.abs(shift) < 0.05 ? "" : `${shift.toFixed(2)}px 0`;
+      before += grow[i];
+    });
     if (moving) frame.current = requestAnimationFrame(paint);
   };
   const schedule = () => { if (!frame.current) frame.current = requestAnimationFrame(paint); };
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const icon = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false, group = "", i = 0) => {
     return (
-      <a key={key} href={href} title={label} aria-current={isActive ? "page" : undefined}
+      <a key={key} href={href} title={label} aria-current={isActive ? "page" : undefined} data-row
         data-flip={group ? key : undefined}
         {...(group ? arr.bind(group, key) : {})}
-        className={cn("relative flex flex-col items-center gap-1 rounded-2xl px-1 pb-1.5 pt-1", group && arr.look(key, i))}>
+        className={cn("relative flex flex-col items-center rounded-2xl px-1 pb-3 pt-1", labels ? "gap-2.5" : "gap-1", group && arr.look(key, i))}>
         {group && arr.ctrl(key, "-start-0.5")}
-        <span data-mag className={cn("u-dock-icon relative flex items-center justify-center shadow-sm",
-          isActive ? "bg-accent text-accent-fg" : pin ? "bg-warning/25 text-warning" : "bg-white/[0.07] text-sidebar-fg hover:bg-white/15")}>
+        <span data-mag className={cn("u-dock-icon relative flex size-11 items-center justify-center rounded-2xl shadow-sm",
+          isActive ? "bg-accent text-accent-fg" : pin ? "bg-warning/25 text-warning" : "u-dock-tile text-sidebar-fg")}>
           <Icon className="size-5" />
           <Badge n={badge} mini />
         </span>
@@ -522,23 +552,25 @@ function Dock({ active }: { active: string }) {
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-3 z-40 flex justify-center">
       <nav ref={dockRef} style={{ viewTransitionName: "nav-bottom" } as React.CSSProperties}
-        onPointerEnter={(e) => { measure(); pointer.current = e.clientX; schedule(); }}
+        onPointerEnter={(e) => { if (!frame.current) measure(); pointer.current = e.clientX; schedule(); }}
         onPointerMove={(e) => { pointer.current = e.clientX; schedule(); }}
         onPointerLeave={() => { pointer.current = null; schedule(); }}
-        className="pointer-events-auto flex items-end gap-0.5 rounded-[22px] border border-white/10 bg-sidebar/95 px-3 pt-2 shadow-2xl">
+        className="pointer-events-auto flex items-end gap-0.5 rounded-[22px] border border-white/10 bg-sidebar px-3 pt-2 shadow-2xl">
         <div className="mb-2 me-2 flex flex-col justify-end self-stretch leading-none" title={`UniOMR v${__APP_VERSION__} — Designed by Eng. Ali Ahmed Ali`}>
           <span className="font-display text-[15px] font-bold tracking-tight text-sidebar-strong">UniOMR</span>
           <span className="tabular mt-1 text-[9.5px] text-sidebar-muted" dir="ltr">v{__APP_VERSION__}</span>
         </div>
+        <div ref={rowRef} className="flex items-end" style={{ paddingInline: slack }}>
         {groups.map((g, gi) => (
           <div key={g.group} className="flex items-end">
-            {gi > 0 && <span className="mx-1.5 mb-3.5 h-8 w-px bg-white/10" />}
+            {gi > 0 && <span data-row className="mx-1.5 mb-3.5 h-8 w-px bg-white/10" />}
             {g.items.map((it, i) => icon(it.key, `#/${it.key}`, t(it.label), it.icon, active === it.key, it.key === "scan" ? badges?.review ?? 0 : 0, false, g.group, i))}
             {g.group === "nav.group.exams" && pinned && !arr.editing && icon("pinned", `#/scan/${pinned.id}`, pinned.name, Pin, false, 0, true)}
           </div>
         ))}
-        <span className="mx-1.5 mb-3.5 h-8 w-px bg-white/10" />
+        <span data-row className="mx-1.5 mb-3.5 h-8 w-px bg-white/10" />
         {update && icon("update", "#/updates", t("upd.banner", { v: update }), ArrowDownCircle, false)}
+        </div>
         <div className="mb-2.5 flex items-center gap-1">{arr.done}<ThemeToggle inline /></div>
       </nav>
     </div>
