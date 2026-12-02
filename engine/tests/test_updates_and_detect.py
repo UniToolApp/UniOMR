@@ -44,6 +44,8 @@ def fake_github(monkeypatch, installer: bytes, good_sum: bool = True):
     def get(url, accept=""):
         if url == U.API:
             return json.dumps(releases).encode()
+        if url == U.API_LATEST:
+            return json.dumps(releases[0]).encode()
         if url == "https://dl/sums":
             return f"{digest}  {name}\n{'0' * 64}  other.msi\n".encode()
         raise AssertionError(url)
@@ -162,6 +164,29 @@ def _http_error(code, remaining="0"):
     h = Message()
     h["X-RateLimit-Remaining"] = remaining
     return U.urllib.error.HTTPError(U.API, code, "rate limited", h, None)
+
+
+def test_newest_release_missing_from_the_lagging_list(svc, monkeypatch):
+    """GitHub's release list can lag behind; /releases/latest still finds it."""
+    new = _bump(__version__)
+    newest = {"tag_name": f"v{new}", "name": f"UniOMR v{new}", "published_at": "2026-12-02T10:00:00Z", "html_url": "https://x/new",
+              "body": "- New", "draft": False, "prerelease": False,
+              "assets": [{"name": f"UniOMR_{new}_x64-setup.exe", "size": 9, "browser_download_url": "https://dl/exe"},
+                         {"name": "SHA256SUMS.txt", "browser_download_url": "https://dl/sums"}]}
+    current = {"tag_name": f"v{__version__}", "name": "current", "published_at": "2026-11-01T10:00:00Z", "html_url": "https://x/cur",
+               "body": "", "draft": False, "prerelease": False, "assets": []}
+
+    def get(url, accept=""):
+        if url == U.API:
+            return json.dumps([current]).encode()
+        if url == U.API_LATEST:
+            return json.dumps(newest).encode()
+        raise AssertionError(url)
+
+    monkeypatch.setattr(U, "_get", get)
+    r = call(svc, "updates.check", force=True)
+    assert r["latest"] == new and r["update_available"] and r["releases"][0]["installer"]["url"] == "https://dl/exe"
+    assert [x["version"] for x in r["releases"]] == [new, __version__]
 
 
 def test_rate_limited_api_falls_back_to_the_releases_feed(svc, monkeypatch):

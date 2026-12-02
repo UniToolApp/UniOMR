@@ -30,6 +30,9 @@ from .base import ServiceError
 
 REPO = "iraqi-man1/UniOMR"
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
+# GitHub's release list can lag behind for a long time after a release is
+# published, while /releases/latest is current; the check reads both.
+API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 UA = "UniOMR-updater"
 TIMEOUT = 15
 
@@ -134,19 +137,27 @@ def _release(version: str, name: str, date: str | None, notes: str, url: str, in
             "newer": parse_version(version) > current, "current": parse_version(version) == current, "installer": installer}
 
 
+def _from_api(rel: dict) -> dict | None:
+    if not isinstance(rel, dict) or rel.get("draft") or rel.get("prerelease") or not rel.get("tag_name"):
+        return None
+    version = str(rel.get("tag_name") or "").lstrip("v")
+    assets = rel.get("assets") or []
+    exe = next((a for a in assets if str(a.get("name", "")).lower().endswith("-setup.exe")), None)
+    sums = next((a for a in assets if a.get("name") == "SHA256SUMS.txt"), None)
+    return _release(version, rel.get("name"), rel.get("published_at"), release_notes(rel.get("body") or ""), rel.get("html_url"),
+                    {"name": exe["name"], "size": exe.get("size"), "url": exe["browser_download_url"],
+                     "sha_url": sums["browser_download_url"] if sums else None} if exe else None)
+
+
 def releases_from_api() -> list[dict]:
     data = json.loads(_get(API))
-    out = []
-    for rel in data if isinstance(data, list) else []:
-        if rel.get("draft") or rel.get("prerelease"):
-            continue
-        version = str(rel.get("tag_name") or "").lstrip("v")
-        assets = rel.get("assets") or []
-        exe = next((a for a in assets if str(a.get("name", "")).lower().endswith("-setup.exe")), None)
-        sums = next((a for a in assets if a.get("name") == "SHA256SUMS.txt"), None)
-        out.append(_release(version, rel.get("name"), rel.get("published_at"), release_notes(rel.get("body") or ""), rel.get("html_url"),
-                            {"name": exe["name"], "size": exe.get("size"), "url": exe["browser_download_url"],
-                             "sha_url": sums["browser_download_url"] if sums else None} if exe else None))
+    out = [r for r in (_from_api(x) for x in (data if isinstance(data, list) else [])) if r]
+    try:  # the list may not show the newest releases yet
+        latest = _from_api(json.loads(_get(API_LATEST)))
+        if latest and all(r["version"] != latest["version"] for r in out):
+            out.append(latest)
+    except (urllib.error.URLError, OSError, ValueError):
+        pass
     return out
 
 
