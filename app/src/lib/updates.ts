@@ -18,7 +18,7 @@ export interface ReleaseInfo {
   installer: { name: string; size: number | null; url: string; sha_url: string | null } | null;
 }
 export interface UpdateCheck { current: string; latest: string | null; update_available: boolean; releases: ReleaseInfo[]; source?: "api" | "feed"; releases_page?: string }
-export const RELEASES_PAGE = "https://github.com/iraqi-man1/UniOMR/releases";
+export const RELEASES_PAGE = "https://github.com/iraqi-man1/UniOMR-releases/releases";
 
 /** Open one of UniOMR's GitHub pages in the system browser. */
 export async function openProjectPage(url: string) {
