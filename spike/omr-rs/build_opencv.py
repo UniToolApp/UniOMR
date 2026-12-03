@@ -52,7 +52,7 @@ def build(prefix: Path, shared: bool) -> None:
         work.mkdir(parents=True, exist_ok=True)
         run(["git", "clone", "--depth", "1", "--branch", VERSION, "https://github.com/opencv/opencv", str(src)])
     bld = work / "build"
-    gen = ["-G", "Visual Studio 17 2022", "-A", "x64"] if os.name == "nt" else ["-G", "Ninja"]
+    gen = ["-A", "x64"] if os.name == "nt" else ["-G", "Ninja"]
     run(["cmake", "-S", str(src), "-B", str(bld), *gen, *FLAGS, f"-DBUILD_SHARED_LIBS={'ON' if shared else 'OFF'}",
          f"-DCMAKE_INSTALL_PREFIX={prefix}"])
     run(["cmake", "--build", str(bld), "--config", "Release", "--parallel", str(os.cpu_count() or 2)])
