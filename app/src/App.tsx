@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { FocusExit, Sidebar } from "./components/shell/Sidebar";
+import { TitleBar, useTitleBar } from "./components/shell/WindowControls";
 import { ExamTabs } from "./components/shell/ExamTabs";
 import { ShortcutsPanel, SwipeNavigation, ZoomIndicator } from "./components/shell/Gestures";
 import { NavPrefsProvider, useNavPrefs } from "./lib/navprefs";
@@ -45,6 +46,7 @@ function Shell({ route }: { route: string[] }) {
   const page = route[0] || "dashboard";
   const review = page === "scan" && route[2] === "review";
   const dockSpace = prefs.position === "bottom" && !focus && prefs.size !== "auto";
+  const titleBar = useTitleBar();
   // A new page always opens at its top (it used to keep the previous page's scroll position).
   const mainRef = useRef<HTMLElement>(null);
   const routeKey = route.join("/");
@@ -67,7 +69,9 @@ function Shell({ route }: { route: string[] }) {
   else content = <DashboardPage />;
 
   return (
-    <div className={cn("flex h-full", { start: "flex-row", end: "flex-row-reverse", top: "flex-col", bottom: "flex-col" }[prefs.position])}>
+    <div className={cn("flex h-full flex-col", titleBar && "has-titlebar")}>
+    <TitleBar />
+    <div className={cn("flex min-h-0 flex-1", { start: "flex-row", end: "flex-row-reverse", top: "flex-col", bottom: "flex-col" }[prefs.position])}>
       <TooltipLayer />
       <CommandPalette />
       <JobBar />
@@ -83,6 +87,7 @@ function Shell({ route }: { route: string[] }) {
           : <div key={route.slice(0, 2).join("/")} className={cn("u-page mx-auto w-full", review ? "px-6 py-4" : "max-w-[1680px] px-6 py-6 lg:px-8 lg:py-8 2xl:px-12")}>
             {!review && <ExamTabs route={route} />}{content}</div>}
       </main>
+    </div>
     </div>
   );
 }

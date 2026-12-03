@@ -9,6 +9,7 @@ import { useI18n, type TKey } from "@/lib/i18n";
 import { NAV_WIDTH, useNavPrefs, type NavPrefs } from "@/lib/navprefs";
 import { useAvailableUpdate } from "@/lib/updates";
 import { cn } from "@/lib/utils";
+import { customTitleBar, useTitleBar, WindowControls } from "./WindowControls";
 import { useTheme } from "@/lib/theme";
 
 export interface NavItem { key: string; label: TKey; icon: ComponentType<{ className?: string }>; phase?: number }
@@ -378,6 +379,8 @@ function VerticalBar({ active }: { active: string }) {
 // --------------------------------------------------------------- top bar
 
 function TopBar({ active }: { active: string }) {
+  // The window buttons live here unless the slim title bar shows them.
+  const ownControls = customTitleBar() && !useTitleBar();
   const { t } = useI18n();
   const { prefs } = useNavPrefs();
   const update = useAvailableUpdate();
@@ -422,9 +425,10 @@ function TopBar({ active }: { active: string }) {
     </span>
   );
   return (
-    <header style={{ viewTransitionName: "nav-top" } as React.CSSProperties} className="relative flex h-14 w-full shrink-0 items-center gap-3 bg-sidebar px-4 text-sidebar-fg">
-      <div className="shrink-0 font-display text-[18px] font-bold tracking-tight text-sidebar-strong">UniOMR</div>
-      <nav ref={navRef} className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-2">
+    <header data-tauri-drag-region style={{ viewTransitionName: "nav-top" } as React.CSSProperties}
+      className={cn("relative flex h-14 w-full shrink-0 select-none items-center gap-3 bg-sidebar ps-4 text-sidebar-fg", ownControls ? "pe-0" : "pe-4")}>
+      <div data-tauri-drag-region className="shrink-0 font-display text-[18px] font-bold tracking-tight text-sidebar-strong">UniOMR</div>
+      <nav data-tauri-drag-region ref={navRef} className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-2">
         {pill && (
           <span aria-hidden className="pointer-events-none absolute inset-y-1 rounded-md bg-sidebar-2"
             style={{ left: pill.left, width: pill.width, transition: first.current ? "none" : "left 320ms var(--ease-out), width 320ms var(--ease-out)" }}>
@@ -444,9 +448,10 @@ function TopBar({ active }: { active: string }) {
       <button type="button" title={t("pal.button")} onClick={() => window.dispatchEvent(new Event("uniomr:palette"))}
         className="u-press flex size-8 items-center justify-center rounded-md text-sidebar-muted hover:bg-sidebar-2 hover:text-sidebar-strong"><Search className="size-4" /></button>
       <ThemeToggle inline />
-      <div dir="ltr" className="hidden shrink-0 text-start text-[10.5px] leading-tight text-sidebar-muted 2xl:block">
-        <div className="font-semibold text-sidebar-fg">Eng. Ali Ahmed Ali</div><div className="tabular opacity-70">UniOMR v{__APP_VERSION__}</div>
+      <div data-tauri-drag-region dir="ltr" className="hidden shrink-0 text-start text-[10.5px] leading-tight text-sidebar-muted 2xl:block">
+        <div data-tauri-drag-region className="font-semibold text-sidebar-fg">Eng. Ali Ahmed Ali</div><div data-tauri-drag-region className="tabular opacity-70">UniOMR v{__APP_VERSION__}</div>
       </div>
+      {ownControls && <><span className="h-6 w-px shrink-0 bg-white/10" /><WindowControls /></>}
     </header>
   );
 }
@@ -586,7 +591,7 @@ export function FocusExit() {
   if (!focus) return null;
   return (
     <button type="button" onClick={() => setFocus(false)}
-      className="u-pop u-press fixed end-4 top-3 z-50 flex items-center gap-2 rounded-full border border-border bg-surface/90 px-3 py-1.5 text-[12px] text-muted shadow-lg backdrop-blur hover:text-fg">
+      className="u-pop u-press fixed end-4 top-3 z-50 [.has-titlebar_&]:top-11 flex items-center gap-2 rounded-full border border-border bg-surface/90 px-3 py-1.5 text-[12px] text-muted shadow-lg backdrop-blur hover:text-fg">
       <Minimize2 className="size-3.5" />{t("nav.focusExit")}<kbd dir="ltr" className="rounded border border-border px-1 text-[10px]">Esc</kbd>
     </button>
   );
