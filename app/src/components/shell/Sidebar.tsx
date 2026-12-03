@@ -381,7 +381,8 @@ function VerticalBar({ active }: { active: string }) {
 function TopBar({ active }: { active: string }) {
   // The window buttons live here unless the slim title bar shows them.
   const ownControls = customTitleBar() && !useTitleBar();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const rtl = lang === "ar";
   const { prefs } = useNavPrefs();
   const update = useAvailableUpdate();
   const badges = useBadges();
@@ -390,6 +391,31 @@ function TopBar({ active }: { active: string }) {
   const navRef = useRef<HTMLElement>(null);
   const arr = useNavArrange(navRef);
   const groups = arr.groups;
+  // When the window is too narrow for every label, the bar compacts step by
+  // step instead of scrolling: 1 = tighter items, 2 = icons only for the
+  // system pages (settings, updates) and the pinned exam, 3 = icons only
+  // except the open page, 4 = icons only. Labels then show as tooltips.
+  const [level, setLevel] = useState(0);
+  const headerRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (nav && level < 4 && nav.scrollWidth > nav.clientWidth + 1) setLevel(level + 1);
+  });
+  useLayoutEffect(() => { setLevel(0); }, [lang, groups, pinned?.id, mini, arr.editing]);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    let last = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (Math.abs(el.clientWidth - last) < 2) return;
+      last = el.clientWidth;
+      setLevel(0); // try the roomiest layout again; the effect above steps down as needed
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const iconsOnly = (isActive: boolean, group: string) =>
+    mini || level >= 4 || (level === 3 && !isActive) || (level === 2 && !isActive && (group === "nav.group.system" || group === ""));
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
   const first = useRef(true);
   useLayoutEffect(() => {
@@ -409,26 +435,33 @@ function TopBar({ active }: { active: string }) {
     void document.fonts?.ready.then(place);
     window.addEventListener("resize", place);
     return () => { window.clearTimeout(tm); ro.disconnect(); window.removeEventListener("resize", place); };
-  }, [active, mini, groups, pinned?.id]);
-  const link = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false, group = "", i = 0) => (
+  }, [active, mini, groups, pinned?.id, level]);
+  const link = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false, group = "", i = 0) => {
+    const small = iconsOnly(isActive, group);
+    return (
     <span key={key} className="relative" {...(group ? { "data-flip": key } : {})}>
     {group && arr.ctrl(key)}
-    <a href={href} aria-current={isActive ? "page" : undefined} title={mini ? label : undefined}
+    <a href={href} aria-current={isActive ? "page" : undefined} title={small ? label : undefined}
       {...(group ? arr.bind(group, key) : {})}
-      className={cn("group relative flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12.5px] transition-colors", group && arr.look(key, i),
+      className={cn("group relative flex shrink-0 items-center rounded-md py-1.5 transition-colors", group && arr.look(key, i),
+        level >= 1 ? "gap-1 px-2 text-[12px]" : "gap-1.5 px-2.5 text-[12.5px]",
         isActive ? "font-semibold text-sidebar-strong" : "text-sidebar-fg hover:text-sidebar-strong")}>
       <span className="relative"><Icon className={cn("size-4", isActive ? "text-accent-on-dark" : pin ? "text-warning" : "text-sidebar-muted group-hover:text-sidebar-fg")} />
-        {mini && <Badge n={badge} mini />}</span>
-      {!mini && <span className="max-w-[150px] truncate" dir="auto">{label}</span>}
-      {!mini && <Badge n={badge} />}
+        {small && <Badge n={badge} mini />}</span>
+      {!small && <span className="max-w-[150px] truncate" dir="auto">{label}</span>}
+      {!small && <Badge n={badge} />}
     </a>
     </span>
-  );
+    );
+  };
   return (
-    <header data-tauri-drag-region style={{ viewTransitionName: "nav-top" } as React.CSSProperties}
-      className={cn("relative flex h-14 w-full shrink-0 select-none items-center gap-3 bg-sidebar ps-4 text-sidebar-fg", ownControls ? "pe-0" : "pe-4")}>
+    <header ref={headerRef} data-tauri-drag-region style={{ viewTransitionName: "nav-top" } as React.CSSProperties}
+      className={cn("relative flex h-14 w-full shrink-0 select-none items-center bg-sidebar text-sidebar-fg", level >= 1 ? "gap-2" : "gap-3",
+        !ownControls ? "px-4" : rtl ? "ps-0 pe-4" : "ps-4 pe-0")}>
+      {/* Window buttons always sit on the right edge, as in Windows. */}
+      {ownControls && rtl && <><WindowControls /><span className="h-6 w-px shrink-0 bg-white/10" /></>}
       <div data-tauri-drag-region className="shrink-0 font-display text-[18px] font-bold tracking-tight text-sidebar-strong">UniOMR</div>
-      <nav data-tauri-drag-region ref={navRef} className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-2">
+      <nav data-tauri-drag-region ref={navRef} className="relative flex min-w-0 flex-1 items-center gap-1 overflow-hidden py-2">
         {pill && (
           <span aria-hidden className="pointer-events-none absolute inset-y-1 rounded-md bg-sidebar-2"
             style={{ left: pill.left, width: pill.width, transition: first.current ? "none" : "left 320ms var(--ease-out), width 320ms var(--ease-out)" }}>
@@ -437,7 +470,7 @@ function TopBar({ active }: { active: string }) {
         )}
         {groups.map((g, gi) => (
           <div key={g.group} className="flex shrink-0 items-center gap-0.5">
-            {gi > 0 && <span className="mx-1.5 h-5 w-px bg-white/10" />}
+            {gi > 0 && <span className={cn("h-5 w-px bg-white/10", level >= 1 ? "mx-1" : "mx-1.5")} />}
             {g.items.map((it, i) => link(it.key, `#/${it.key}`, t(it.label), it.icon, active === it.key, it.key === "scan" ? badges?.review ?? 0 : 0, false, g.group, i))}
             {g.group === "nav.group.exams" && pinned && !arr.editing && link("pinned", `#/scan/${pinned.id}`, pinned.name, Pin, false, 0, true)}
           </div>
@@ -451,7 +484,7 @@ function TopBar({ active }: { active: string }) {
       <div data-tauri-drag-region dir="ltr" className="hidden shrink-0 text-start text-[10.5px] leading-tight text-sidebar-muted 2xl:block">
         <div data-tauri-drag-region className="font-semibold text-sidebar-fg">Eng. Ali Ahmed Ali</div><div data-tauri-drag-region className="tabular opacity-70">UniOMR v{__APP_VERSION__}</div>
       </div>
-      {ownControls && <><span className="h-6 w-px shrink-0 bg-white/10" /><WindowControls /></>}
+      {ownControls && !rtl && <><span className="h-6 w-px shrink-0 bg-white/10" /><WindowControls /></>}
     </header>
   );
 }

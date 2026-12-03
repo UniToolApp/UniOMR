@@ -47,7 +47,7 @@ export function WindowControls({ className }: { className?: string }) {
   if (!customTitleBar()) return null;
   const btn = "flex h-full w-[46px] items-center justify-center text-sidebar-fg transition-colors duration-150 hover:bg-white/10 hover:text-sidebar-strong";
   return (
-    <div className={cn("flex h-full shrink-0 items-stretch", className)} data-window-controls>
+    <div dir="ltr" className={cn("flex h-full shrink-0 items-stretch", className)} data-window-controls>
       <button type="button" title={t("win.minimize")} aria-label={t("win.minimize")} className={btn} onClick={() => void getWin().then((w) => w.minimize())}>
         <Minus className="size-4" strokeWidth={1.5} />
       </button>
@@ -67,7 +67,7 @@ export function WindowControls({ className }: { className?: string }) {
 export function TitleBar() {
   if (!useTitleBar()) return null;
   return (
-    <div data-tauri-drag-region className="relative z-50 flex h-8 shrink-0 select-none items-center bg-sidebar ps-3 text-sidebar-muted">
+    <div data-tauri-drag-region dir="ltr" className="relative z-50 flex h-8 shrink-0 select-none items-center bg-sidebar ps-3 text-sidebar-muted">
       <span data-tauri-drag-region className="pointer-events-none flex items-center gap-2 text-[12px]">
         <img src="/icon.svg" alt="" className="size-4 rounded-[4px]" onError={(e) => { e.currentTarget.style.display = "none"; }} />
         <b className="font-display text-[12.5px] font-bold text-sidebar-strong">UniOMR</b>
