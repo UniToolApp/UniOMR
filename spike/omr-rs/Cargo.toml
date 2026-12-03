@@ -1,0 +1,17 @@
+[package]
+name = "omr-spike"
+version = "0.1.0"
+edition = "2021"
+description = "Spike: UniOMR's sheet reader ported to Rust on the same OpenCV, checked against the Python engine."
+publish = false
+
+[[bin]]
+name = "omr-read"
+path = "src/main.rs"
+
+[dependencies]
+opencv = { version = "0.102", default-features = false, features = ["imgproc", "imgcodecs", "geometry", "objdetect"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[profile.release]
+debug = false

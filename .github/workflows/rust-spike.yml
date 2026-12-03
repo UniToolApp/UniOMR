@@ -1,0 +1,91 @@
+name: Rust reader spike
+
+# Builds the Rust port of the sheet reader against OpenCV 5.1 and checks that
+# it reads the same synthetic scans exactly as the Python engine does.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["spike/omr-rs/**", ".github/workflows/rust-spike.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            link: static
+          - os: ubuntu-latest
+            link: shared
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      OCV_PREFIX: ${{ github.workspace }}/.opencv-install
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux build tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libclang-dev clang
+      - name: libclang (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+      - name: Cache OpenCV
+        id: ocv
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.OCV_PREFIX }}
+          key: opencv-5.1.0-${{ runner.os }}-${{ matrix.link }}-${{ hashFiles('spike/omr-rs/build_opencv.py') }}
+      - name: Build OpenCV
+        if: steps.ocv.outputs.cache-hit != 'true'
+        shell: bash
+        run: python spike/omr-rs/build_opencv.py "$OCV_PREFIX" ${{ matrix.link == 'shared' && '--shared' || '' }}
+      - name: OpenCV environment
+        shell: bash
+        run: |
+          python spike/omr-rs/build_opencv.py "$OCV_PREFIX" --env | tee -a "$GITHUB_ENV"
+      - name: Build the Rust reader
+        working-directory: spike/omr-rs
+        run: cargo build --release
+      - name: Unit tests
+        working-directory: spike/omr-rs
+        run: cargo test --release
+      - name: Python engine
+        run: pip install -c engine/constraints.txt -e engine
+      - name: Reference scans and the Python engine's results
+        run: python spike/omr-rs/golden.py golden
+      - name: Read the same scans with Rust
+        shell: bash
+        run: spike/omr-rs/target/release/omr-read golden
+      - name: Compare
+        shell: bash
+        run: |
+          set -o pipefail
+          python spike/omr-rs/compare.py golden | tee report.txt
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          exe=spike/omr-rs/target/release/omr-read; [ -f "$exe.exe" ] && exe="$exe.exe"
+          {
+            echo "## Rust reader spike (${{ runner.os }}, ${{ matrix.link }} OpenCV)"
+            [ -f "$exe" ] && echo "Reader binary: $(( $(stat -c %s "$exe" 2>/dev/null || wc -c < "$exe") / 1024 / 1024 )) MiB"
+            echo '```'
+            [ -f report.txt ] && head -60 report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spike-results-${{ runner.os }}
+          path: |
+            report.txt
+            golden/*.json

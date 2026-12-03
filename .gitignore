@@ -23,3 +23,10 @@ app/src-tauri/gen/
 *.sqlite3-wal
 *.sqlite3-shm
 .uniomr-dev-data/
+
+# Rust reader spike
+spike/omr-rs/target/
+.opencv-install/
+opencv-work/
+golden/
+report.txt
