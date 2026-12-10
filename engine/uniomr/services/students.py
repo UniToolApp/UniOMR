@@ -13,7 +13,8 @@ from .base import ServiceError, clean_str, unb64
 # Header aliases (lower-cased, spaces/underscores removed) -> field.
 HEADER_ALIASES = {
     "student_number": {"studentnumber", "studentid", "id", "studentno", "number", "regno", "registrationnumber",
-                       "universityid", "الرقمالجامعي", "رقمالطالب", "الرقم", "الرقمالامتحاني", "رقمالقيد"},
+                       "universityid", "الرقمالجامعي", "رقمالطالب", "الرقم", "الرقمالامتحاني", "رقمالقيد", "code", "studentcode",
+                       "examcode", "كود", "الكود", "كودالطالب", "رمزالطالب", "الرمز"},
     "full_name": {"fullname", "name", "studentname", "الاسم", "اسمالطالب", "الاسمالكامل", "اسمالطالبالكامل"},
     "department": {"department", "dept", "القسم", "الفرع"},
     "stage": {"stage", "class", "year", "level", "المرحلة", "الصف", "السنة"},
