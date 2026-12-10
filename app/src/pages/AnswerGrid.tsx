@@ -64,11 +64,17 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
   // Real row height, measured on screen (Windows scaling and fonts can make a
   // row taller than planned; a wrong height made rows vanish further down).
   const [rowH, setRowH] = useState(ROW_H);
+  // Average over every drawn row (not just the first: rows differ in height,
+  // and the first one changes as you scroll), only on a real change, and at
+  // most 3 corrections between two scroll events. Otherwise the window and the
+  // estimate chased each other forever ("Maximum update depth exceeded").
+  const fixes = useRef(0);
   useLayoutEffect(() => {
-    const tr = gridRef.current?.querySelector<HTMLElement>("tr[data-row]");
-    if (!tr) return;
-    const h = tr.getBoundingClientRect().height;
-    if (h > 10 && Math.abs(h - rowH) > 0.25) setRowH(h);
+    const trs = gridRef.current?.querySelectorAll<HTMLElement>("tr[data-row]");
+    if (!trs || !trs.length || fixes.current >= 3) return;
+    const a = trs[0].getBoundingClientRect(), b = trs[trs.length - 1].getBoundingClientRect();
+    const h = (b.bottom - a.top) / trs.length;
+    if (h > 10 && Math.abs(h - rowH) > Math.max(3, rowH * 0.06)) { fixes.current++; setRowH(h); }
   });
   const handlersRef = useRef<RowHandlers>(null!);
   const handlers = useMemo<RowHandlers>(() => ({
@@ -79,7 +85,7 @@ export function AnswerGrid({ examId, refreshKey, onChanged }: { examId: number; 
     const g = gridRef.current;
     if (!g) return;
     let raf = 0;
-    const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setView({ top: g.scrollTop, h: g.clientHeight, left: Math.abs(g.scrollLeft), w: g.clientWidth })); };
+    const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { fixes.current = 0; setView({ top: g.scrollTop, h: g.clientHeight, left: Math.abs(g.scrollLeft), w: g.clientWidth }); }); };
     on();
     g.addEventListener("scroll", on, { passive: true });
     const ro = new ResizeObserver(on);
