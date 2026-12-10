@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import { App } from "./App";
+import { CrashGuard } from "./components/shell/CrashGuard";
 import { I18nProvider } from "./lib/i18n";
 import { ThemeProvider } from "./lib/theme";
 
@@ -32,6 +33,7 @@ requestAnimationFrame(() => requestAnimationFrame(hideSplash));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <CrashGuard>
     <ThemeProvider>
       <I18nProvider>
         <ToastProvider>
@@ -47,5 +49,6 @@ createRoot(document.getElementById("root")!).render(
         </ToastProvider>
       </I18nProvider>
     </ThemeProvider>
+    </CrashGuard>
   </StrictMode>,
 );
