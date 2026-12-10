@@ -9,13 +9,17 @@ export function VirtualRows<T>({ items, scrollRef, colSpan, estimate = 44, child
 }) {
   const [view, setView] = useState({ top: 0, h: 800 });
   const [rowH, setRowH] = useState(estimate);
+  // Re-measuring is capped between scroll events: with rows of different
+  // heights the average moves as the window moves, which used to loop forever
+  // ("Maximum update depth exceeded" and a blank screen).
+  const fixes = useRef(0);
   const topRef = useRef<HTMLTableRowElement>(null);
   const endRef = useRef<HTMLTableRowElement>(null);
   useEffect(() => {
     const g = scrollRef.current;
     if (!g) return;
     let raf = 0;
-    const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setView({ top: g.scrollTop, h: g.clientHeight || 800 })); };
+    const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { fixes.current = 0; setView({ top: g.scrollTop, h: g.clientHeight || 800 }); }); };
     on();
     g.addEventListener("scroll", on, { passive: true });
     const ro = new ResizeObserver(on);
@@ -29,7 +33,7 @@ export function VirtualRows<T>({ items, scrollRef, colSpan, estimate = 44, child
     if (!a || !b || last <= first) return;
     const drawn = b.offsetTop - (a.offsetTop + a.offsetHeight);
     const avg = drawn / (last - first);
-    if (avg > 8 && Math.abs(avg - rowH) > 0.5) setRowH(avg);
+    if (avg > 8 && fixes.current < 3 && Math.abs(avg - rowH) > Math.max(4, rowH * 0.08)) { fixes.current++; setRowH(avg); }
   });
   return (
     <>
