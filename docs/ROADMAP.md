@@ -12,7 +12,7 @@
 | 6 | Single-sheet scanning and manual review | Done: review screen with overlay, corrections, student reassignment, approval |
 | 7 | Batch scanning | Done: multi-file / multi-page import, progress, stop, retry failed, duplicate image / sheet serial / student detection |
 | 8 | Grading, analytics, reports | Done: policy-driven scoring with automatic regrade, ranking, statistics, question analysis, Excel + 4 PDF reports |
-| 9 | Testing, optimisation, packaging | Done in software (175 automated tests, browser end-to-end run, frozen sidecar smoke test, CI installer build). **Open: validation on real scanned sheets and code signing.** |
+| 9 | Testing, optimisation, packaging | Done in software (286 automated tests, browser end-to-end run, frozen sidecar smoke test, CI installer build). **Open: validation on real scanned sheets and code signing.** |
 
 Performance: recognition takes about 0.1–0.25 s per page (A4, 150–300 dpi) on
 one core. Batches run in parallel worker processes (one per core, minus one

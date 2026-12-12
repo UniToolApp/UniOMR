@@ -105,15 +105,23 @@ lower ink coverage (~0.73 versus 1.0) identifies it, which resolves 0°, 90°,
    the offset that best matches the printed bubble outlines. This measures
    true local registration error (printer scaling, paper stretch) and
    compensates for it. The largest offset is reported as `alignment_error_mm`.
-6. For each bubble, compute the fraction of dark pixels inside `0.7·r`, which
+6. **Hough alignment check:** the probabilistic Hough transform (Canny edges,
+   0.25° resolution, segments of at least 25 mm) finds the printed lines of the
+   aligned page. Their length-weighted median deviation from the horizontal or
+   vertical axis is the page's residual rotation (`hough_skew_deg`). It does not
+   use the markers, so it catches a damaged or mis-detected marker that still
+   produced a plausible warp. Above 0.75° the paper is flagged `skew_high` for
+   review; with fewer than 8 lines there is no verdict. For imported sheets the
+   angle is measured relative to the blank copy's own lines.
+7. For each bubble, compute the fraction of dark pixels inside `0.7·r`, which
    excludes the printed outline. Option letters are printed in light grey so
    they stay under the darkness threshold.
-7. Classify each row with configurable `filled_threshold`, `empty_threshold`
+8. Classify each row with configurable `filled_threshold`, `empty_threshold`
    and `dominance_margin` into `ok`, `blank`, `multiple` or `ambiguous`, and
    compute a confidence. Ambiguous rows and low-confidence answers are flagged
    `needs_review`. An erased bubble next to a clear mark is accepted only when
    the clear mark dominates by the configured margin.
-8. Decode the QR code from its known rectangle and cross-check `layout_id`.
+9. Decode the QR code from its known rectangle and cross-check `layout_id`.
 
 ## Data model (`engine/uniomr/db/001_initial.sql`, `002_exams_scanning.sql`)
 

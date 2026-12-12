@@ -297,7 +297,7 @@ class ScanningMixin:
                        exam_version = ?, version_read = ?
                    WHERE id = ?""",
                 (exam["layout_ref"], serial, sid_read.get("value"), student["id"] if student else None, result["alignment_error_mm"],
-                 json.dumps({k: result[k] for k in ("rotation", "alignment_error_mm", "block_offsets_mm", "skew_residual_mm", "markers", "qr", "warnings")}
+                 json.dumps({k: result[k] for k in ("rotation", "alignment_error_mm", "block_offsets_mm", "skew_residual_mm", "hough_skew_deg", "markers", "qr", "warnings")}
                             | {"ids": {k: {kk: v[kk] for kk in ("value", "complete", "flags", "confidence")} for k, v in result["ids"].items()},
                                "version": result.get("version")}),
                  utcnow(), exam_version, (result.get("version") or {}).get("value") or None, paper["id"]),

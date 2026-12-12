@@ -55,7 +55,7 @@ Run it all with:
 cd engine && python -m pytest -q
 ```
 
-Current result: 191 passed.
+Current result: 286 passed.
 
 `tests/test_workflow.py` also runs the complete workflow through the RPC layer: Excel import (with
 invalid and duplicate rows), exam creation, answer key, enrolment, numbered printing, five synthetic
