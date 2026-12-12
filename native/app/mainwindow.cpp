@@ -1,4 +1,5 @@
 #include "mainwindow.hpp"
+#include "pages.hpp"
 
 #include <QtConcurrent>
 #include <QElapsedTimer>
@@ -56,7 +57,7 @@ PageOutcome readOne(const QString& path, std::shared_ptr<uniomr::Layout> layout)
 }
 }  // namespace
 
-MainWindow::MainWindow() {
+MainWindow::MainWindow(uniomr::Services& services) : sv_(services) {
     setWindowTitle("UniOMR");
     resize(1180, 740);
     setLayoutDirection(Qt::RightToLeft);
@@ -72,15 +73,26 @@ MainWindow::MainWindow() {
     auto* sv = new QVBoxLayout(side);
     sv->setContentsMargins(0, 0, 0, 0);
     sv->addWidget(label("UniOMR", "brand"));
-    auto* nav = new QListWidget;
+    auto* nav = nav_ = new QListWidget;
     nav->setObjectName("nav");
     for (const char* p : kPages) nav->addItem(QString::fromUtf8(p));
     sv->addWidget(nav, 1);
     row->addWidget(side);
 
     stack_ = new QStackedWidget;
-    for (int i = 0; i < static_cast<int>(std::size(kPages)); ++i)
-        stack_->addWidget(i == kScanPage ? buildScanPage() : buildPlaceholder(QString::fromUtf8(kPages[i])));
+    for (int i = 0; i < static_cast<int>(std::size(kPages)); ++i) {
+        QWidget* page = nullptr;
+        if (i == kScanPage) page = buildScanPage();
+        else if (i == 1) page = new ExamsPage(sv_);
+        else if (i == 3) page = new StudentsPage(sv_);
+        else page = buildPlaceholder(QString::fromUtf8(kPages[i]));
+        stack_->addWidget(page);
+    }
+    // Keep pages in sync: a student import changes the exam counts and vice versa.
+    auto* exams = qobject_cast<ExamsPage*>(stack_->widget(1));
+    auto* students = qobject_cast<StudentsPage*>(stack_->widget(3));
+    connect(exams, &ExamsPage::changed, students, &StudentsPage::refresh);
+    connect(students, &StudentsPage::changed, exams, &ExamsPage::refresh);
     row->addWidget(stack_, 1);
     setCentralWidget(root);
 
@@ -212,3 +224,5 @@ void MainWindow::addRow(const PageOutcome& o) {
     set(5, o.review ? "يحتاج مراجعة" : "سليمة");
     if (o.review) for (int c = 0; c < 6; ++c) table_->item(r, c)->setForeground(QColor("#9a5b0b"));
 }
+
+void MainWindow::showPage(int index) { nav_->setCurrentRow(index); }

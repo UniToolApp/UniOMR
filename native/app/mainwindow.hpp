@@ -2,6 +2,7 @@
 #include <QMainWindow>
 #include <QFutureWatcher>
 #include <uniomr/omr.hpp>
+#include <uniomr/services.hpp>
 #include <memory>
 
 class QLabel;
@@ -23,9 +24,10 @@ struct PageOutcome {
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    MainWindow();
+    explicit MainWindow(uniomr::Services& services);
     void loadLayoutFile(const QString& path);
     void scanFiles(const QStringList& files);
+    void showPage(int index);
 
 private:
     QWidget* buildScanPage();
@@ -35,11 +37,13 @@ private:
     void addRow(const PageOutcome& o);
 
     QStackedWidget* stack_ = nullptr;
+    QListWidget* nav_ = nullptr;
     QLabel* layoutLabel_ = nullptr;
     QLabel* summary_ = nullptr;
     QPushButton* scanBtn_ = nullptr;
     QProgressBar* progress_ = nullptr;
     QTableWidget* table_ = nullptr;
+    uniomr::Services& sv_;
     std::shared_ptr<uniomr::Layout> layout_;
     QFutureWatcher<PageOutcome>* watcher_ = nullptr;
     int doneCount_ = 0;

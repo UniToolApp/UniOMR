@@ -11,8 +11,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libopencv-dev nlohmann-json3-dev ninja-build libgl1-mesa-dev
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libopencv-dev nlohmann-json3-dev libsqlite3-dev zlib1g-dev ninja-build libgl1-mesa-dev
       - run: cmake -S native -B native/build -G Ninja && cmake --build native/build
+      - run: ctest --test-dir native/build --output-on-failure
   # Not yet verified on a real runner: the Windows build uses vcpkg + Qt from aqtinstall.
   windows:
     runs-on: windows-2022
@@ -21,7 +22,7 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with: { version: "6.7.*", arch: win64_msvc2019_64, cache: true }
       - uses: ilammy/msvc-dev-cmd@v1
-      - run: vcpkg install opencv4[core,jpeg,png,tiff]:x64-windows-static-md nlohmann-json:x64-windows-static-md
+      - run: vcpkg install opencv4[core,jpeg,png,tiff]:x64-windows-static-md nlohmann-json:x64-windows-static-md sqlite3:x64-windows-static-md zlib:x64-windows-static-md
       - run: >
           cmake -S native -B native/build -G Ninja
           -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
