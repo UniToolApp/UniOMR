@@ -1,0 +1,32 @@
+name: native (C++)
+on:
+  push:
+    branches: [native-cpp]
+    paths: ["native/**", ".github/workflows/native.yml"]
+  pull_request:
+    paths: ["native/**", ".github/workflows/native.yml"]
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libopencv-dev nlohmann-json3-dev ninja-build libgl1-mesa-dev
+      - run: cmake -S native -B native/build -G Ninja && cmake --build native/build
+  # Not yet verified on a real runner: the Windows build uses vcpkg + Qt from aqtinstall.
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with: { version: "6.7.*", arch: win64_msvc2019_64, cache: true }
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: vcpkg install opencv4[core,jpeg,png,tiff]:x64-windows-static-md nlohmann-json:x64-windows-static-md
+      - run: >
+          cmake -S native -B native/build -G Ninja
+          -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+      - run: cmake --build native/build
+      - run: windeployqt --release --no-translations native/build/app/UniOMR.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: UniOMR-native-win64, path: native/build/app }

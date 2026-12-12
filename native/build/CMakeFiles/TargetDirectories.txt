@@ -6,3 +6,8 @@
 /home/user/UniOMR/native/build/cli/CMakeFiles/uniomr_cli.dir
 /home/user/UniOMR/native/build/cli/CMakeFiles/edit_cache.dir
 /home/user/UniOMR/native/build/cli/CMakeFiles/rebuild_cache.dir
+/home/user/UniOMR/native/build/app/CMakeFiles/UniOMR.dir
+/home/user/UniOMR/native/build/app/CMakeFiles/edit_cache.dir
+/home/user/UniOMR/native/build/app/CMakeFiles/rebuild_cache.dir
+/home/user/UniOMR/native/build/app/CMakeFiles/UniOMR_autogen_timestamp_deps.dir
+/home/user/UniOMR/native/build/app/CMakeFiles/UniOMR_autogen.dir
