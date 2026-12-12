@@ -1,0 +1,8 @@
+/home/user/UniOMR/native/build/CMakeFiles/edit_cache.dir
+/home/user/UniOMR/native/build/CMakeFiles/rebuild_cache.dir
+/home/user/UniOMR/native/build/core/CMakeFiles/uniomr_core.dir
+/home/user/UniOMR/native/build/core/CMakeFiles/edit_cache.dir
+/home/user/UniOMR/native/build/core/CMakeFiles/rebuild_cache.dir
+/home/user/UniOMR/native/build/cli/CMakeFiles/uniomr_cli.dir
+/home/user/UniOMR/native/build/cli/CMakeFiles/edit_cache.dir
+/home/user/UniOMR/native/build/cli/CMakeFiles/rebuild_cache.dir

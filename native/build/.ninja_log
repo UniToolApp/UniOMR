@@ -1,0 +1,5 @@
+# ninja log v5
+1	4105	1797098305561300833	cli/CMakeFiles/uniomr_cli.dir/main.cpp.o	ae5a67084edb5c71
+1	7595	1797098317137301247	core/CMakeFiles/uniomr_core.dir/src/omr.cpp.o	cdc3a375f0d7a78c
+7595	7763	1797098317305301253	core/libuniomr_core.a	43633ea9fe46858d
+7763	7960	1797098317505967718	cli/uniomr_cli	fd548ee847134548
