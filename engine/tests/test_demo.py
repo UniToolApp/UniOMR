@@ -26,7 +26,8 @@ def test_demo_exam_end_to_end(tmp_path):
     papers = call("scan.list", exam_id=demo["exam_id"])
     assert not [p for p in papers if p["status"] == "failed"], papers
     review = [p for p in papers if p["status"] == "needs_review"]
-    # Only the unknown student ID needs a person (two marks / faint marks count as wrong by default).
-    assert len(review) == 1, [(p.get("original_name"), p["status"]) for p in papers]
+    # Two papers need a person: the unknown student ID and the faint, unclear mark
+    # (unclear marks are asked about by default, never decided silently).
+    assert len(review) == 2, [(p.get("original_name"), p["status"]) for p in papers]
     g = call("exams.grade", id=demo["exam_id"], include_review=True)
     assert g["graded"] == 24 and g["mean"] is not None

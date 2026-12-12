@@ -53,8 +53,15 @@ class ReadParams:
     # Maximum tolerated registration residual (mm) before the page is flagged.
     max_alignment_error_mm: float = 1.5
     # Unclear marks (light, X, tick, partly shaded, ...): "ask" sends them to
-    # review; "wrong" decides them as no answer (zero marks) without asking.
-    unclear_policy: str = "wrong"
+    # review (default: nothing is decided silently); "wrong" decides them as no
+    # answer (zero marks) without asking.
+    unclear_policy: str = "ask"
+    # A sheet with more than this share of blank answers is flagged
+    # ("mostly_blank"): usually very light pencil or a weak scanner, not a
+    # student who answered almost nothing. Only sheets with at least
+    # ``blank_sheet_min_questions`` questions are checked.
+    blank_sheet_share: float = 0.6
+    blank_sheet_min_questions: int = 10
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ReadParams":
@@ -950,6 +957,9 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         warnings.append({"code": "alignment_poor", "message": f"Scan does not match the blank sheet well (score {match}); check the page"})
     elif match is None and local_error > p.max_alignment_error_mm - 1e-6:
         warnings.append({"code": "alignment_poor", "message": f"Bubble grid is offset {local_error:.2f} mm from the registration markers"})
+    n_blank = sum(1 for a in answers if a["flag"] == "blank")
+    if len(answers) >= p.blank_sheet_min_questions and n_blank / len(answers) > p.blank_sheet_share:
+        warnings.append({"code": "mostly_blank", "message": f"{n_blank} of {len(answers)} answers read as blank; check for very light marks or an empty paper"})
     if layout.get("qr") and qr_info is None:
         warnings.append({"code": "qr_unreadable", "message": "QR code could not be decoded"})
     elif qr_info and qr_info.get("layout_id") != layout["layout_id"]:

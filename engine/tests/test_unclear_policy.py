@@ -39,7 +39,7 @@ def test_unclear_policy_roundtrip(tmp_path):
     svc.db.execute("UPDATE scanned_papers SET status = 'needs_review' WHERE id = ?", (pid,))
 
     p = call(svc, "omr.params_get")["params"]
-    assert p["unclear_policy"] == "wrong"  # default: unclear marks count as no answer
+    assert p["unclear_policy"] == "ask"  # default: unclear marks go to review, never decided silently
     call(svc, "omr.params_set", params={**p, "unclear_policy": "wrong"})
     assert call(svc, "scan.apply_unclear", exam_id=exam["id"])["papers_changed"] == 1
     row = call(svc, "scan.grid", exam_id=exam["id"])["rows"][0]

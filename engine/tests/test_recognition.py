@@ -185,3 +185,34 @@ def test_qr_decodes_for_many_layouts():
         assert got in (None, {"layout_id": layout["layout_id"], "serial": i + 1})
         ok += got is not None
     assert ok >= 29
+
+
+def _mostly_blank_flagged(result) -> bool:
+    return any(w["code"] == "mostly_blank" for w in result["warnings"])
+
+
+def test_very_light_marks_flag_the_sheet_instead_of_reading_it_blank(sheet50):
+    """Pencil so light that nearly every bubble reads blank must not pass
+    silently: the paper is flagged for review."""
+    import numpy as np
+
+    from uniomr.testing import synth
+
+    d, layout = sheet50
+    spec = random_spec(layout, seed=5, blank_rate=0.0, student_id="20231234")
+    img = synth.rasterise(render_pdf(d, {})[0], 200)
+    rng = np.random.default_rng(1)
+    s = 200 / 25.4
+    for q in layout["answers"]:
+        o = q["options"]["ABCDE".index(spec.answers[q["question"]])]
+        synth._blob(img, o["cx"] * s, o["cy"] * s, o["r"] * s, 163, 0.95, rng)
+    r = read_sheet(img, layout)
+    assert _mostly_blank_flagged(r)
+    assert r["needs_review"]
+
+
+def test_normal_sheets_are_not_flagged_mostly_blank(sheet50):
+    d, layout = sheet50
+    spec = random_spec(layout, seed=3, blank_rate=0.1, student_id="20231234")
+    img, layout = make_scan(d, spec, dpi=200)
+    assert not _mostly_blank_flagged(read_sheet(img, layout))
