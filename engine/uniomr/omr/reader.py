@@ -53,8 +53,15 @@ class ReadParams:
     # Maximum tolerated registration residual (mm) before the page is flagged.
     max_alignment_error_mm: float = 1.5
     # Unclear marks (light, X, tick, partly shaded, ...): "ask" sends them to
-    # review; "wrong" decides them as no answer (zero marks) without asking.
-    unclear_policy: str = "wrong"
+    # review (default: nothing is decided silently); "wrong" decides them as no
+    # answer (zero marks) without asking.
+    unclear_policy: str = "ask"
+    # A sheet with more than this share of blank answers is flagged
+    # ("mostly_blank"): usually very light pencil or a weak scanner, not a
+    # student who answered almost nothing. Only sheets with at least
+    # ``blank_sheet_min_questions`` questions are checked.
+    blank_sheet_share: float = 0.6
+    blank_sheet_min_questions: int = 10
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ReadParams":
@@ -618,6 +625,54 @@ def align(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> AlignResult
     return AlignResult(warped, Hm, rotation, round(residual, 3), {n: [round(m.cx, 1), round(m.cy, 1)] for n, m in zip(names, markers)})
 
 
+# ----------------------------------------------------------------- skew check (Hough)
+HOUGH_MAX_SKEW_DEG = 0.75  # residual rotation of the aligned page that is flagged
+HOUGH_MIN_SEGMENTS = 8  # fewer printed lines than this: no verdict
+
+
+def hough_skew_deg(norm: np.ndarray, ppm: float = PX_PER_MM) -> tuple[float | None, int]:
+    """Independent check of the page alignment from the printed lines.
+
+    After the page is warped onto the layout, its printed horizontal and
+    vertical lines (block frames, rules, aligned bubble rows) must be axis
+    aligned. This detects line segments with the probabilistic Hough transform
+    (Canny edges, 0.25 degree resolution, segments of at least 25 mm) and returns
+    the length-weighted median deviation from the nearest axis in degrees, and
+    how many segments voted. It does not use the registration markers, so it
+    catches a wrong or damaged marker that still gave a plausible warp.
+    Returns ``(None, n)`` when too few lines are found to decide."""
+    f = 4.0 / ppm  # 4 px/mm is plenty for lines and 4x cheaper
+    small = cv2.resize(norm, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+    edges = cv2.Canny(cv2.GaussianBlur(small, (3, 3), 0), 60, 140)
+    segs = cv2.HoughLinesP(edges, 1, np.pi / 720, threshold=60, minLineLength=int(25 * 4), maxLineGap=int(1.5 * 4))
+    if segs is None:
+        return None, 0
+    dev, wgt = [], []
+    for x1, y1, x2, y2 in segs.reshape(-1, 4):  # (N,4) in OpenCV 5, (N,1,4) in 4: reshape handles both
+        d = (np.degrees(np.arctan2(y2 - y1, x2 - x1)) + 45.0) % 90.0 - 45.0  # from the nearest axis
+        if abs(d) <= 5.0:
+            dev.append(d)
+            wgt.append(float(np.hypot(x2 - x1, y2 - y1)))
+    if len(dev) < HOUGH_MIN_SEGMENTS:
+        return None, len(dev)
+    order = np.argsort(dev)
+    cum = np.cumsum(np.asarray(wgt)[order])
+    return round(float(np.asarray(dev)[order][np.searchsorted(cum, cum[-1] / 2)]), 3), len(dev)
+
+
+def page_skew_deg(norm: np.ndarray, layout: dict, reference: bool) -> tuple[float | None, int]:
+    """Rotation of the aligned scan relative to what it should be: zero for a
+    UniOMR sheet, and relative to the blank copy's own lines for an imported
+    sheet (a blank that was itself scanned slightly crooked is not a fault)."""
+    deg, n = hough_skew_deg(norm)
+    if deg is None or not reference:
+        return deg, n
+    ref = _reference(layout, PX_PER_MM)
+    if "hough_skew" not in ref:
+        ref["hough_skew"] = hough_skew_deg(ref["canon_norm"])[0]
+    return (None, n) if ref["hough_skew"] is None else (round(deg - ref["hough_skew"], 3), n)
+
+
 # ----------------------------------------------------------------- sampling
 def normalise_illumination(warped: np.ndarray, ppm: float = PX_PER_MM) -> np.ndarray:
     """Flatten lighting on the aligned page (~12 mm background kernel)."""
@@ -945,11 +1000,17 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
                    "confidence": c["confidence"], "ratios": [round(r, 3) for r in ratios]}
 
     qr_info = decode_qr(al.warped, layout, gray=gray, homography=al.homography)
+    skew_deg, skew_lines = page_skew_deg(norm, layout, reference)
     warnings = []
+    if skew_deg is not None and abs(skew_deg) > HOUGH_MAX_SKEW_DEG:
+        warnings.append({"code": "skew_high", "message": f"The page is still rotated {skew_deg:+.2f} degrees after alignment (from {skew_lines} printed lines); check the scan"})
     if match is not None and match < 0.30:
         warnings.append({"code": "alignment_poor", "message": f"Scan does not match the blank sheet well (score {match}); check the page"})
     elif match is None and local_error > p.max_alignment_error_mm - 1e-6:
         warnings.append({"code": "alignment_poor", "message": f"Bubble grid is offset {local_error:.2f} mm from the registration markers"})
+    n_blank = sum(1 for a in answers if a["flag"] == "blank")
+    if len(answers) >= p.blank_sheet_min_questions and n_blank / len(answers) > p.blank_sheet_share:
+        warnings.append({"code": "mostly_blank", "message": f"{n_blank} of {len(answers)} answers read as blank; check for very light marks or an empty paper"})
     if layout.get("qr") and qr_info is None:
         warnings.append({"code": "qr_unreadable", "message": "QR code could not be decoded"})
     elif qr_info and qr_info.get("layout_id") != layout["layout_id"]:
@@ -962,6 +1023,7 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         "block_offsets_mm": {k: [round(v[0], 3), round(v[1], 3)] for k, v in offsets.items()},
         **({"strip_offsets_mm": {k: [[round(c, 2) for c in p] for p in v] for k, v in tiles.items()}} if tiles else {}),
         "skew_residual_mm": al.residual_mm,
+        "hough_skew_deg": skew_deg,
         "markers": al.markers,
         "qr": qr_info,
         "answers": answers,

@@ -185,3 +185,76 @@ def test_qr_decodes_for_many_layouts():
         assert got in (None, {"layout_id": layout["layout_id"], "serial": i + 1})
         ok += got is not None
     assert ok >= 29
+
+
+def _mostly_blank_flagged(result) -> bool:
+    return any(w["code"] == "mostly_blank" for w in result["warnings"])
+
+
+def test_very_light_marks_flag_the_sheet_instead_of_reading_it_blank(sheet50):
+    """Pencil so light that nearly every bubble reads blank must not pass
+    silently: the paper is flagged for review."""
+    import numpy as np
+
+    from uniomr.testing import synth
+
+    d, layout = sheet50
+    spec = random_spec(layout, seed=5, blank_rate=0.0, student_id="20231234")
+    img = synth.rasterise(render_pdf(d, {})[0], 200)
+    rng = np.random.default_rng(1)
+    s = 200 / 25.4
+    for q in layout["answers"]:
+        o = q["options"]["ABCDE".index(spec.answers[q["question"]])]
+        synth._blob(img, o["cx"] * s, o["cy"] * s, o["r"] * s, 163, 0.95, rng)
+    r = read_sheet(img, layout)
+    assert _mostly_blank_flagged(r)
+    assert r["needs_review"]
+
+
+def test_normal_sheets_are_not_flagged_mostly_blank(sheet50):
+    d, layout = sheet50
+    spec = random_spec(layout, seed=3, blank_rate=0.1, student_id="20231234")
+    img, layout = make_scan(d, spec, dpi=200)
+    assert not _mostly_blank_flagged(read_sheet(img, layout))
+
+
+# --- Hough-based alignment check -------------------------------------------
+SKEW_CASES = {
+    "clean": {},
+    "rot1.5": dict(rotate_deg=1.5),
+    "noisy_jpeg": dict(rotate_deg=3, noise=8, blur=3, jpeg_quality=60),
+    "perspective": dict(perspective=0.05),
+    "gradient": dict(gradient=0.3, rotate_deg=2),
+    "photocopy": dict(photocopy=True, noise=8, jpeg_quality=50),
+    "low_dpi": dict(dpi_scale=0.5, jpeg_quality=40),
+    "feed_stretch": dict(stretch_y=1.03, rotate_deg=1),
+}
+
+
+@pytest.mark.parametrize("cond", list(SKEW_CASES))
+def test_hough_reports_well_aligned_pages_as_straight(sheet50, cond):
+    d, layout = sheet50
+    spec = random_spec(layout, seed=3, blank_rate=0.0, student_id="20231234")
+    img, layout = make_scan(d, spec, dpi=200, seed=3, **SKEW_CASES[cond])
+    r = read_sheet(img, layout)
+    assert r["hough_skew_deg"] is not None and abs(r["hough_skew_deg"]) <= 0.5, r["hough_skew_deg"]
+    assert not any(w["code"] == "skew_high" for w in r["warnings"])
+
+
+def test_hough_detects_a_page_that_is_still_rotated(sheet50):
+    from uniomr.omr.reader import align, hough_skew_deg, normalise_illumination
+
+    d, layout = sheet50
+    img, layout = make_scan(d, random_spec(layout, seed=3), dpi=200, seed=3)
+    norm = normalise_illumination(align(img, layout).warped)
+    for angle in (2.0, -1.5):
+        m = cv2.getRotationMatrix2D((norm.shape[1] / 2, norm.shape[0] / 2), angle, 1.0)
+        tilted = cv2.warpAffine(norm, m, norm.shape[::-1], borderValue=255)
+        deg, n = hough_skew_deg(tilted)
+        assert deg is not None and abs(abs(deg) - abs(angle)) <= 0.35, (angle, deg, n)
+
+
+def test_hough_gives_no_verdict_on_a_page_without_lines():
+    from uniomr.omr.reader import hough_skew_deg
+
+    assert hough_skew_deg(np.full((1654, 1170), 250, np.uint8))[0] is None
