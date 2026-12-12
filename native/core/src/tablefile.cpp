@@ -315,10 +315,10 @@ Table read_table(const std::vector<unsigned char>& data, const std::string& file
 }
 
 Table read_table_file(const std::string& path) {
-    std::ifstream f(std::filesystem::u8path(path), std::ios::binary);
+    std::ifstream f(path_from_utf8(path), std::ios::binary);
     if (!f) throw ServiceError("invalid_file", "Cannot open file");
     std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    return read_table(bytes, std::filesystem::u8path(path).filename().string());
+    return read_table(bytes, path_to_utf8(path_from_utf8(path).filename()));
 }
 
 }  // namespace uniomr

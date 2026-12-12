@@ -1,3 +1,7 @@
 add_executable(uniomr_tests test_services.cpp)
 target_link_libraries(uniomr_tests PRIVATE uniomr_core)
 add_test(NAME services COMMAND uniomr_tests WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+add_executable(uniomr_grading_gen test_grading.cpp)
+target_link_libraries(uniomr_grading_gen PRIVATE uniomr_core)
+add_executable(uniomr_scan_e2e test_scan.cpp)
+target_link_libraries(uniomr_scan_e2e PRIVATE uniomr_core)

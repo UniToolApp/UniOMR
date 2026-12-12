@@ -253,6 +253,7 @@ json Services::exams_update(long long id, const json& params) {
                 }
             });
         }
+        if (key_by(now_row) == "stage" && old_ids != new_ids) assign_stage_groups(id);
         static const std::set<std::string> grading = {"marks_per_question", "negative_marking", "unanswered_policy", "multi_mark_policy", "allow_negative_total",
                                                       "grading_scale_json", "pass_percentage", "versions", "bonus_marks", "key_by"};
         for (auto it = vals.begin(); it != vals.end(); ++it)

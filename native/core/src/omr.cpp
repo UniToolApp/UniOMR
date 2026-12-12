@@ -201,7 +201,7 @@ Aligned align(const cv::Mat& gray, const Layout& layout) {
 struct Disk { std::vector<int> dy, dx; };
 
 const Disk& disk_for(double radius_px) {
-    static std::map<double, Disk> cache;
+    thread_local std::map<double, Disk> cache;  // per thread: pages are read in parallel
     const double key = round_to(radius_px, 2);
     auto it = cache.find(key);
     if (it != cache.end()) return it->second;

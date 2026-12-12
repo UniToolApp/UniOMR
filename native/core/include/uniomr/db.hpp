@@ -25,6 +25,10 @@ private:
     nlohmann::json data_;
 };
 
+/// UTF-8 <-> filesystem path (Arabic file names on Windows).
+inline std::filesystem::path path_from_utf8(const std::string& s) { return std::filesystem::path(reinterpret_cast<const char8_t*>(s.c_str())); }
+inline std::string path_to_utf8(const std::filesystem::path& p) { const auto u = p.u8string(); return std::string(u.begin(), u.end()); }
+
 std::string utcnow();  // 2026-01-31T12:00:00+00:00
 
 class Database {
