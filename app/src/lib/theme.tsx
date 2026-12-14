@@ -93,6 +93,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setModeState(m);
     storageSet("uniomr.theme", m);
   };
+  // Shift+D (or the user's own key): light <-> dark.
+  useEffect(() => {
+    const on = () => {
+      const set = document.documentElement.dataset.theme;
+      const dark = set ? set === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+      animateThemeChange();
+      const m: ThemeMode = dark ? "light" : "dark";
+      setModeState(m);
+      storageSet("uniomr.theme", m);
+    };
+    window.addEventListener("uniomr:toggle-theme", on);
+    return () => window.removeEventListener("uniomr:toggle-theme", on);
+  }, []);
   const setAccent = (a: Accent) => {
     animateThemeChange();
     setAccentState(a);

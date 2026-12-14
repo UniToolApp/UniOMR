@@ -72,7 +72,7 @@ export function Tour() {
     }
   }
   return createPortal(
-    <div className="fixed inset-0 z-[300]" role="dialog" aria-modal aria-label={t(`tour.${s.id}.t` as TKey)}>
+    <div data-block-shortcuts className="fixed inset-0 z-[300]" role="dialog" aria-modal aria-label={t(`tour.${s.id}.t` as TKey)}>
       {rect ? (
         <div className="pointer-events-none absolute rounded-xl transition-all duration-300 ease-out"
           style={{ left: rect.left - pad, top: rect.top - pad, width: rect.width + 2 * pad, height: rect.height + 2 * pad,

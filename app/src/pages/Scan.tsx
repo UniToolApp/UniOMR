@@ -16,6 +16,7 @@ import { importPct } from "@/components/shell/JobBar";
 import { ExamStudentsCard } from "./ExamStudents";
 import { GradeBar } from "./GradeBar";
 import { useToast, useUndoDelete } from "@/components/ui/toast";
+import { StudentHover } from "./StudentCard";
 import { useConfirm } from "@/components/ui/confirm";
 import { Checkbox } from "@/components/ui/check";
 import { useContextMenu } from "@/components/ui/contextmenu";
@@ -182,9 +183,9 @@ function ScanBoard({ examId }: { examId: number }) {
               <Segmented value={shift} onChange={setShift} options={exam.data!.version_letters.map((v) => ({ value: v, label: xd?.key_by === "shift" ? groupLabel("shift", v, t) : t("grid.form", { v }) }))} />
             </div>
           )}
-          <Button variant="primary" size="lg" onClick={pick} disabled={!!progress}><FileUp />{t("sc.import")}</Button>
-          <Button onClick={() => process(pending)} disabled={!!progress || !pending.length}><Play />{t("sc.processAll", { n: pending.length })}</Button>
-          <Button onClick={() => process(failed)} disabled={!!progress || !failed.length}><RotateCcw />{t("sc.retryFailed", { n: failed.length })}</Button>
+          <Button data-shortcut="scan.import" variant="primary" size="lg" onClick={pick} disabled={!!progress}><FileUp />{t("sc.import")}</Button>
+          <Button data-shortcut="scan.processAll" onClick={() => process(pending)} disabled={!!progress || !pending.length}><Play />{t("sc.processAll", { n: pending.length })}</Button>
+          <Button data-shortcut="scan.retry" onClick={() => process(failed)} disabled={!!progress || !failed.length}><RotateCcw />{t("sc.retryFailed", { n: failed.length })}</Button>
           <span className="flex-1" />
 
           </div>
@@ -259,7 +260,7 @@ function PaperLine({ p, examId, checked, onCheck, onMenu }: { p: PaperRow; examI
       <td className="px-3 py-2"><div className="max-w-56 truncate" dir="ltr">{p.file_name}{p.page_index ? ` · p${p.page_index + 1}` : ""}</div>
         <Badge tone={STATUS_TONE[p.status]}>{t(`sc.status.${p.status}` as TKey)}</Badge></td>
       <td className="tabular px-3 py-2 text-muted">{p.sheet_serial ?? "—"}</td>
-      <td className="px-3 py-2"><div dir="auto" className="font-medium">{p.full_name ?? "—"}</div><div className="tabular text-[11.5px] text-muted">{p.student_number ?? p.student_number_read ?? ""}</div></td>
+      <td className="px-3 py-2"><div dir="auto" className="font-medium">{p.score != null ? <StudentHover paperId={p.id} examId={examId}><span className="decoration-dotted underline-offset-4 hover:underline">{p.full_name ?? "—"}</span></StudentHover> : p.full_name ?? "—"}</div><div className="tabular text-[11.5px] text-muted">{p.student_number ?? p.student_number_read ?? ""}</div></td>
       <td className="tabular px-3 py-2">{p.score == null ? "—" : <>{p.score} <span className="text-muted">({p.percentage}%)</span></>}</td>
       <td className="px-3 py-2 text-[12px]">
         <div className="flex flex-wrap gap-1">
@@ -348,7 +349,7 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
   return (
     <div className="flex h-[calc(100vh-4rem)] flex-col">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Button variant="ghost" onClick={() => navigate(`/scan/${examId}`)}><ArrowLeft className="rtl:rotate-180" />{t("rv.back")}</Button>
+        <Button data-shortcut="review.back" variant="ghost" onClick={() => navigate(`/scan/${examId}`)}><ArrowLeft className="rtl:rotate-180" />{t("rv.back")}</Button>
         <h1 className="text-lg font-semibold">{t("rv.title")} #{paperId}</h1>
         <Badge tone={STATUS_TONE[data.paper.status]}>{t(`sc.status.${data.paper.status}` as TKey)}</Badge>
         {data.paper.flags.map((f) => <Badge key={f} tone="warning">{t(`flag.${f}` as TKey)}</Badge>)}
@@ -360,7 +361,7 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
           try { await save(false); await api.exams.keyFromPaper(examId, paperId); toast("success", t("ex.keySaved")); void reload(); } catch (e) { toast("error", (e as Error).message); }
         }}><KeyRound />{t("rv.useAsKey")}</Button>
         <Button onClick={() => save(false)} disabled={busy}>{t("rv.saveOnly")}</Button>
-        <Button variant="primary" onClick={() => save(true)} disabled={busy || unresolved > 0} title={unresolved ? `${unresolved} ?` : undefined}><Check />{t("rv.approve")}{unresolved > 0 && ` (${unresolved})`}</Button>
+        <Button data-shortcut="review.approve" variant="primary" onClick={() => save(true)} disabled={busy || unresolved > 0} title={unresolved ? `${unresolved} ?` : undefined}><Check />{t("rv.approve")}{unresolved > 0 && ` (${unresolved})`}</Button>
       </div>
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_380px]">
         <Card className={cn("min-h-0 bg-canvas p-3", zoom ? "overflow-hidden" : "overflow-auto")}>

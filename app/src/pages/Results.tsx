@@ -22,6 +22,7 @@ import type { GroupsResult, QuestionStat, ResultRow, ResultSummary, StudentResul
 import { useAsync } from "@/lib/useAsync";
 import { cn } from "@/lib/utils";
 import { ExamPicker, NoExams } from "./Scan";
+import { QuestionHover, StudentHover, forgetCards } from "./StudentCard";
 import { BoxPlotCard, CurveDialog, KeySuspectBanner, PresentButton } from "./ResultsExtras";
 
 export function ResultsPage({ examId }: { examId?: number }) {
@@ -36,8 +37,21 @@ export function ResultsPage({ examId }: { examId?: number }) {
   );
 }
 
+/** A figure; click it to copy the value (a small check confirms). */
 function Stat({ label, value }: { label: string; value: string | number | null | undefined }) {
-  return <Card className="u-lift px-4 py-3"><div className="text-[12px] text-muted">{label}</div><CountUp value={value ?? "—"} className="text-xl font-semibold" /></Card>;
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    if (value == null) return;
+    try { await navigator.clipboard.writeText(String(value)); setCopied(true); window.setTimeout(() => setCopied(false), 1200); } catch { /* clipboard unavailable */ }
+  };
+  return (
+    <Card role="button" tabIndex={0} title={t("hc.copyStat")} onClick={() => void copy()} onKeyDown={(e) => { if (e.key === "Enter") void copy(); }}
+      className="u-lift relative cursor-copy px-4 py-3 transition-colors hover:border-accent/40">
+      <div className="text-[12px] text-muted">{label}</div><CountUp value={value ?? "—"} className="text-xl font-semibold" />
+      {copied && <span className="u-pop absolute end-2 top-2 flex size-5 items-center justify-center rounded-full bg-success text-white"><CheckCircle2 className="size-3.5" /></span>}
+    </Card>
+  );
 }
 
 function ResultsView({ examId }: { examId: number }) {
@@ -48,7 +62,7 @@ function ResultsView({ examId }: { examId: number }) {
   const [range, setRange] = useState<[number, number] | null>(null);
   const [curveOpen, setCurveOpen] = useState(false);
   const [rev, setRev] = useState(0);
-  const refresh = () => { summary.reload(); setRev((r) => r + 1); };
+  const refresh = () => { forgetCards(); summary.reload(); setRev((r) => r + 1); };
   const tableRef = useRef<HTMLDivElement>(null);
   if (summary.error) return <ErrorPanel error={summary.error} onRetry={summary.reload} />;
   const s = summary.data;
@@ -58,7 +72,7 @@ function ResultsView({ examId }: { examId: number }) {
     <>
       {s.graded > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <Button onClick={() => setCurveOpen(true)} className={cn(s.curve && "border-accent/60 text-accent-strong")}>
+          <Button data-shortcut="results.curve" onClick={() => setCurveOpen(true)} className={cn(s.curve && "border-accent/60 text-accent-strong")}>
             <SlidersHorizontal />{t("cv.button")}{s.curve && <Badge tone="accent">{t("cv.active")}</Badge>}
           </Button>
           <PresentButton examId={examId} examName={exam.data?.name ?? ""} />
@@ -151,6 +165,7 @@ function StudentTable({ examId, range, onClearRange }: { examId: number; range?:
   }, [search, dept]);
   const rows = useAsync(() => api.results.list(examId, q.search, q.dept), [examId, q.search, q.dept]);
   const all = useAsync(() => api.results.list(examId), [examId]);
+  const total = all.data?.length;
   const depts = useMemo(() => [...new Set((all.data ?? []).map((r) => r.department).filter(Boolean))] as string[], [all.data]);
   const [detail, setDetail] = useState<ResultRow>();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -206,18 +221,18 @@ function StudentTable({ examId, range, onClearRange }: { examId: number; range?:
   const columns = useColumns<ResultRow>("results.students", useMemo(() => [
     { key: "rank", label: t("rs.rank"), width: 64, render: (r: ResultRow) => <span className="tabular font-semibold">{r.rank}</span> },
     { key: "number", label: t("st.number"), width: 120, render: (r: ResultRow) => <span className="tabular">{r.student_number ?? r.student_number_read ?? "—"}</span> },
-    { key: "name", label: t("st.name"), width: 240, required: true, render: (r: ResultRow) => <span className="font-medium" dir="auto">{r.full_name ?? t("rs.unknownStudent")}</span> },
+    { key: "name", label: t("st.name"), width: 240, required: true, render: (r: ResultRow) => <StudentHover paperId={r.paper_id} examId={r.exam_id} rank={r.rank} total={total}><span className="font-medium decoration-dotted underline-offset-4 hover:underline" dir="auto">{r.full_name ?? t("rs.unknownStudent")}</span></StudentHover> },
     { key: "department", label: t("st.department"), width: 150, render: (r: ResultRow) => <span dir="auto">{r.department}</span> },
     { key: "correct", label: t("rs.correct"), width: 72, render: (r: ResultRow) => <span className="tabular text-success">{r.correct}</span> },
     { key: "wrong", label: t("rs.wrong"), width: 72, render: (r: ResultRow) => <span className="tabular text-danger">{r.incorrect}</span> },
     { key: "blank", label: t("rs.blank"), width: 72, render: (r: ResultRow) => <span className="tabular text-muted">{r.unanswered}</span> },
     { key: "score", label: t("sc.score"), width: 150, render: (r: ResultRow) => <span className="tabular"><span dir="ltr">{r.score} / {r.max_score}</span> <span className="text-muted">(<span dir="ltr">{r.percentage}%</span>)</span></span> },
     { key: "grade", label: t("rs.grade"), width: 160, render: (r: ResultRow) => <span dir="auto">{r.grade}</span> },
-  ], [t]));
+  ], [t, total]));
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-        <Input className="max-w-xs" dir="auto" placeholder={t("st.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input data-shortcut="results.search" className="max-w-xs" dir="auto" placeholder={t("st.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
         <Select className="w-48" value={dept} onChange={(e) => setDept(e.target.value)}>
           <option value="">{t("st.allDepartments")}</option>{depts.map((d) => <option key={d}>{d}</option>)}
         </Select>
@@ -324,7 +339,7 @@ function QuestionTable({ examId, versions, keyBy }: { examId: number; versions: 
             <tbody className="u-stagger divide-y divide-border">
               {data.map((q) => (
                 <tr key={q.question}>
-                  <td className="tabular px-3 py-1.5 font-semibold">{q.question}</td>
+                  <td className="tabular px-3 py-1.5 font-semibold"><QuestionHover q={q}><span className="decoration-dotted underline-offset-4 hover:underline">{q.question}</span></QuestionHover></td>
                   <td className="px-3 py-1.5 font-semibold text-accent-strong">{q.policy && q.policy !== "normal" ? <Badge tone="accent">{t(`ex.policy.${q.policy}` as TKey)}</Badge> : q.key || "—"}
                     {q.key_suspect && <span className="ms-1.5" title={t("ks.badgeTip", { letter: q.key_suspect.letter })}><Badge tone="warning">{t("ks.badge")} {q.key_suspect.letter}</Badge></span>}</td>
                   <td className="px-3 py-1.5">{q.p == null ? "—" : <><span className="tabular">{Math.round(q.p * 100)}%</span> {q.difficulty && <Badge tone={q.difficulty === "very_hard" ? "danger" : q.difficulty === "hard" ? "warning" : q.difficulty === "easy" ? "success" : "neutral"}>{t(`diff.${q.difficulty}` as TKey)}</Badge>}</>}</td>

@@ -1,4 +1,4 @@
-import { DatabaseBackup, FolderOpen, Sparkles, History, Minus, Plus, RotateCcw } from "lucide-react";
+import { DatabaseBackup, FolderOpen, Keyboard, Sparkles, History, Minus, Plus, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardHeader, Field, PageHeader, Segmented, Spinner } from "@/components/ui/misc";
@@ -112,6 +112,11 @@ export function SettingsPage() {
         <Card>
           <CardHeader title={t("set.tour")} description={t("set.tourHint")}
             actions={<Button onClick={() => { location.hash = "#/dashboard"; startTour(); }}><Sparkles />{t("set.tourStart")}</Button>} />
+        </Card>
+
+        <Card>
+          <CardHeader title={t("set.keys")} description={t("set.keysHint")}
+            actions={<Button onClick={() => window.dispatchEvent(new Event("uniomr:shortcuts"))}><Keyboard />{t("set.keysOpen")}</Button>} />
         </Card>
 
         <Card>

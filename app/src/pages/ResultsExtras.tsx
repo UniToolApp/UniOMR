@@ -229,7 +229,7 @@ export function PresentButton({ examId, examName }: { examId: number; examName: 
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button onClick={() => setOpen(true)}><Presentation />{t("rs.present")}</Button>
+      <Button data-shortcut="results.present" onClick={() => setOpen(true)}><Presentation />{t("rs.present")}</Button>
       {open && <PresentationMode examId={examId} examName={examName} onClose={() => setOpen(false)} />}
     </>
   );
@@ -269,7 +269,7 @@ export function PresentationMode({ examId, examName, onClose }: { examId: number
   const sum = s.data;
   const hard = useMemo(() => [...(qs.data ?? [])].filter((q) => q.p != null).sort((a, b) => a.p! - b.p!).slice(0, 4), [qs.data]);
   return createPortal(
-    <div dir={dir} className="fixed inset-0 z-[200] flex flex-col bg-[#0d1b16] text-white">
+    <div dir={dir} data-block-shortcuts className="fixed inset-0 z-[200] flex flex-col bg-[#0d1b16] text-white">
       <div className="flex items-center gap-3 px-8 py-4 text-white/70">
         <div className="min-w-0 flex-1">
           <div className="truncate text-[15px] font-semibold text-white" dir="auto">{examName}</div>

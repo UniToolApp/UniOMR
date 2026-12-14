@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { FocusExit, Sidebar } from "./components/shell/Sidebar";
 import { TitleBar, useTitleBar } from "./components/shell/WindowControls";
 import { ExamTabs } from "./components/shell/ExamTabs";
-import { ShortcutsPanel, SwipeNavigation, ZoomIndicator } from "./components/shell/Gestures";
+import { ShortcutReveal, ShortcutsPanel, SwipeNavigation, ZoomIndicator } from "./components/shell/Gestures";
+import { useShortcutRuntime } from "./lib/shortcuts";
 import { NavPrefsProvider, useNavPrefs } from "./lib/navprefs";
 import { call } from "./lib/engine";
 import { TooltipLayer } from "./components/ui/tooltip";
@@ -29,6 +30,7 @@ export function App() {
 
 function Shell({ route }: { route: string[] }) {
   const { prefs, focus } = useNavPrefs();
+  useShortcutRuntime(route);
   // Daily automatic backup of the database (kept: last 7 days).
   useEffect(() => {
     const h = setTimeout(() => call("backup.auto").catch(() => {}), 3000);
@@ -81,6 +83,7 @@ function Shell({ route }: { route: string[] }) {
       <FocusExit />
       <SwipeNavigation />
       <ShortcutsPanel />
+      <ShortcutReveal />
       <ZoomIndicator />
       <main ref={mainRef} style={{ viewTransitionName: "main" } as React.CSSProperties}
         className={cn("min-h-0 min-w-0 flex-1", fullBleed ? "flex flex-col" : "overflow-y-auto overscroll-contain [scrollbar-gutter:stable]",

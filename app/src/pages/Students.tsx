@@ -55,14 +55,14 @@ export function StudentsPage() {
         subtitle={t("st.subtitle")}
         actions={
           <>
-            <Button onClick={() => setImporting(true)}><Upload />{t("st.import")}</Button>
-            <Button variant="primary" onClick={() => setEditing({})}><Plus />{t("st.add")}</Button>
+            <Button data-shortcut="students.import" onClick={() => setImporting(true)}><Upload />{t("st.import")}</Button>
+            <Button data-shortcut="students.add" variant="primary" onClick={() => setEditing({})}><Plus />{t("st.add")}</Button>
           </>
         }
       />
       <Card>
         <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-          <Input className="max-w-xs" placeholder={t("st.search")} value={search} onChange={(e) => setSearch(e.target.value)} dir="auto" />
+          <Input data-shortcut="students.search" className="max-w-xs" placeholder={t("st.search")} value={search} onChange={(e) => setSearch(e.target.value)} dir="auto" />
           <Select className="w-48" value={dept} onChange={(e) => setDept(e.target.value)}>
             <option value="">{t("st.allDepartments")}</option>
             {facets.data?.departments.map((d) => <option key={d} value={d}>{d}</option>)}

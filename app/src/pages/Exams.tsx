@@ -90,7 +90,7 @@ function ExamList() {
   }
   return (
     <>
-      <PageHeader title={t("ex.title")} subtitle={t("ex.subtitle")} actions={<Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("ex.new")}</Button>} />
+      <PageHeader title={t("ex.title")} subtitle={t("ex.subtitle")} actions={<Button data-shortcut="exams.new" variant="primary" onClick={() => setCreating(true)}><Plus />{t("ex.new")}</Button>} />
       <div className="flex gap-5">
       <FolderPanel folders={folders.data ?? []} exams={all ?? []} value={folder} onChange={setFolder} onChanged={() => { void folders.reload(); void reload(); }} />
       <div className="min-w-0 flex-1">
@@ -301,8 +301,8 @@ function ExamDetail({ id }: { id: number }) {
               if (!(await confirm({ message: t("ex.deleteConfirm", { name: exam.name }), danger: true, ok: t("common.delete") }))) return;
               try { await api.exams.remove(id); navigate("/exams"); } catch (e) { toast("error", (e as Error).message); }
             }}><Trash2 /></Button>
-            <Button onClick={() => navigate(`/results/${id}`)}><BarChart3 />{t("ex.results")}</Button>
-            <Button variant="primary" onClick={() => navigate(`/scan/${id}`)}><ScanLine />{t("ex.scanNow")}</Button>
+            <Button data-shortcut="exam.results" onClick={() => navigate(`/results/${id}`)}><BarChart3 />{t("ex.results")}</Button>
+            <Button data-shortcut="exam.scan" variant="primary" onClick={() => navigate(`/scan/${id}`)}><ScanLine />{t("ex.scanNow")}</Button>
           </>
         }
       />

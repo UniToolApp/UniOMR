@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 const LETTERS = "ABCDE";
 // Recently viewed papers (image + bubble positions), so moving between cells is instant.
 const cache = new Map<number, Promise<PaperDetail>>();
-function loadPaper(id: number): Promise<PaperDetail> {
+export function loadPaper(id: number): Promise<PaperDetail> {
   if (!cache.has(id)) {
     const p = api.scan.paper(id);
     p.catch(() => cache.delete(id));
