@@ -37,6 +37,7 @@ from .updates import UpdatesMixin
 from .reports import ReportsMixin
 from .scanning import GridMixin, ScanningMixin
 from .students import StudentsMixin
+from .mobile import MobileMixin
 
 PROFILE_FIELDS = {
     "university_name": 160,
@@ -59,7 +60,7 @@ def _safe_filename(name: str) -> str:
     return safe_filename(name)
 
 
-class Services(StudentsMixin, ExamsMixin, GradingMixin, CurveMixin, ScanningMixin, GridMixin, ReportsMixin, UpdatesMixin, SimilarityMixin, AnalysisMixin, RemarkCompareMixin, JobsMixin, DemoMixin):
+class Services(MobileMixin, StudentsMixin, ExamsMixin, GradingMixin, CurveMixin, ScanningMixin, GridMixin, ReportsMixin, UpdatesMixin, SimilarityMixin, AnalysisMixin, RemarkCompareMixin, JobsMixin, DemoMixin):
     def __init__(self, dirs: DataDirs | None = None) -> None:
         self.dirs = (dirs or DataDirs()).ensure()
         self._backup_before_upgrade()
@@ -822,6 +823,12 @@ METHODS = {
     "omr.params_get": "omr_params_get",
     "omr.params_set": "omr_params_set",
     "omr.calibrate": "omr_calibrate",
+    "omr.learned": "omr_learned",
+    "omr.learned_set": "omr_learned_set",
+    "scan.accept_suggestions": "scan_accept_suggestions",
+    "mobile.start": "mobile_start",
+    "mobile.status": "mobile_status",
+    "mobile.stop": "mobile_stop",
     # phase 8: results & reports
     "results.list": "results_list",
     "results.summary": "results_summary",

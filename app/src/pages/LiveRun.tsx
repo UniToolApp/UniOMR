@@ -1,9 +1,11 @@
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Clock, Eye, Square, X, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/misc";
 import { CountUp, ProgressRing } from "@/components/ui/motion";
+import { api } from "@/lib/engine";
 import { useI18n } from "@/lib/i18n";
-import type { PaperRow } from "@/lib/types";
+import type { PaperDetail, PaperRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export interface Run {
@@ -75,6 +77,7 @@ export function LiveRun({ run, onStop, onClose, onReview }: { run: Run; onStop: 
             <Button className="u-fade mt-3" variant="primary" size="sm" onClick={onReview}><Eye />{t("live.reviewNow", { n: review })}</Button>
           )}
         </div>
+        <LiveScene papers={run.papers} />
       </div>
       {shown.length > 0 && (
         <div className="border-t border-border bg-surface-2/50 px-5 py-4">
@@ -129,6 +132,65 @@ function MiniSheet({ p }: { p: PaperRow }) {
       {p.percentage != null && (
         <span className="tabular absolute inset-x-0 bottom-1 text-center text-[9.5px] font-semibold text-muted">{Math.round(p.percentage)}%</span>
       )}
+    </div>
+  );
+}
+
+const SCAN_MS = 1500;
+
+/** The sheet being read right now: its photo, a scan line sweeping down and
+ *  the marked bubbles lighting up as the line passes them, green when the
+ *  answer matches the key and red when it doesn't. */
+function LiveScene({ papers }: { papers: PaperRow[] }) {
+  const { t } = useI18n();
+  const latest = [...papers].reverse().find((p) => p.status !== "failed");
+  const [d, setD] = useState<PaperDetail | null>(null);
+  const busy = useRef(false);
+  const shownAt = useRef(0);
+  const want = latest?.id;
+  useEffect(() => {
+    if (want == null || busy.current || d?.paper.id === want) return;
+    // Let each sheet play its sweep before the next one replaces it.
+    const wait = Math.max(0, SCAN_MS + 300 - (Date.now() - shownAt.current));
+    busy.current = true;
+    const h = window.setTimeout(() => {
+      api.scan.paper(want).then((x) => { shownAt.current = Date.now(); setD(x); })
+        .catch(() => {}).finally(() => { busy.current = false; });
+    }, wait);
+    return () => { window.clearTimeout(h); busy.current = false; };
+  }, [want, d]);
+  if (!d?.image) {
+    return want == null ? null : <div className="u-skel hidden h-[240px] w-[170px] shrink-0 rounded-lg md:block" />;
+  }
+  const [W, H] = d.page_mm ?? [210, 297];
+  const marks: { x: number; y: number; r: number; good: boolean }[] = [];
+  if (d.aligned && d.bubbles) {
+    for (const a of d.answers) {
+      const pts = d.bubbles[String(a.question_no)];
+      const v = a.final_answer ?? a.detected;
+      if (!pts || !v) continue;
+      for (const L of v) {
+        const i = "ABCDE".indexOf(L);
+        if (i < 0 || !pts[i]) continue;
+        marks.push({ x: pts[i][0], y: pts[i][1], r: pts[i][2], good: !a.key || a.key.includes(L) });
+      }
+    }
+  }
+  const name = d.paper.full_name ?? d.paper.student_number ?? d.paper.student_number_read ?? `#${d.paper.id}`;
+  return (
+    <div key={d.paper.id} className="u-fade hidden shrink-0 md:block" aria-hidden>
+      <div dir="ltr" className="relative h-[240px] overflow-hidden rounded-lg border border-border bg-white shadow-sm" style={{ aspectRatio: `${W} / ${H}` }}>
+        <img src={`data:image/jpeg;base64,${d.image}`} alt="" className="block size-full object-cover opacity-90" draggable={false} />
+        <svg className="absolute inset-0 size-full" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+          {marks.map((m, i) => (
+            <circle key={i} className="live-bubble" cx={m.x} cy={m.y} r={m.r + 0.8}
+              fill={m.good ? "#16a34a" : "#dc2626"} fillOpacity={0.45} stroke={m.good ? "#16a34a" : "#dc2626"} strokeWidth={0.7}
+              style={{ animationDelay: `${Math.round((m.y / H) * SCAN_MS)}ms` }} />
+          ))}
+        </svg>
+        <div className="live-scanline" style={{ animationDuration: `${SCAN_MS}ms` }} />
+      </div>
+      <p className="mt-1.5 max-w-[170px] truncate text-center text-[11px] text-muted" title={name}>{t("live.reading")} · {name}</p>
     </div>
   );
 }

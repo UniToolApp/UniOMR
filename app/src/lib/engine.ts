@@ -154,12 +154,20 @@ export const api = {
     setCells: (paper_id: number, p: { answers?: Record<string, string>; student_number?: string; version?: string }) => call<GridRow>("scan.set_cells", { paper_id, ...p }),
     approve: (exam_id: number, paper_ids?: number[]) => call<{ approved: number[]; skipped: { id: number; reason: string }[] }>("scan.approve", paper_ids ? { exam_id, paper_ids } : { exam_id }),
     readKey: (exam_id: number, file: { path: string } | { name: string; data_base64: string }) => call<KeyRead>("scan.read_key", { exam_id, file }),
+    acceptSuggestions: (exam_id: number, paper_ids?: number[]) => call<{ accepted: number }>("scan.accept_suggestions", paper_ids ? { exam_id, paper_ids } : { exam_id }),
     debug: (paper_id: number) => call<{ image: string; rotation: number; alignment_error_mm: number; block_offsets_mm: Record<string, number[]> }>("scan.debug_overlay", { paper_id }),
   },
   omr: {
     params: () => call<{ params: OmrParams; defaults: OmrParams }>("omr.params_get"),
     setParams: (params: Partial<OmrParams>) => call<{ params: OmrParams; defaults: OmrParams }>("omr.params_set", { params }),
     calibrate: (exam_id: number) => call<Calibration>("omr.calibrate", { exam_id }),
+    learned: (exam_id: number) => call<import("./types").Learned>("omr.learned", { exam_id }),
+    setLearned: (exam_id: number, active: boolean) => call<import("./types").Learned>("omr.learned_set", { exam_id, active }),
+  },
+  mobile: {
+    start: (exam_id: number) => call<import("./types").MobileStatus>("mobile.start", { exam_id }),
+    status: () => call<import("./types").MobileStatus>("mobile.status"),
+    stop: () => call<{ active: false }>("mobile.stop"),
   },
   results: {
     list: (exam_id: number, search = "", department = "") => call<ResultRow[]>("results.list", { exam_id, search, department }),

@@ -7,9 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardHeader, Spinner, Switch } from "@/components/ui/misc";
+import { Odometer } from "@/components/ui/motion";
 import { useToast } from "@/components/ui/toast";
 import { api, saveGenerated } from "@/lib/engine";
 import { useUndo } from "@/lib/undo";
+import type { Reliability } from "@/lib/types";
 import { useI18n, type TKey } from "@/lib/i18n";
 import type { Curve, CurvePreview, KeySuspect, QuestionStat, ResultSummary } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
@@ -89,7 +91,7 @@ export function CurveDialog({ examId, current, onClose, onApplied }: { examId: n
                     <div className="mt-1 flex items-baseline gap-2" dir="ltr">
                       <span className="tabular text-[15px] text-muted line-through decoration-1">{f(a)}</span>
                       <span className="text-muted">→</span>
-                      <span className={cn("tabular text-xl font-semibold", b !== a && "text-success")}>{f(b)}</span>
+                      <Odometer value={f(b)} className={cn("text-xl font-semibold", b !== a && "text-success")} />
                     </div>
                   </Card>
                 ))}
@@ -129,6 +131,10 @@ export function CurveDialog({ examId, current, onClose, onApplied }: { examId: n
 
 function CompareHistogram({ before, after, pass }: { before: number[]; after: number[]; pass: number }) {
   const { t } = useI18n();
+  // Bars grow up from the axis when the preview first shows, then morph
+  // (with a little spring) every time the curve changes.
+  const [grown, setGrown] = useState(false);
+  useEffect(() => { const r = requestAnimationFrame(() => requestAnimationFrame(() => setGrown(true))); return () => cancelAnimationFrame(r); }, []);
   const max = Math.max(1, ...before, ...after);
   return (
     <Card className="px-4 pb-2 pt-3">
@@ -136,11 +142,14 @@ function CompareHistogram({ before, after, pass }: { before: number[]; after: nu
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-border-strong" />{t("cv.before")}</span>
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-accent" />{t("cv.after")}</span>
       </div>
-      <div dir="ltr" className="flex h-28 items-end gap-2">
+      <div dir="ltr" className="flex h-28 items-end gap-2 pt-4">
         {after.map((a, i) => (
           <div key={i} className="flex h-full flex-1 items-end gap-0.5">
-            <div className="flex-1 rounded-t bg-border-strong/70 transition-[height] duration-300" style={{ height: `${(100 * before[i]) / max}%` }} />
-            <div className={cn("flex-1 rounded-t transition-[height] duration-300", i * 10 >= pass ? "bg-accent" : "bg-danger/60")} style={{ height: `${(100 * a) / max}%` }} />
+            <div className="flex-1 rounded-t bg-border-strong/70" style={{ height: `${grown ? (100 * before[i]) / max : 0}%`, transition: `height 600ms cubic-bezier(0.34, 1.4, 0.64, 1) ${i * 30}ms` }} />
+            <div className="relative flex-1 rounded-t" style={{ height: `${grown ? (100 * a) / max : 0}%`, background: i * 10 >= pass ? "var(--accent)" : "color-mix(in oklab, var(--danger) 60%, transparent)",
+              transition: `height 650ms cubic-bezier(0.34, 1.56, 0.64, 1) ${i * 30 + 60}ms, background-color 400ms` }}>
+              {a > 0 && <span className="absolute inset-x-0 -top-4 flex justify-center text-[10px] font-semibold text-fg"><Odometer value={a} /></span>}
+            </div>
           </div>
         ))}
       </div>
@@ -361,6 +370,30 @@ function SlideHard({ qs }: { qs: QuestionStat[] }) {
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** KR-20 reliability as a small gauge: how consistently the questions measure
+ *  the same thing. */
+export function ReliabilityCard({ r }: { r: Reliability }) {
+  const { t } = useI18n();
+  const tone = r.level === "excellent" || r.level === "good" ? "var(--success)" : r.level === "fair" ? "var(--warning)" : "var(--danger)";
+  const len = Math.PI * 34;
+  return (
+    <div className="u-fade-up mb-4 flex flex-wrap items-center gap-4 rounded-lg border border-border bg-surface px-4 py-3">
+      <svg viewBox="0 0 80 46" className="h-11 w-20 shrink-0" aria-hidden>
+        <path d="M6 42 A34 34 0 0 1 74 42" fill="none" stroke="var(--surface-2)" strokeWidth="8" strokeLinecap="round" />
+        <path d="M6 42 A34 34 0 0 1 74 42" fill="none" stroke={tone} strokeWidth="8" strokeLinecap="round"
+          strokeDasharray={len} strokeDashoffset={len * (1 - r.kr20)} style={{ transition: "stroke-dashoffset 1.1s cubic-bezier(.2,.8,.2,1)", animation: "u-gauge 1.1s cubic-bezier(.2,.8,.2,1) both", ["--len" as string]: len }} />
+      </svg>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold">
+          {t("rel.title")} <span className="tabular" dir="ltr">{r.kr20.toFixed(2)}</span>
+          <Badge tone={r.level === "poor" ? "danger" : r.level === "fair" ? "warning" : "success"}>{t(`rel.${r.level}` as TKey)}</Badge>
+        </div>
+        <p className="text-[12.5px] text-muted">{t(`rel.${r.level}.b` as TKey)} <span className="opacity-70">({t("rel.meta", { q: r.items, n: r.students })})</span></p>
+      </div>
     </div>
   );
 }

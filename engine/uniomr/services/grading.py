@@ -225,7 +225,40 @@ class GradingMixin:
             "box": {"min": sp[0], "q1": quant(0.25), "median": quant(0.5), "q3": quant(0.75), "max": sp[-1]} if sp else None,
             "curve": self._curve_of(exam),  # type: ignore[attr-defined]
             "raw_mean": round(statistics.fmean([r["raw_percentage"] if r["raw_percentage"] is not None else r["percentage"] for r in rows]), 2) if rows else None,
+            "reliability": self._reliability(exam),
         }
+
+    def _reliability(self, exam: dict) -> dict | None:
+        """KR-20: how consistently the questions measure the same thing
+        (0..1; about 0.7 or more is good for a class test)."""
+        papers = self.db.all("""SELECT p.id, p.exam_version, p.student_id FROM scanned_papers p JOIN results r ON r.paper_id = p.id
+                                WHERE p.exam_id = ?""", (exam["id"],))
+        if len(papers) < 5:
+            return None
+        keys = {v: self._key_rows(exam["id"], v) for v in group_ids(exam)}
+        ids = [p["id"] for p in papers]
+        ans: dict[int, dict[int, str]] = {}
+        for r in self.db.all(f"SELECT * FROM recognized_answers WHERE paper_id IN ({','.join('?' * len(ids))})", tuple(ids)):
+            ans.setdefault(r["paper_id"], {})[r["question_no"]] = effective_answer(r) or ""
+        qs = sorted({q for k in keys.values() for q, row in k.items() if row["correct"] and row["policy"] == "normal"})
+        if len(qs) < 3:
+            return None
+        matrix = []
+        for p in papers:
+            k = keys.get(self._paper_version(p, exam) or default_group(exam)) or next(iter(keys.values()))
+            a = ans.get(p["id"], {})
+            matrix.append([1 if (k.get(q) and k[q]["policy"] == "normal" and k[q]["correct"] and a.get(q) and len(a[q]) == 1
+                                 and a[q] in k[q]["correct"]) else 0 for q in qs])
+        totals = [sum(r) for r in matrix]
+        var = statistics.pvariance(totals)
+        if var <= 0:
+            return None
+        n = len(matrix)
+        pq = sum((c / n) * (1 - c / n) for c in (sum(r[i] for r in matrix) for i in range(len(qs))))
+        kr = len(qs) / (len(qs) - 1) * (1 - pq / var)
+        kr = max(0.0, min(1.0, kr))
+        level = "excellent" if kr >= 0.85 else "good" if kr >= 0.7 else "fair" if kr >= 0.5 else "poor"
+        return {"kr20": round(kr, 3), "items": len(qs), "students": n, "level": level}
 
     def results_question_stats(self, exam_id: int, version: str | None = None) -> list[dict]:
         """Per-question statistics over graded papers.
@@ -265,9 +298,12 @@ class GradingMixin:
             blank = multi = correct = 0
             cu = cl = 0
             upper_counts: dict[str, int] = {}
+            lower_counts: dict[str, int] = {}
             for pid, a in lst:
                 if a and len(a) == 1 and pid in upper:
                     upper_counts[a] = upper_counts.get(a, 0) + 1
+                if a and len(a) == 1 and pid in lower:
+                    lower_counts[a] = lower_counts.get(a, 0) + 1
                 if not a:
                     blank += 1
                 elif len(a) > 1:
@@ -296,7 +332,9 @@ class GradingMixin:
                 "p": round(p, 3) if p is not None else None,
                 "discrimination": round((cu - cl) / k, 3) if k and key and policy == "normal" else None,
                 "difficulty": None if p is None else ("very_hard" if p < 0.25 else "hard" if p < 0.5 else "moderate" if p < 0.8 else "easy"),
-                "options": [{"letter": L, "count": c, "pct": round(100 * c / total, 1) if total else 0.0, "is_key": L in key}
+                "options": [{"letter": L, "count": c, "pct": round(100 * c / total, 1) if total else 0.0, "is_key": L in key,
+                             "upper": upper_counts.get(L, 0), "lower": lower_counts.get(L, 0),
+                             "distractor": _distractor(L, c, total, key, policy, upper_counts.get(L, 0), lower_counts.get(L, 0))}
                             for L, c in counts.items()],
                 "blank_pct": round(100 * blank / total, 1) if total else 0.0,
                 "multiple_pct": round(100 * multi / total, 1) if total else 0.0,
@@ -341,3 +379,16 @@ class GradingMixin:
                     out.append({"question": q["question"], "version": v, "key": q["key"], "p": q["p"],
                                 "discrimination": q["discrimination"], **q["key_suspect"]})
         return out
+
+
+def _distractor(letter: str, count: int, total: int, key: str, policy: str, upper: int, lower: int) -> str | None:
+    """How a wrong option behaves: "dead" when almost nobody picks it (it does
+    not distract), "misleading" when strong students pick it more than weak
+    ones (often an ambiguous wording or a second right answer)."""
+    if not key or policy != "normal" or letter in key or total < 10:
+        return None
+    if upper >= 2 and upper > lower:
+        return "misleading"
+    if count / total < 0.05:
+        return "dead"
+    return "working"

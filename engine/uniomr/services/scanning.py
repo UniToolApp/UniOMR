@@ -137,6 +137,16 @@ class ScanningMixin:
     def _params(self) -> ReadParams:
         return ReadParams.from_dict(self.omr_params_get()["params"])
 
+    def _exam_params(self, exam: dict) -> ReadParams:
+        """The global settings, with thresholds this exam learned from review."""
+        p = self._params()
+        learned = json.loads(exam.get("learned_json") or "null") or {}
+        if learned.get("active"):
+            for k in ("filled_threshold", "empty_threshold"):
+                if k in learned:
+                    setattr(p, k, float(learned[k]))
+        return p
+
     # ---------------------------------------------------------------- import
     def scan_import(self, exam_id: int, files: list[dict], group: str | None = None, progress=None) -> dict:
         """Import files. Each item is ``{"path": ...}`` (desktop) or
@@ -216,7 +226,7 @@ class ScanningMixin:
     def scan_process(self, paper_id: int) -> dict:
         """Recognise one paper (idempotent; used for first run and retries)."""
         paper, exam, layout = self._paper_job(paper_id)
-        outcome = recognize(paper["source_file"], paper["page_index"], layout, asdict(self._params()))
+        outcome = recognize(paper["source_file"], paper["page_index"], layout, asdict(self._exam_params(exam)))
         return self._store_outcome(paper, exam, outcome)
 
     def scan_warm_up(self) -> dict:
@@ -238,8 +248,8 @@ class ScanningMixin:
                 exam = self._exam_row(paper["exam_id"])  # type: ignore[attr-defined]
                 layouts[paper["exam_id"]] = (exam, self._exam_layout(exam))  # type: ignore[attr-defined]
             jobs.append((paper, *layouts[paper["exam_id"]]))
-        params = asdict(self._params())
-        outcomes = run_parallel(recognize, [(paper["source_file"], paper["page_index"], layout, params) for paper, _, layout in jobs])
+        params = {eid: asdict(self._exam_params(ex)) for eid, (ex, _) in layouts.items()}
+        outcomes = run_parallel(recognize, [(paper["source_file"], paper["page_index"], layout, params[paper["exam_id"]]) for paper, _, layout in jobs])
         return [self._store_outcome(paper, exam, out)["paper"] for (paper, exam, _), out in zip(jobs, outcomes)]
 
     def _store_outcome(self, paper: dict, exam: dict, outcome: dict) -> dict:
@@ -299,10 +309,19 @@ class ScanningMixin:
                 (exam["layout_ref"], serial, sid_read.get("value"), student["id"] if student else None, result["alignment_error_mm"],
                  json.dumps({k: result[k] for k in ("rotation", "alignment_error_mm", "block_offsets_mm", "skew_residual_mm", "markers", "qr", "warnings")}
                             | {"ids": {k: {kk: v[kk] for kk in ("value", "complete", "flags", "confidence")} for k, v in result["ids"].items()},
-                               "version": result.get("version")}),
+                               "version": result.get("version"), "calibration": result.get("calibration"),
+                               "erasures": sum(1 for a in result["answers"] if a.get("note") == "erasure_ignored"),
+                               "id_suggestion": None if student else self._suggest_student(sid_read.get("value") or "", exam["id"], paper["id"])}),
                  utcnow(), exam_version, (result.get("version") or {}).get("value") or None, paper["id"]),
             )
         flags += self._duplicate_flags(paper["id"], exam["id"], serial, student["id"] if student else None)
+        sig = result.get("signature") or []
+        self.db.execute("UPDATE scanned_papers SET signature_json = ? WHERE id = ?", (json.dumps(sig), paper["id"]))
+        twin = self._rescan_of(paper["id"], exam["id"], sig)
+        if twin:
+            flags.append("duplicate_scan")
+            d = json.loads(self.db.scalar("SELECT diagnostics_json FROM scanned_papers WHERE id = ?", (paper["id"],)) or "{}")
+            self.db.execute("UPDATE scanned_papers SET diagnostics_json = ? WHERE id = ?", (json.dumps({**d, "duplicate_of": twin}), paper["id"]))
         needs_review = (not auto_wrong and any(a["needs_review"] for a in result["answers"])) or bool(flags)
         self.db.execute("UPDATE scanned_papers SET status = ?, flags_json = ? WHERE id = ?",
                         ("needs_review" if needs_review else "processed", json.dumps(sorted(set(flags))), paper["id"]))
@@ -336,6 +355,65 @@ class ScanningMixin:
             s["_not_enrolled"] = True
         return s
 
+    def _suggest_student(self, raw: str, exam_id: int, paper_id: int) -> dict | None:
+        """A student number that matches nobody: is it one digit away from a
+        student of this exam (or has unreadable digits that only one student
+        fits)? Then suggest that student; the reviewer confirms with a click."""
+        raw = (raw or "").strip()
+        if len(raw) < 4 or raw.count("?") > 2:
+            return None
+        enrolled = self.db.all("""SELECT s.id, s.full_name, s.student_number FROM students s
+                                  JOIN exam_students e ON e.student_id = s.id WHERE e.exam_id = ?""", (exam_id,))
+        pool = enrolled or self.db.all("SELECT id, full_name, student_number FROM students LIMIT 20000")
+        taken = {r["student_id"] for r in self.db.all(
+            "SELECT student_id FROM scanned_papers WHERE exam_id = ? AND student_id IS NOT NULL AND id != ?", (exam_id, paper_id))}
+        best: list[tuple[int, dict]] = []
+        for st in pool:
+            num = str(st["student_number"] or "")
+            for a, b in ((raw, num), (raw.lstrip("0"), num.lstrip("0"))):
+                if len(a) != len(b) or not a:
+                    continue
+                miss = sum(1 for x, y in zip(a, b) if x != "?" and x != y)
+                unknown = a.count("?")
+                if (miss == 0 and unknown) or (miss == 1 and unknown == 0):
+                    best.append((miss, st))
+                    break
+        if not best:
+            return None
+        free = [b for b in best if b[1]["id"] not in taken] or best
+        if len(free) != 1:
+            return None
+        miss, st = free[0]
+        return {"student_id": st["id"], "full_name": st["full_name"], "student_number": st["student_number"],
+                "reason": "one_digit" if miss else "unreadable_digits"}
+
+    def _rescan_of(self, paper_id: int, exam_id: int, sig: list[float]) -> int | None:
+        """The same sheet scanned again (a second pass, a re-fed page): every
+        bubble as dark as on an earlier paper of this exam. Different
+        students, even with the same answers, never match this closely."""
+        if len(sig) < 10:
+            return None
+        a = np.asarray(sig, np.float32)
+        for r in self.db.all("""SELECT id, signature_json FROM scanned_papers WHERE exam_id = ? AND id < ? AND signature_json IS NOT NULL
+                                AND status != 'failed'""", (exam_id, paper_id)):
+            b = np.asarray(json.loads(r["signature_json"]), np.float32)
+            if b.shape == a.shape and float(np.abs(a - b).mean()) < 0.025 and float(np.abs(a - b).max()) < 0.35:
+                return r["id"]
+        return None
+
+    def scan_accept_suggestions(self, exam_id: int, paper_ids: list[int] | None = None) -> dict:
+        """Accept the suggested student for papers whose number matched nobody."""
+        done = 0
+        for p in self.db.all("SELECT id, diagnostics_json FROM scanned_papers WHERE exam_id = ? AND student_id IS NULL", (int(exam_id),)):
+            if paper_ids is not None and p["id"] not in {int(i) for i in paper_ids}:
+                continue
+            sug = (json.loads(p["diagnostics_json"] or "{}") or {}).get("id_suggestion")
+            if not sug:
+                continue
+            self.scan_review(p["id"], student_number=sug["student_number"], approve=False)
+            done += 1
+        return {"accepted": done}
+
     def _duplicate_flags(self, paper_id: int, exam_id: int, serial: int | None, student_id: int | None) -> list[str]:
         flags = []
         if serial:
@@ -354,6 +432,9 @@ class ScanningMixin:
                         p.exam_version, p.version_read,
                         p.alignment_error_mm, p.error_message, p.flags_json, p.processed_at, p.created_at,
                         s.full_name, s.student_number, r.score, r.percentage, r.grade,
+                        CASE WHEN p.student_id IS NULL THEN json_extract(p.diagnostics_json, '$.id_suggestion.full_name') END AS suggestion_name,
+                        CASE WHEN p.student_id IS NULL THEN json_extract(p.diagnostics_json, '$.id_suggestion.student_number') END AS suggestion_number,
+                        json_extract(p.diagnostics_json, '$.duplicate_of') AS duplicate_of,
                         (SELECT COUNT(*) FROM recognized_answers a WHERE a.paper_id = p.id AND a.final_answer IS NULL
                            AND a.flag = 'ambiguous') AS unresolved
                  FROM scanned_papers p LEFT JOIN students s ON s.id = p.student_id LEFT JOIN results r ON r.paper_id = p.id
@@ -426,13 +507,21 @@ class ScanningMixin:
         exam = self._exam_row(paper["exam_id"])  # type: ignore[attr-defined]
         layout = self._exam_layout(exam)  # type: ignore[attr-defined]
         n_opts = {q["question"]: len(q["options"]) for q in layout["answers"]}
+        review_conf = self._params().review_confidence
+        learned_from = 0
         with self.db.transaction() as c:
             for qs, val in (answers or {}).items():
                 q = int(qs)
                 letters = "".join(sorted(set(str(val or "").upper())))
                 if q not in n_opts or any(ch not in "ABCDE"[: n_opts[q]] for ch in letters):
                     raise ServiceError("validation", f"Invalid answer for question {q}")
-                row = c.execute("SELECT detected, flag FROM recognized_answers WHERE paper_id = ? AND question_no = ?", (paper["id"], q)).fetchone()
+                row = c.execute("SELECT detected, flag, confidence, fill_ratios_json FROM recognized_answers WHERE paper_id = ? AND question_no = ?",
+                                (paper["id"], q)).fetchone()
+                if row is not None and (row["flag"] == "ambiguous" or (row["flag"] == "ok" and row["confidence"] < review_conf)):
+                    # A person decided an unclear row: remember the bubbles' darkness and the choice.
+                    c.execute("INSERT OR REPLACE INTO omr_feedback(exam_id, paper_id, question_no, ratios_json, chosen, created_at) VALUES (?,?,?,?,?,?)",
+                              (exam["id"], paper["id"], q, row["fill_ratios_json"], letters, utcnow()))
+                    learned_from += 1
                 corrected = 1 if row is None or row["flag"] == "ambiguous" or row["detected"] != letters else 0
                 c.execute("UPDATE recognized_answers SET final_answer = ?, corrected = ? WHERE paper_id = ? AND question_no = ?",
                           (letters, corrected, paper["id"], q))
@@ -475,7 +564,57 @@ class ScanningMixin:
             flags.append("student_unknown")
         self.db.execute("UPDATE scanned_papers SET flags_json = ? WHERE id = ?", (json.dumps(sorted(set(flags))), p2["id"]))
         self.grade_paper(paper["id"])  # type: ignore[attr-defined]
+        if learned_from:
+            self._learn(exam["id"])
         return self.scan_paper(paper["id"], include_image=False)
+
+    # ---------------------------------------------------------------- learning
+    LEARN_MIN = 6
+
+    def _learn(self, exam_id: int) -> dict | None:
+        """Learn this exam's mark threshold from the reviewer's decisions on
+        unclear rows: how dark the bubbles they chose were, against the ones
+        they rejected. Used for papers read from now on."""
+        rows = self.db.all("SELECT ratios_json, chosen FROM omr_feedback WHERE exam_id = ?", (exam_id,))
+        if len(rows) < self.LEARN_MIN:
+            return None
+        pos, neg = [], []
+        for r in rows:
+            for i, v in enumerate(json.loads(r["ratios_json"])):
+                (pos if "ABCDE"[i] in r["chosen"] else neg).append(float(v))
+        if len(pos) < 3 or len(neg) < 3:
+            return None
+        lo_pos, hi_neg = float(np.percentile(pos, 10)), float(np.percentile(neg, 90))
+        base = self._params()
+        exam = self.db.one("SELECT learned_json FROM exams WHERE id = ?", (exam_id,))
+        old = json.loads(exam["learned_json"] or "null") or {}
+        out = {"samples": len(rows), "active": False, "base": {"filled_threshold": base.filled_threshold, "empty_threshold": base.empty_threshold},
+               "at": utcnow(), "dismissed": old.get("dismissed", False)}
+        if lo_pos > hi_neg + 0.05:
+            filled = round(min(0.6, max(0.2, (lo_pos + hi_neg) / 2)), 3)
+            empty = round(min(filled - 0.08, max(0.05, min(base.empty_threshold, hi_neg + 0.02))), 3)
+            if abs(filled - base.filled_threshold) >= 0.03 or abs(empty - base.empty_threshold) >= 0.03:
+                out.update(filled_threshold=filled, empty_threshold=empty, active=not out["dismissed"])
+        self.db.execute("UPDATE exams SET learned_json = ? WHERE id = ?", (json.dumps(out), exam_id))
+        return out
+
+    def omr_learned(self, exam_id: int) -> dict:
+        exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
+        d = json.loads(exam.get("learned_json") or "null") or {}
+        n = self.db.scalar("SELECT COUNT(*) FROM omr_feedback WHERE exam_id = ?", (exam["id"],))
+        base = self._params()
+        return {"samples": n, "needed": self.LEARN_MIN, "active": bool(d.get("active")),
+                "filled_threshold": d.get("filled_threshold"), "empty_threshold": d.get("empty_threshold"),
+                "base": {"filled_threshold": base.filled_threshold, "empty_threshold": base.empty_threshold},
+                "dismissed": bool(d.get("dismissed")),
+                "to_reread": self.db.scalar("SELECT COUNT(*) FROM scanned_papers WHERE exam_id = ? AND status = 'needs_review'", (exam["id"],))}
+
+    def omr_learned_set(self, exam_id: int, active: bool) -> dict:
+        exam = self._exam_row(exam_id)  # type: ignore[attr-defined]
+        d = json.loads(exam.get("learned_json") or "null") or {}
+        d.update(active=bool(active) and "filled_threshold" in d, dismissed=not active)
+        self.db.execute("UPDATE exams SET learned_json = ? WHERE id = ?", (json.dumps(d), exam["id"]))
+        return self.omr_learned(exam["id"])
 
     def _assign_stage_groups(self, exam_id: int) -> None:
         """Stage-keyed exam: each paper's group from its student's stage."""
@@ -633,6 +772,9 @@ class GridMixin:
                 if p["reviewed_at"] or (cur and cur.lstrip("0") != number.lstrip("0")):
                     continue  # chosen by hand
             st = self._match_student(number, exam["id"])
+            d = json.loads(p["diagnostics_json"] or "{}") or {}
+            d["id_suggestion"] = None if st else self._suggest_student(number, exam["id"], p["id"])  # type: ignore[attr-defined]
+            self.db.execute("UPDATE scanned_papers SET diagnostics_json = ? WHERE id = ?", (json.dumps(d), p["id"]))
             if st is None:
                 flags.append("student_unknown")
             elif st.get("_not_enrolled"):

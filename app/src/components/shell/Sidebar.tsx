@@ -148,6 +148,18 @@ function useNavArrange(ref: React.RefObject<HTMLElement | null>) {
 }
 
 /** One-time hint: long-press to arrange. */
+/** The active-page highlight stretches toward where it is heading while it
+ *  glides there, then settles back like a drop of ink. */
+function jelly(el: HTMLElement | null, dir: "up" | "down" | "left" | "right") {
+  if (!el || document.documentElement.dataset.motion === "reduce" || !el.animate) return;
+  const v = dir === "up" || dir === "down";
+  const origin = { up: "50% 100%", down: "50% 0%", left: "100% 50%", right: "0% 50%" }[dir];
+  const s = (k: number) => (v ? `scaleY(${k})` : `scaleX(${k})`);
+  el.animate([{ transform: s(1), transformOrigin: origin }, { transform: s(1.28), transformOrigin: origin, offset: 0.35 },
+    { transform: s(0.94), transformOrigin: origin, offset: 0.75 }, { transform: s(1), transformOrigin: origin }],
+  { duration: 420, easing: "ease-out" });
+}
+
 function ArrangeHint() {
   const { t } = useI18n();
   const [show, setShow] = useState(false);
@@ -225,6 +237,7 @@ function VerticalBar({ active }: { active: string }) {
   const arr = useNavArrange(navRef);
   const groups = arr.groups;
   const [pill, setPill] = useState<{ top: number; height: number } | null>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
   const first = useRef(true);
   useLayoutEffect(() => {
     const place = () => {
@@ -232,7 +245,10 @@ function VerticalBar({ active }: { active: string }) {
       const el = nav?.querySelector<HTMLElement>('a[aria-current="page"]');
       if (!nav || !el) return setPill(null);
       const o = offsetWithin(el, nav);
-      setPill({ top: o.y, height: o.h });
+      setPill((prev) => {
+        if (prev && !first.current && Math.abs(prev.top - o.y) > 4) jelly(pillRef.current, o.y > prev.top ? "down" : "up");
+        return { top: o.y, height: o.h };
+      });
     };
     place();
     // The highlight jumps into place until the fonts are in, then glides.
@@ -316,7 +332,7 @@ function VerticalBar({ active }: { active: string }) {
       </button>
       <nav ref={navRef} className={cn("relative flex-1 overflow-y-auto overflow-x-hidden pb-4", mini ? "px-2" : "px-3")}>
         {pill && (
-          <span aria-hidden className={cn("pointer-events-none absolute rounded-md bg-sidebar-2", mini ? "inset-x-2" : "inset-x-3")}
+          <span ref={pillRef} aria-hidden className={cn("pointer-events-none absolute rounded-md bg-sidebar-2", mini ? "inset-x-2" : "inset-x-3")}
             style={{ top: pill.top, height: pill.height, transition: first.current ? "none" : "top 320ms var(--ease-out), height 320ms var(--ease-out)" }}>
             <span className="absolute inset-y-2 start-0 w-[3px] rounded-full bg-accent-on-dark" />
           </span>
@@ -417,6 +433,7 @@ function TopBar({ active }: { active: string }) {
   const iconsOnly = (isActive: boolean, group: string) =>
     mini || level >= 4 || (level === 3 && !isActive) || (level === 2 && !isActive && (group === "nav.group.system" || group === ""));
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
   const first = useRef(true);
   useLayoutEffect(() => {
     const place = () => {
@@ -424,7 +441,10 @@ function TopBar({ active }: { active: string }) {
       const el = nav?.querySelector<HTMLElement>('a[aria-current="page"]');
       if (!nav || !el) return setPill(null);
       const o = offsetWithin(el, nav);
-      setPill({ left: o.x, width: o.w });
+      setPill((prev) => {
+        if (prev && !first.current && Math.abs(prev.left - o.x) > 4) jelly(pillRef.current, o.x > prev.left ? "right" : "left");
+        return { left: o.x, width: o.w };
+      });
     };
     place();
     // The highlight jumps into place until the fonts are in, then glides.
@@ -463,7 +483,7 @@ function TopBar({ active }: { active: string }) {
       <div data-tauri-drag-region className="shrink-0 font-display text-[18px] font-bold tracking-tight text-sidebar-strong">UniOMR</div>
       <nav data-tauri-drag-region ref={navRef} className="relative flex min-w-0 flex-1 items-center gap-1 overflow-hidden py-2">
         {pill && (
-          <span aria-hidden className="pointer-events-none absolute inset-y-1 rounded-md bg-sidebar-2"
+          <span ref={pillRef} aria-hidden className="pointer-events-none absolute inset-y-1 rounded-md bg-sidebar-2"
             style={{ left: pill.left, width: pill.width, transition: first.current ? "none" : "left 320ms var(--ease-out), width 320ms var(--ease-out)" }}>
             <span className="absolute inset-x-2 bottom-0 h-[3px] rounded-full bg-accent-on-dark" />
           </span>

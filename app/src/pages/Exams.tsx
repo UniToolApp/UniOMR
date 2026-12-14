@@ -12,7 +12,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { useContextMenu } from "@/components/ui/contextmenu";
 import { api, EngineError, saveGenerated } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
-import { navigate, requestLeave } from "@/lib/router";
+import { navigate, navigateMorph, requestLeave } from "@/lib/router";
 import { useUnsavedGuard } from "@/lib/guard";
 import { useOnUndone, useUndo } from "@/lib/undo";
 import type { Exam, ExamFolder, GradeBand, KeyPolicy, KeyQuestion } from "@/lib/types";
@@ -122,8 +122,8 @@ function ExamList() {
             <tbody key={g.key} className="u-stagger divide-y divide-border">
               <tr className="bg-surface-2/50"><td colSpan={8} className="px-3 py-1.5 text-[12px] font-semibold text-muted">{g.label} <span className="tabular font-normal">({g.items!.length})</span></td></tr>
               {g.items!.map((e) => (
-                <tr key={e.id} className={cn("cursor-pointer hover:bg-surface-2/60", e.status === "closed" && "opacity-60")} onClick={() => navigate(`/exams/${e.id}`)} onContextMenu={(ev) => examMenu(ev, e)}>
-                  <td className="px-3 py-2.5 font-medium" dir="auto">{e.name}{e.status === "closed" && <Badge className="ms-2">{t("arc.archived")}</Badge>}<div className="text-[11.5px] font-normal text-muted">{e.template_name}</div></td>
+                <tr key={e.id} className={cn("cursor-pointer hover:bg-surface-2/60", e.status === "closed" && "opacity-60")} onClick={(ev) => navigateMorph(`/exams/${e.id}`, ev.currentTarget)} onContextMenu={(ev) => examMenu(ev, e)}>
+                  <td className="px-3 py-2.5 font-medium" dir="auto"><span data-vt="exam-title" className="inline-block">{e.name}</span>{e.status === "closed" && <Badge className="ms-2">{t("arc.archived")}</Badge>}<div className="text-[11.5px] font-normal text-muted"><span data-vt="exam-sub" className="inline-block">{e.template_name}</span></div></td>
                   <td className="px-3 py-2.5 text-muted">{e.exam_date || formatDate(e.created_at, lang)}</td>
                   <td className="tabular px-3 py-2.5">{e.question_count}</td>
                   <td className="px-3 py-2.5">{e.keyed_questions === e.question_count ? <Badge tone="success">✓</Badge> : <Badge tone="warning">{e.keyed_questions}/{e.question_count}</Badge>}</td>
@@ -289,8 +289,8 @@ function ExamDetail({ id }: { id: number }) {
   return (
     <>
       <PageHeader
-        title={<span dir="auto">{exam.name}</span>}
-        subtitle={<span>{exam.template_name} · {exam.question_count} {t("ex.questions")} · <span className="mono">{exam.layout_id}</span>{exam.exam_date ? ` · ${exam.exam_date}` : ""}</span>}
+        title={<span dir="auto" data-vt-target="exam-title" className="inline-block">{exam.name}</span>}
+        subtitle={<span><span data-vt-target="exam-sub" className="inline-block">{exam.template_name}</span> · {exam.question_count} {t("ex.questions")} · <span className="mono">{exam.layout_id}</span>{exam.exam_date ? ` · ${exam.exam_date}` : ""}</span>}
         actions={
           <>
             <FolderMover exam={exam} onMoved={(e) => setData(e)} />
@@ -435,8 +435,9 @@ function KeyEditor({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
                     return (
                       <button key={L} type="button" aria-pressed={on} aria-label={`${q.question} ${L}`} onClick={() => toggle(q.question, L)}
                         disabled={k.policy !== "normal"}
-                        className={cn("size-7 rounded-full border text-[12px] font-semibold transition-colors disabled:opacity-40",
-                          on ? "border-accent bg-accent text-accent-fg" : "border-border-strong text-muted hover:border-accent hover:text-fg")}>
+                        className={cn("relative isolate size-7 overflow-hidden rounded-full border text-[12px] font-semibold transition-colors disabled:opacity-40",
+                          on ? "border-accent text-accent-fg" : "border-border-strong text-muted hover:border-accent hover:text-fg")}>
+                        {on && <span aria-hidden className="key-ink" />}
                         {q.labels[i]}
                       </button>
                     );

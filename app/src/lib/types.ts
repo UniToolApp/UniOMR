@@ -121,6 +121,7 @@ export interface PaperRow {
   error_message: string | null; flags: string[]; full_name: string | null; student_number: string | null;
   score: number | null; percentage: number | null; grade: string | null; unresolved: number;
   exam_version?: string | null; version_read?: string | null; version_letters?: string[]; key_by?: "version" | "stage" | "shift";
+  suggestion_name?: string | null; suggestion_number?: string | null; duplicate_of?: number | null;
 }
 export interface RecognizedAnswer {
   paper_id: number; question_no: number; detected: string; ratios: number[]; confidence: number;
@@ -146,7 +147,7 @@ export interface ResultSummary {
   lowest: number | null; pass_rate: number | null; pass_percentage: number;
   grade_distribution: { grade: string; count: number }[]; histogram: { from: number; to: number; count: number }[];
   box?: { min: number; q1: number; median: number; q3: number; max: number } | null;
-  curve?: Curve | null; raw_mean?: number | null;
+  curve?: Curve | null; raw_mean?: number | null; reliability?: Reliability | null;
 }
 export type Curve =
   | { kind: "add"; value: number } | { kind: "top"; target: number } | { kind: "sqrt" } | { kind: "pass_floor"; within: number };
@@ -163,7 +164,7 @@ export interface KeySuspect {
 export interface QuestionStat {
   question: number; key: string; responses: number; policy?: "normal" | "everyone" | "dropped"; p: number | null; discrimination: number | null;
   difficulty: "very_hard" | "hard" | "moderate" | "easy" | null;
-  options: { letter: string; count: number; pct: number; is_key: boolean }[];
+  options: { letter: string; count: number; pct: number; is_key: boolean; upper?: number; lower?: number; distractor?: "dead" | "misleading" | "working" | null }[];
   blank_pct: number; multiple_pct: number; incorrect_pct: number | null; most_common_wrong: { letter: string; pct: number } | null;
   key_suspect?: { letter: string; upper_pct: number; key_upper_pct: number; upper_n: number } | null;
 }
@@ -231,3 +232,14 @@ export interface RemarkComparison {
   students: { student_number: string; name: string | null; paper_id: number; uniomr_score: number; remark_score: number | null; score_diff: number | null;
     differences: { question: number; uniomr: string; remark: string; reviewed: boolean }[] }[];
 }
+
+export interface IdSuggestion { student_id: number; full_name: string; student_number: string; reason: "one_digit" | "unreadable_digits" }
+export interface Learned {
+  samples: number; needed: number; active: boolean; filled_threshold: number | null; empty_threshold: number | null;
+  base: { filled_threshold: number; empty_threshold: number }; dismissed: boolean; to_reread: number;
+}
+export interface MobileStatus {
+  active: boolean; expired?: boolean; exam_id?: number; exam_name?: string; url?: string; urls?: string[]; qr_svg?: string; port?: number;
+  received?: { at: number; name: string; paper_ids: number[]; duplicate: boolean; thumb: string | null }[]; count?: number; phone_online?: boolean;
+}
+export interface Reliability { kr20: number; items: number; students: number; level: "excellent" | "good" | "fair" | "poor" }

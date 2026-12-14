@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { storageGet, storageSet } from "./utils";
 
@@ -29,6 +30,30 @@ function animateThemeChange() {
   window.setTimeout(() => root.classList.remove("u-theme-anim"), 380);
 }
 const Ctx = createContext<Ctx | null>(null);
+
+// Where the user last clicked: a light/dark switch spreads from there.
+let lastPointer: { x: number; y: number; at: number } | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", (e) => { lastPointer = { x: e.clientX, y: e.clientY, at: Date.now() }; }, true);
+}
+
+/** Switch light/dark with the new theme growing as a circle from the click
+ *  (or from the top corner for a keyboard shortcut). */
+function revealTheme(apply: () => void) {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
+  const root = document.documentElement;
+  if (!doc.startViewTransition || root.dataset.motion === "reduce") { animateThemeChange(); apply(); return; }
+  const rtl = root.dir === "rtl";
+  const p = lastPointer && Date.now() - lastPointer.at < 1500 ? lastPointer : { x: rtl ? 40 : window.innerWidth - 40, y: 30 };
+  const r = Math.hypot(Math.max(p.x, window.innerWidth - p.x), Math.max(p.y, window.innerHeight - p.y));
+  root.classList.add("vt-theme");
+  const vt = doc.startViewTransition(apply);
+  vt.ready.then(() => {
+    root.animate({ clipPath: [`circle(0px at ${p.x}px ${p.y}px)`, `circle(${r}px at ${p.x}px ${p.y}px)`] },
+      { duration: 650, easing: "cubic-bezier(.55,.05,.25,1)", pseudoElement: "::view-transition-new(root)" });
+  }).catch(() => {});
+  vt.finished.finally(() => root.classList.remove("vt-theme"));
+}
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>(() => {
@@ -89,19 +114,26 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     storageSet("uniomr.motion", m);
   };
   const setMode = (m: ThemeMode) => {
-    animateThemeChange();
-    setModeState(m);
+    const apply = () => {
+      const root = document.documentElement;
+      if (m === "system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", m);
+      flushSync(() => setModeState(m));
+    };
     storageSet("uniomr.theme", m);
+    // Only a real light <-> dark change gets the circle.
+    const wasDark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const willDark = m === "system" ? window.matchMedia("(prefers-color-scheme: dark)").matches : m === "dark";
+    if (wasDark !== willDark) revealTheme(apply);
+    else { animateThemeChange(); apply(); }
   };
   // Shift+D (or the user's own key): light <-> dark.
   useEffect(() => {
     const on = () => {
       const set = document.documentElement.dataset.theme;
       const dark = set ? set === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
-      animateThemeChange();
       const m: ThemeMode = dark ? "light" : "dark";
-      setModeState(m);
       storageSet("uniomr.theme", m);
+      revealTheme(() => { document.documentElement.setAttribute("data-theme", m); flushSync(() => setModeState(m)); });
     };
     window.addEventListener("uniomr:toggle-theme", on);
     return () => window.removeEventListener("uniomr:toggle-theme", on);

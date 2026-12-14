@@ -38,6 +38,34 @@ export function CountUp({ value, duration = 900, className }: { value: ReactNode
   return <span className={cn("tabular", className)}>{shown.toFixed(decimals)}{suffix}</span>;
 }
 
+/** A number on rolling wheels: when the value changes each digit spins to its
+ *  new place, like a car's odometer. Non-numeric parts ("%", "—") stay still.
+ *  On first show the digits roll up from 0. */
+export function Odometer({ value, className }: { value: string | number | null | undefined; className?: string }) {
+  const text = value == null ? "—" : String(value);
+  const [ready, setReady] = useState(reducedMotion());
+  useEffect(() => { if (ready) return; const r = requestAnimationFrame(() => requestAnimationFrame(() => setReady(true))); return () => cancelAnimationFrame(r); }, [ready]);
+  const chars = text.split("");
+  // Key the wheels from the right so "9" → "10" keeps the units wheel in place.
+  return (
+    <span className={cn("tabular inline-flex items-end overflow-hidden align-[-0.1em] leading-none", className)} dir="ltr" aria-label={text}>
+      {chars.map((ch, i) => {
+        const k = chars.length - i;
+        if (!/\d/.test(ch)) return <span key={`s${k}${ch}`} aria-hidden className="inline-block h-[1em] leading-none">{ch}</span>;
+        const d = ready ? Number(ch) : 0;
+        return (
+          <span key={`d${k}`} aria-hidden className="relative inline-block h-[1em] w-[0.62em] overflow-hidden">
+            <span className="absolute inset-x-0 top-0 flex flex-col items-center"
+              style={{ transform: `translateY(${-d}em)`, transition: `transform ${700 + k * 90}ms cubic-bezier(0.22, 1.2, 0.36, 1)` }}>
+              {"0123456789".split("").map((n) => <span key={n} className="block h-[1em] leading-none">{n}</span>)}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 export function Skeleton({ className }: { className?: string }) {
   return <div aria-hidden className={cn("u-skel h-4", className)} />;
 }

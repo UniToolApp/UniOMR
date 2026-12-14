@@ -235,6 +235,15 @@ button, [role="tab"], [role="radio"], [role="option"], nav, th, label, .select-n
 @keyframes u-flash-down { 0%, 30% { background-color: color-mix(in srgb, var(--danger) 18%, transparent); } 100% { background-color: transparent; } }
 .u-flash-up { animation: u-flash-up 4.5s ease-out both; }
 .u-flash-down { animation: u-flash-down 4.5s ease-out both; }
+@keyframes u-gauge { from { stroke-dashoffset: var(--len); } }
+/* Phone scanner: a scan line over the QR, photos dropping in. */
+@keyframes mob-scan { 0% { transform: translateY(0); } 50% { transform: translateY(206px); } 100% { transform: translateY(0); } }
+.mob-scanline { animation: mob-scan 3.2s ease-in-out infinite; }
+@keyframes mob-arrive { from { opacity: 0; transform: translateY(-18px) scale(.8) rotate(-4deg); } 60% { opacity: 1; transform: translateY(2px) scale(1.04) rotate(1deg); } to { transform: none; } }
+.mob-arrive { animation: mob-arrive .55s var(--ease-spring) both; }
+/* Light/dark circle: one whole-page snapshot, no cross-fade. */
+.vt-theme * { view-transition-name: none !important; }
+.vt-theme::view-transition-old(root), .vt-theme::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 /* Files dragged over the window. */
 @keyframes u-drop-dash { to { background-position: 40px 0, -40px 100%, 0 -40px, 100% 40px; } }
 .u-fade { animation: u-fade 220ms ease-out both; }
@@ -413,3 +422,32 @@ dialog.u-closing::backdrop { animation: u-fade 150ms ease-in reverse both; }
 .u-dock-icon { transform-origin: 50% 50%; }
 .u-dock-tile { background: color-mix(in srgb, var(--sidebar) 86%, white); transition: background-color 160ms; }
 .u-dock-tile:hover { background: color-mix(in srgb, var(--sidebar) 76%, white); }
+
+/* Live reading scene: a scan line sweeping down the current sheet, and the
+   marked bubbles lighting up as it passes. */
+@keyframes live-scan { from { top: -8%; opacity: 1 } 92% { opacity: 1 } to { top: 100%; opacity: 0 } }
+.live-scanline {
+  position: absolute; inset-inline: 0; top: -8%; height: 8%;
+  background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--accent) 35%, transparent) 80%, var(--accent));
+  box-shadow: 0 2px 10px color-mix(in oklab, var(--accent) 60%, transparent);
+  animation: live-scan 1500ms linear forwards; pointer-events: none;
+}
+@keyframes live-bubble { 0% { opacity: 0; transform: scale(.2) } 60% { opacity: 1; transform: scale(1.35) } 100% { opacity: 1; transform: scale(1) } }
+.live-bubble { opacity: 0; animation: live-bubble 380ms var(--ease-out) forwards; transform-box: fill-box; transform-origin: center !important; }
+@media (prefers-reduced-motion: reduce) { .live-scanline { display: none } .live-bubble { animation: none; opacity: 1 } }
+
+/* Exam list → exam page: the name grows into the page title. */
+::view-transition-group(exam-title), ::view-transition-group(exam-sub) { animation-duration: 520ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+::view-transition-old(exam-title), ::view-transition-new(exam-title),
+::view-transition-old(exam-sub), ::view-transition-new(exam-sub) { height: 100%; width: auto; object-fit: contain; }
+
+/* Answer key: a bubble fills like a drop of ink soaking into paper. */
+@keyframes key-ink {
+  0% { transform: scale(0.1) rotate(0deg); border-radius: 45% 55% 60% 40% / 50% 40% 60% 50%; opacity: .6 }
+  55% { transform: scale(1.15) rotate(40deg); border-radius: 55% 45% 40% 60% / 45% 60% 40% 55%; opacity: 1 }
+  100% { transform: scale(1) rotate(60deg); border-radius: 50%; opacity: 1 }
+}
+.key-ink { position: absolute; inset: -1px; z-index: -1; background: var(--accent); animation: key-ink 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) { .key-ink { animation: none } }
+:root[data-motion="reduce"] .key-ink, :root[data-motion="reduce"] .live-bubble, :root[data-motion="reduce"] .live-scanline { animation: none; opacity: 1 }
+:root[data-motion="reduce"] .live-scanline { display: none }

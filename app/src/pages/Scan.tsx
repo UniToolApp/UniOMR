@@ -1,4 +1,4 @@
-import { Users, AlertTriangle, ArrowLeft, Bug, Check, ChevronRight, FileUp, KeyRound, Play, RotateCcw, ScanLine, Trash2, ZoomIn, ZoomOut } from "lucide-react";
+import { Copy, Eraser, Pencil, Smartphone, Sparkles, Brain, Users, AlertTriangle, ArrowLeft, Bug, Check, ChevronRight, FileUp, KeyRound, Play, RotateCcw, ScanLine, Trash2, ZoomIn, ZoomOut } from "lucide-react";
 import { groupLabel, groupTitle } from "@/lib/groups";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
@@ -25,12 +25,13 @@ import { useNavPrefs } from "@/lib/navprefs";
 import { api, fileToBase64, isTauri, pickOpenPaths } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
-import type { Exam, PaperDetail, PaperRow } from "@/lib/types";
+import type { Exam, IdSuggestion, Learned, PaperDetail, PaperRow } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
 import { cn } from "@/lib/utils";
 import { useCelebrate } from "@/components/ui/celebrate";
 import { useUnsavedGuard } from "@/lib/guard";
 import { Hint } from "@/components/ui/hint";
+import { MobileScanDialog } from "./MobileScan";
 
 const LETTERS = "ABCDE";
 const STATUS_TONE = { pending: "neutral", processed: "success", needs_review: "warning", failed: "danger", approved: "accent" } as const;
@@ -87,6 +88,7 @@ function ScanBoard({ examId }: { examId: number }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [view, setView] = useState<"grid" | "list">("grid");
   const [gridTick, setGridTick] = useState(0);
+  const [phone, setPhone] = useState(false);
   // Drag down the checkboxes to (un)select many sheets at once.
   const drag = useRef<boolean | null>(null);
   useEffect(() => { const up = () => { drag.current = null; }; window.addEventListener("pointerup", up); return () => window.removeEventListener("pointerup", up); }, []);
@@ -192,6 +194,7 @@ function ScanBoard({ examId }: { examId: number }) {
           )}
           <Button data-shortcut="scan.import" data-hint="alt" variant="primary" size="lg" onClick={pick} disabled={!!progress}><FileUp />{t("sc.import")}</Button>
           <Hint id="alt" title="hint.alt.t" text="hint.alt.b" delay={1500} />
+          <Button data-shortcut="scan.phone" onClick={() => setPhone(true)} disabled={!!progress}><Smartphone />{t("mob.button")}</Button>
           <Button data-shortcut="scan.processAll" onClick={() => process(pending)} disabled={!!progress || !pending.length}><Play />{t("sc.processAll", { n: pending.length })}</Button>
           <Button data-shortcut="scan.retry" onClick={() => process(failed)} disabled={!!progress || !failed.length}><RotateCcw />{t("sc.retryFailed", { n: failed.length })}</Button>
           <span className="flex-1" />
@@ -203,6 +206,8 @@ function ScanBoard({ examId }: { examId: number }) {
         </Card>
       </div>
       {exam.data && <GradeBar exam={exam.data} rows={rows} busy={progress} onGraded={() => { void exam.reload(); void papers.reload(); setGridTick((x) => x + 1); }} />}
+      <SmartBanners examId={examId} rows={rows} onRemove={removePapers} onChanged={() => { void papers.reload(); setGridTick((x) => x + 1); }} />
+      <LearnedCard examId={examId} tick={gridTick} busy={progress} onReread={(ids) => void process(ids)} />
       {run && <LiveRun run={run} onStop={job.cancel} onClose={job.dismiss} onReview={() => { job.dismiss(); setView("grid"); }} />}
       <div className="mb-3 flex items-center gap-3">
         <Segmented value={view} onChange={setView} options={[{ value: "grid", label: t("grid.viewGrid") }, { value: "list", label: t("grid.viewList") }]} />
@@ -250,6 +255,8 @@ function ScanBoard({ examId }: { examId: number }) {
         )}
       </Card>
       )}
+      {phone && <MobileScanDialog examId={examId} onClose={() => { setPhone(false); void papers.reload(); setGridTick((x) => x + 1); }}
+        onRead={(ids) => { setPhone(false); void papers.reload(); void process(ids); }} />}
       {view === "list" && selected.size > 0 && (
         <SelectionBar count={selected.size} lift={navPrefs.position === "bottom"} onClear={() => setSelected(new Set())} actions={[
           { label: t("cm.reprocess"), icon: RotateCcw, onClick: () => { const ids = [...selected]; setSelected(new Set()); void process(ids); } },
@@ -429,6 +436,7 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
               <Input className="tabular" dir="ltr" inputMode="numeric" value={sid} onChange={(e) => setSid(e.target.value)} />
             </div>
             <div className="text-[12px] text-muted">{t("rv.read")}: <span className="tabular">{data.paper.student_number_read ?? "—"}</span>{data.paper.full_name && <> · <span dir="auto" className="font-medium text-fg">{data.paper.full_name}</span></>}</div>
+            <ReadNotes diag={data.paper.diagnostics} hasStudent={!!data.paper.student_id} onPick={(num) => setSid(num)} current={sid} />
             {(data.paper.version_letters?.length ?? 1) > 1 && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="text-[13px] font-medium">{groupTitle(data.paper.key_by, t)}</span>
@@ -480,3 +488,112 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
 }
 
 export type { PaperDetail };
+
+/** What the reader noticed on this sheet: a student number one digit away
+ *  from a real student, a light pencil it compensated for, erasures it
+ *  ignored, the same sheet scanned before. */
+function ReadNotes({ diag, hasStudent, current, onPick }: { diag: Record<string, unknown> | null; hasStudent: boolean; current: string; onPick: (n: string) => void }) {
+  const { t } = useI18n();
+  if (!diag) return null;
+  const sug = diag.id_suggestion as IdSuggestion | null | undefined;
+  const cal = diag.calibration as { lenient?: boolean; scale?: number } | null | undefined;
+  const erasures = Number(diag.erasures ?? 0);
+  const dup = diag.duplicate_of as number | undefined;
+  return (
+    <div className="space-y-1.5">
+      {sug && !hasStudent && current !== sug.student_number && (
+        <button type="button" onClick={() => onPick(sug.student_number)}
+          className="u-pop flex w-full items-center gap-2 rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-start text-[12.5px] text-accent-strong hover:bg-accent/15">
+          <Sparkles className="size-4 shrink-0" />
+          <span className="flex-1">{t(sug.reason === "one_digit" ? "sug.oneDigit" : "sug.unreadable")} <b dir="auto">{sug.full_name}</b> <span className="tabular opacity-80" dir="ltr">({sug.student_number})</span></span>
+          <span className="rounded-md bg-accent px-2 py-0.5 text-[11.5px] font-semibold text-accent-fg">{t("sug.use")}</span>
+        </button>
+      )}
+      {dup && <div className="flex items-center gap-2 text-[12px] text-warning"><Copy className="size-3.5" />{t("dup.scanOf", { id: dup })}</div>}
+      {cal && (cal.lenient || (cal.scale ?? 1) > 1) && <div className="flex items-center gap-2 text-[12px] text-muted"><Pencil className="size-3.5" />{t("cal.light")}</div>}
+      {erasures > 0 && <div className="flex items-center gap-2 text-[12px] text-muted"><Eraser className="size-3.5" />{t("cal.erasures", { n: erasures })}</div>}
+    </div>
+  );
+}
+
+/** Things the reader found across the exam that one click can settle. */
+function SmartBanners({ examId, rows, onRemove, onChanged }: { examId: number; rows: PaperRow[]; onRemove: (ids: number[]) => void; onChanged: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const sug = rows.filter((r) => !r.student_id && r.suggestion_number);
+  const dups = rows.filter((r) => r.flags.includes("duplicate_scan"));
+  if (!sug.length && !dups.length) return null;
+  return (
+    <div className="mb-4 grid gap-3 lg:grid-cols-2">
+      {sug.length > 0 && (
+        <div className="u-fade-up flex flex-col gap-2 rounded-lg border border-accent/35 bg-accent-soft/60 p-4">
+          <div className="flex items-center gap-2 text-[13.5px] font-semibold text-accent-strong"><Sparkles className="size-4" />{t("sug.banner", { n: sug.length })}</div>
+          <ul className="space-y-1 text-[12.5px]">
+            {sug.slice(0, 3).map((r) => (
+              <li key={r.id} className="flex items-center gap-2">
+                <span className="tabular text-muted line-through decoration-danger/60" dir="ltr">{r.student_number_read}</span>
+                <span aria-hidden className="text-muted">←</span>
+                <span className="tabular font-medium" dir="ltr">{r.suggestion_number}</span>
+                <span dir="auto">{r.suggestion_name}</span>
+              </li>
+            ))}
+            {sug.length > 3 && <li className="text-muted">{t("sug.more", { n: sug.length - 3 })}</li>}
+          </ul>
+          <Button size="sm" variant="primary" className="self-start" disabled={busy} onClick={async () => {
+            setBusy(true);
+            try { const r = await api.scan.acceptSuggestions(examId); toast("success", t("sug.accepted", { n: r.accepted })); onChanged(); }
+            catch (e) { toast("error", (e as Error).message); } finally { setBusy(false); }
+          }}>{busy ? <Spinner /> : <Check />}{t("sug.acceptAll")}</Button>
+        </div>
+      )}
+      {dups.length > 0 && (
+        <div className="u-fade-up flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning-soft p-4">
+          <div className="flex items-center gap-2 text-[13.5px] font-semibold"><Copy className="size-4 text-warning" />{t("dup.banner", { n: dups.length })}</div>
+          <p className="text-[12.5px] text-muted">{t("dup.body")}</p>
+          <Button size="sm" className="self-start" onClick={() => onRemove(dups.map((d) => d.id))}><Trash2 />{t("dup.remove", { n: dups.length })}</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The exam learns its mark threshold from the reviewer's decisions. */
+function LearnedCard({ examId, tick, busy, onReread }: { examId: number; tick: number; busy: boolean; onReread: (ids: number[]) => void }) {
+  const { t } = useI18n();
+  const [d, setD] = useState<Learned | null>(null);
+  useEffect(() => { api.omr.learned(examId).then(setD).catch(() => {}); }, [examId, tick]);
+  if (!d || !d.samples) return null;
+  const learning = !d.filled_threshold;
+  const pct = Math.min(100, Math.round((100 * d.samples) / d.needed));
+  return (
+    <div className="u-fade-up mb-4 flex flex-wrap items-center gap-4 rounded-lg border border-border bg-surface px-4 py-3">
+      <span className="relative flex size-10 items-center justify-center rounded-full bg-accent-soft text-accent-strong">
+        <Brain className={cn("size-5", learning && "animate-pulse")} />
+        {learning && (
+          <svg viewBox="0 0 40 40" className="absolute inset-0 -rotate-90" aria-hidden>
+            <circle cx="20" cy="20" r="18" fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round"
+              strokeDasharray={113} strokeDashoffset={113 * (1 - pct / 100)} style={{ transition: "stroke-dashoffset .6s" }} />
+          </svg>
+        )}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13.5px] font-semibold">{t(learning ? "learn.learning" : d.active ? "learn.active" : "learn.off")}</div>
+        <p className="text-[12.5px] text-muted">
+          {learning ? t("learn.progress", { n: d.samples, m: d.needed })
+            : t("learn.body", { from: d.base.filled_threshold.toFixed(2), to: d.filled_threshold!.toFixed(2) })}
+        </p>
+      </div>
+      {!learning && (
+        <>
+          <Switch label={t("learn.use")} checked={d.active} onChange={(v) => void api.omr.setLearned(examId, v).then(setD)} />
+          {d.active && d.to_reread > 0 && (
+            <Button size="sm" disabled={busy} onClick={() => void api.scan.list(examId, "needs_review").then((l) => onReread(l.map((p) => p.id)))}>
+              <RotateCcw />{t("learn.reread", { n: d.to_reread })}
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

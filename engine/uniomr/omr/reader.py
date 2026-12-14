@@ -773,8 +773,46 @@ def adaptive_scores(values: dict, min_sep: float = 0.10) -> dict:
     return {k: float(x) for k, x in zip(keys, sc)}
 
 
-def classify(ratios: list[float], p: ReadParams) -> dict:
-    """Decide which options of one row are marked. Never guesses silently."""
+def sheet_calibration(fills: np.ndarray, p: ReadParams) -> dict | None:
+    """How this student marks: the typical darkness of their own marks.
+
+    The answer bubbles are split in two groups (Otsu). With a clear split and
+    enough marks, ``typical`` is the median of the marked group. A light
+    pencil (typical marks below the fixed "filled" threshold) gets a
+    ``scale`` that lifts the whole sheet so its marks read as marks, while the
+    empty bubbles stay empty."""
+    v = np.sort(np.asarray(fills, np.float64))
+    if len(v) < 8:
+        return None
+    best, cut = -1.0, None
+    for i in range(1, len(v)):
+        a, b = v[:i], v[i:]
+        between = len(a) * len(b) * (a.mean() - b.mean()) ** 2
+        if between > best:
+            best, cut = between, i
+    lo_g, hi_g = v[:cut], v[cut:]
+    if len(hi_g) < 5:
+        return None
+    lo, hi = float(np.median(lo_g)), float(np.median(hi_g))
+    if hi - lo < 0.12 or lo >= p.empty_threshold:
+        return None
+    scale = 1.0
+    if hi < p.filled_threshold + 0.06:
+        scale = min(2.2, (p.filled_threshold + 0.15) / max(hi, 1e-6))
+        top_empty = float(np.percentile(lo_g, 95))
+        if top_empty > 0:
+            scale = min(scale, 0.95 * p.empty_threshold / top_empty) if top_empty * scale >= p.empty_threshold else scale
+        if scale < 1.05:
+            scale = 1.0
+    return {"typical": round(hi * scale, 3), "empty": round(lo * scale, 3), "scale": round(scale, 3), "marks": int(len(hi_g))}
+
+
+def classify(ratios: list[float], p: ReadParams, typical: float | None = None) -> dict:
+    """Decide which options of one row are marked. Never guesses silently.
+
+    ``typical``: how dark this student's own marks are on this sheet (see
+    :func:`sheet_calibration`). With it, a mark much lighter than the
+    student's usual ones next to a full one is recognised as an erasure."""
     marked = [i for i, f in enumerate(ratios) if f >= p.filled_threshold]
     uncertain = [i for i, f in enumerate(ratios) if p.empty_threshold < f < p.filled_threshold]
     order = sorted(range(len(ratios)), key=lambda i: ratios[i], reverse=True)
@@ -786,6 +824,10 @@ def classify(ratios: list[float], p: ReadParams) -> dict:
         return {"marked": [], "flag": "blank", "confidence": round(max(0.0, conf), 3)}
     if len(marked) >= 2:
         weakest = min(ratios[i] for i in marked)
+        if typical and top >= 0.75 * typical and second < 0.6 * top and second < 0.65 * typical:
+            # One mark as dark as this student's others, the rest clearly
+            # lighter than any of their marks: erased answers left behind.
+            return {"marked": [order[0]], "flag": "ok", "confidence": 0.7, "note": "erasure_ignored"}
         if weakest < 0.75 * top:
             # One strong mark plus clearly weaker ones: an erasure left behind,
             # or a real second answer? Not decidable automatically -> review.
@@ -799,6 +841,8 @@ def classify(ratios: list[float], p: ReadParams) -> dict:
         # A clear mark next to a faint one (typically an erasure).
         conf = min(1.0, (top - second) / (2 * p.dominance_margin))
         return {"marked": marked, "flag": "ok", "confidence": round(conf, 3), "note": "faint_mark_ignored"}
+    if len(marked) == 1 and typical and top >= 0.75 * typical and second <= 0.55 * top:
+        return {"marked": marked, "flag": "ok", "confidence": 0.65, "note": "faint_mark_ignored"}
     return {"marked": marked or [order[0]], "flag": "ambiguous", "confidence": round(min(0.5, abs(top - p.filled_threshold) / span), 3)}
 
 
@@ -883,6 +927,24 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         ok = base < 0.9
         sub = np.where(ok, np.maximum(0.0, (fill - base) / np.where(ok, 1.0 - base, 1.0)), fill)
         fill = np.maximum(sub, adapt)
+    # How this student marks (and a lift for a light pencil on our own sheets;
+    # imported sheets already use per-sheet adaptive scores above).
+    calibration = sheet_calibration(fill[:n_answers], p) if n_answers else None
+    strong = int((fill[:n_answers] >= p.filled_threshold).sum()) if n_answers else 0
+    # Without a calibration, only a sheet with (almost) no dark marks gets the
+    # second look: one with a few clear marks and a faint one must keep the
+    # faint one unclear, not darken it into an answer.
+    if not reference and n_answers and ((calibration is None and strong < 3) or (calibration is not None and calibration["scale"] > 1.0)):
+        # Few or faint marks at the usual dark level: a very light pencil (or
+        # a pale scan) may sit just above it. Look again with a lenient level
+        # and use it only if it finds a clear group of marks.
+        lenient = fill_ratios(norm, cx + dx, cy + dy, rr, inner, min(225, p.pixel_dark_level + 60))
+        cal2 = sheet_calibration(lenient[:n_answers], p)
+        if cal2 and cal2["typical"] - cal2["empty"] >= 0.25 and (calibration is None or cal2["typical"] > calibration["typical"]):
+            fill, calibration = lenient, {**cal2, "lenient": True}
+    if calibration and not reference and calibration["scale"] > 1.0:
+        fill = np.minimum(1.0, fill * calibration["scale"])
+    typical = calibration["typical"] if calibration else None
     values = fill.tolist()
     local_error = max((float(np.hypot(*v)) for v in offsets.values()), default=0.0)
 
@@ -891,8 +953,8 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
     for q in layout["answers"]:
         ratios = values[i : i + len(q["options"])]
         i += len(q["options"])
-        c = classify(ratios, p)
-        if reference and c["flag"] == "ok" and max(ratios) < 0.8:
+        c = classify(ratios, p, typical)
+        if reference and c["flag"] == "ok" and max(ratios) < 0.8 and c.get("note") != "erasure_ignored":
             # Much lighter than this student's other marks (scores are relative
             # to the sheet's own marks): possibly an erasure left behind.
             c["confidence"] = min(c["confidence"], 0.4)
@@ -968,6 +1030,9 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         "ids": ids,
         "version": version,
         "warnings": warnings,
+        "calibration": calibration,
+        # Every bubble's darkness, for spotting the same sheet scanned twice.
+        "signature": [round(float(x), 2) for x in fill],
         "needs_review": any(a["needs_review"] for a in answers) or bool(warnings)
         or any(not v["complete"] for v in ids.values()),
         "params": asdict(p),

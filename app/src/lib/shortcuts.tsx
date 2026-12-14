@@ -31,6 +31,7 @@ export const ACTIONS: ShortcutAction[] = [
   { id: "scan.import", scope: "scan", label: "sk.scan.import", keys: "I" },
   { id: "scan.processAll", scope: "scan", label: "sk.scan.processAll", keys: "R" },
   { id: "scan.retry", scope: "scan", label: "sk.scan.retry", keys: "Shift+R" },
+  { id: "scan.phone", scope: "scan", label: "sk.scan.phone", keys: "M" },
   { id: "review.approve", scope: "review", label: "sk.review.approve", keys: "Ctrl+Enter" },
   { id: "review.back", scope: "review", label: "sk.review.back", keys: "Esc" },
   { id: "exams.new", scope: "exams", label: "sk.exams.new", keys: "N" },

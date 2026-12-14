@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, CardHeader, EmptyState, PageHeader, Segmented, Spinner, Switch } from "@/components/ui/misc";
-import { CountUp, PageSkeleton, ProgressLine, TableSkeleton, useWorkProgress } from "@/components/ui/motion";
+import { Odometer, PageSkeleton, ProgressLine, TableSkeleton, useWorkProgress } from "@/components/ui/motion";
 import { VirtualRows } from "@/components/ui/virtual";
 import { useToast } from "@/components/ui/toast";
 import { api, saveGenerated } from "@/lib/engine";
@@ -23,7 +23,7 @@ import { useAsync } from "@/lib/useAsync";
 import { cn } from "@/lib/utils";
 import { ExamPicker, NoExams } from "./Scan";
 import { QuestionHover, StudentHover, forgetCards } from "./StudentCard";
-import { BoxPlotCard, CurveDialog, KeySuspectBanner, PresentButton } from "./ResultsExtras";
+import { BoxPlotCard, CurveDialog, KeySuspectBanner, PresentButton, ReliabilityCard } from "./ResultsExtras";
 import { Hint } from "@/components/ui/hint";
 import { useViewState } from "@/lib/viewstate";
 import { dropToken, matches, parseSearch, type Filter as SearchFilter } from "@/lib/smartsearch";
@@ -52,7 +52,7 @@ function Stat({ label, value }: { label: string; value: string | number | null |
   return (
     <Card role="button" tabIndex={0} title={t("hc.copyStat")} onClick={() => void copy()} onKeyDown={(e) => { if (e.key === "Enter") void copy(); }}
       className="u-lift relative cursor-copy px-4 py-3 transition-colors hover:border-accent/40">
-      <div className="text-[12px] text-muted">{label}</div><CountUp value={value ?? "—"} className="text-xl font-semibold" />
+      <div className="text-[12px] text-muted">{label}</div><div className="mt-0.5"><Odometer value={value} className="text-xl font-semibold" /></div>
       {copied && <span className="u-pop absolute end-2 top-2 flex size-5 items-center justify-center rounded-full bg-success text-white"><CheckCircle2 className="size-3.5" /></span>}
     </Card>
   );
@@ -98,6 +98,7 @@ function ResultsView({ examId }: { examId: number }) {
         <Stat label={t("rs.passRate")} value={pct(s.pass_rate)} />
         <Stat label={t("rs.absent")} value={s.enrolled ? s.absent : "—"} />
       </div>
+      {s.reliability && <ReliabilityCard r={s.reliability} />}
       {s.papers.review > 0 && (
         <div className="mb-4 flex items-center gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-2.5 text-[13px]">
           <Badge tone="warning">{s.papers.review}</Badge>{t("sc.status.needs_review")}
@@ -442,7 +443,7 @@ function QuestionTable({ examId, versions, keyBy }: { examId: number; versions: 
         <div className="max-h-[65vh] overflow-auto">
           <table className="w-full text-[12.5px]">
             <thead className="sticky top-0 bg-surface-2 text-[12px] text-muted">
-              <tr>{["rs.q", "rs.key", "rs.p", "rs.disc", "rs.options", "rs.blank"].map((k) => <th key={k} className="px-3 py-2 text-start font-medium">{t(k as TKey)}</th>)}</tr>
+              <tr>{["rs.q", "rs.key", "rs.p", "rs.disc", "rs.options", "rs.distractors", "rs.blank"].map((k) => <th key={k} className="px-3 py-2 text-start font-medium">{t(k as TKey)}</th>)}</tr>
             </thead>
             <tbody className="u-stagger divide-y divide-border">
               {data.map((q) => (
@@ -460,6 +461,16 @@ function QuestionTable({ examId, versions, keyBy }: { examId: number; versions: 
                         </div>
                       ))}
                     </div>
+                  </td>
+                  <td className="px-3 py-1.5">
+                    <span className="flex flex-wrap gap-1">
+                      {q.options.filter((o) => o.distractor === "misleading").map((o) => (
+                        <span key={o.letter} title={t("rs.dist.misleadingTip", { l: o.letter, u: o.upper ?? 0, w: o.lower ?? 0 })}><Badge tone="warning">{o.letter} {t("rs.dist.misleading")}</Badge></span>
+                      ))}
+                      {q.options.filter((o) => o.distractor === "dead").map((o) => (
+                        <span key={o.letter} title={t("rs.dist.deadTip", { l: o.letter })}><Badge tone="neutral">{o.letter} {t("rs.dist.dead")}</Badge></span>
+                      ))}
+                    </span>
                   </td>
                   <td className="tabular px-3 py-1.5 text-muted">{q.blank_pct}%</td>
                 </tr>
