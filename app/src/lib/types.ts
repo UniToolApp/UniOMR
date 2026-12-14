@@ -138,19 +138,34 @@ export interface ResultRow {
   paper_id: number; exam_id: number; student_id: number | null; correct: number; incorrect: number; unanswered: number;
   score: number; max_score: number; percentage: number; grade: string; rank: number; student_number: string | null;
   student_number_read: string | null; full_name: string | null; department: string | null; stage: string | null;
-  section: string | null; sheet_serial: number | null; status: string;
+  section: string | null; sheet_serial: number | null; status: string; raw_percentage?: number | null;
 }
 export interface ResultSummary {
   graded: number; papers: { total: number; review: number; failed: number; pending: number }; enrolled: number; absent: number;
   max_score: number | null; mean: number | null; median: number | null; stdev: number | null; highest: number | null;
   lowest: number | null; pass_rate: number | null; pass_percentage: number;
   grade_distribution: { grade: string; count: number }[]; histogram: { from: number; to: number; count: number }[];
+  box?: { min: number; q1: number; median: number; q3: number; max: number } | null;
+  curve?: Curve | null; raw_mean?: number | null;
+}
+export type Curve =
+  | { kind: "add"; value: number } | { kind: "top"; target: number } | { kind: "sqrt" } | { kind: "pass_floor"; within: number };
+export interface CurveStats { mean: number | null; median: number | null; pass_rate: number | null; passed: number; highest: number | null; lowest: number | null; histogram: number[] }
+export interface CurvePreview {
+  curve: Curve | null; current: Curve | null; pass_percentage: number; newly_passing: number; changed: number;
+  before: CurveStats; after: CurveStats;
+  students: { paper_id: number; name: string | null; number: string | null; before: number; after: number; grade_before: string; grade_after: string; now_passes: boolean }[];
+}
+export interface KeySuspect {
+  question: number; version: string; key: string; p: number | null; discrimination: number | null;
+  letter: string; upper_pct: number; key_upper_pct: number; upper_n: number;
 }
 export interface QuestionStat {
   question: number; key: string; responses: number; policy?: "normal" | "everyone" | "dropped"; p: number | null; discrimination: number | null;
   difficulty: "very_hard" | "hard" | "moderate" | "easy" | null;
   options: { letter: string; count: number; pct: number; is_key: boolean }[];
   blank_pct: number; multiple_pct: number; incorrect_pct: number | null; most_common_wrong: { letter: string; pct: number } | null;
+  key_suspect?: { letter: string; upper_pct: number; key_upper_pct: number; upper_n: number } | null;
 }
 export interface StudentResult {
   paper: PaperRow & { full_name: string | null; department: string | null };

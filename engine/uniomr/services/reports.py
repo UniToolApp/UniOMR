@@ -61,6 +61,12 @@ L = {
     "sim_qs": ("Questions", "الأسئلة"), "sim_none": ("No pair of papers is suspiciously similar.", "لا توجد أوراق متشابهة بشكل مريب."),
     "sim_compared": ("Pairs compared", "الأزواج المقارنة"),
     "summary": ("Summary", "الملخص"), "unknown": ("Unidentified", "غير معروف"), "options": ("Options", "الخيارات"),
+    "presentation_title": ("Class results", "نتائج الصف"),
+    "you": ("You", "أنت"), "class_mean": ("Class average", "معدل الصف"), "percentile": ("Better than", "أفضل من"),
+    "of_class": ("of the class", "من الصف"), "pass_mark": ("Pass mark", "درجة النجاح"),
+    "position": ("Your position in the class", "موقعك بين الطلاب"), "passed_n": ("Passed", "الناجحون"),
+    "students_n": ("Students", "عدد الطلاب"), "chosen": ("Answers chosen", "توزيع الاختيارات"),
+    "curved": ("Curve applied", "مع تعديل الدرجات"),
     "very_hard": ("Very hard", "صعب جداً"), "hard": ("Hard", "صعب"), "moderate": ("Moderate", "متوسط"), "easy": ("Easy", "سهل"),
 }
 
@@ -160,6 +166,53 @@ class _Section(Flowable):
             c.drawString(6, y, visual(self.text))
 
 
+class _Position(Flowable):
+    """A 0-100 strip: every student as a small tick, the class average and the
+    pass mark as lines, and this student as a large marker."""
+
+    def __init__(self, pct: float, mean: float | None, pass_pct: float, all_pcts: list[float], lang: str, rtl: bool):
+        super().__init__()
+        self.pct, self.mean, self.pass_pct, self.all, self.lang, self.rtl = pct, mean, pass_pct, all_pcts, lang, rtl
+
+    def wrap(self, aw, ah):
+        self.aw = aw
+        return aw, 22 * mm
+
+    def draw(self):
+        c = self.canv
+        x0, x1, y = 6 * mm, self.aw - 6 * mm, 9 * mm
+
+        def X(p):  # 0% on the reading side's start
+            f = max(0.0, min(1.0, p / 100))
+            return x1 - f * (x1 - x0) if self.rtl else x0 + f * (x1 - x0)
+
+        c.setFillColor(colors.HexColor("#F3D6D5"))
+        a, b = sorted((X(0), X(self.pass_pct)))
+        c.rect(a, y - 2.2 * mm, b - a, 4.4 * mm, stroke=0, fill=1)
+        c.setFillColor(colors.HexColor("#DDEFD0"))
+        a, b = sorted((X(self.pass_pct), X(100)))
+        c.rect(a, y - 2.2 * mm, b - a, 4.4 * mm, stroke=0, fill=1)
+        c.setStrokeColor(MUTED)
+        c.setLineWidth(0.5)
+        for p in self.all:
+            c.line(X(p), y - 1.6 * mm, X(p), y + 1.6 * mm)
+        c.setFont(FONT_REGULAR, 7)
+        c.setFillColor(MUTED)
+        for t in (0, 25, 50, 75, 100):
+            c.drawCentredString(X(t), y - 5.5 * mm, f"{t}%")
+        if self.mean is not None:
+            c.setStrokeColor(BLUE)
+            c.setLineWidth(1.4)
+            c.line(X(self.mean), y - 3.2 * mm, X(self.mean), y + 3.2 * mm)
+            c.setFillColor(BLUE)
+            c.drawCentredString(X(self.mean), y - 9 * mm, visual(f"{tr('class_mean', self.lang)} {self.mean:g}%"))
+        c.setFillColor(INK)
+        px = X(self.pct)
+        c.circle(px, y, 2.4 * mm, stroke=0, fill=1)
+        c.setFont(FONT_BOLD, 8.5)
+        c.drawCentredString(px, y + 4 * mm, visual(f"{tr('you', self.lang)} {self.pct:g}%"))
+
+
 class ReportsMixin:
     db: Any
     dirs: Any
@@ -197,16 +250,46 @@ class ReportsMixin:
     # ---------------------------------------------------------------- PDF
     def reports_pdf(self, exam_id: int, kind: str = "results", lang: str = "ar", paper_ids: list[int] | None = None,
                     out_path: str | None = None, return_data: bool = False) -> dict:
-        if kind not in ("results", "students", "questions", "statistics", "groups", "similarity"):
+        data = self._build_pdf(exam_id, kind, lang, paper_ids)
+        exam = self._report_ctx(exam_id)["exam"]
+        return self._deliver(data, exam, kind, "pdf", out_path, return_data)
+
+    def reports_students_zip(self, exam_id: int, lang: str = "ar", paper_ids: list[int] | None = None,
+                             out_path: str | None = None, return_data: bool = False) -> dict:
+        """One PDF report per student, named after the student, in a ZIP file."""
+        import zipfile
+
+        exam = self._report_ctx(exam_id)["exam"]
+        rows = self.results_list(exam["id"])  # type: ignore[attr-defined]
+        if paper_ids:
+            wanted = {int(p) for p in paper_ids}
+            rows = [r for r in rows if r["paper_id"] in wanted]
+        if not rows:
+            raise ServiceError("empty", "No graded papers to report")
+        buf = io.BytesIO()
+        used: set[str] = set()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for r in rows:
+                num = r["student_number"] or r["student_number_read"] or ""
+                base = safe_filename(" - ".join(x for x in (num, r["full_name"] or tr("unknown", lang)) if x)) or f"paper-{r['paper_id']}"
+                name, i = base, 2
+                while name in used:
+                    name, i = f"{base} ({i})", i + 1
+                used.add(name)
+                z.writestr(f"{name}.pdf", self._build_pdf(exam["id"], "students", lang, [r["paper_id"]]))
+        return self._deliver(buf.getvalue(), exam, "students", "zip", out_path, return_data)
+
+    def _build_pdf(self, exam_id: int, kind: str, lang: str, paper_ids: list[int] | None) -> bytes:
+        if kind not in ("results", "students", "questions", "statistics", "groups", "similarity", "presentation"):
             raise ServiceError("invalid", "Unknown report type")
         register_fonts()
         ctx = self._report_ctx(exam_id)
         exam, profile = ctx["exam"], ctx["profile"]
         rtl = lang == "ar"
         buf = io.BytesIO()
-        pagesize = landscape(A4) if kind in ("questions", "similarity") else A4
+        pagesize = landscape(A4) if kind in ("questions", "similarity", "presentation") else A4
         title = tr({"results": "results_title", "students": "student_title", "questions": "questions_title", "statistics": "stats_title",
-                    "groups": "groups_title", "similarity": "similarity_title"}[kind], lang)
+                    "groups": "groups_title", "similarity": "similarity_title", "presentation": "presentation_title"}[kind], lang)
 
         def on_page(c, doc):
             w, h = pagesize
@@ -244,7 +327,7 @@ class ReportsMixin:
                                 title=f"{title} — {exam['name']}", author=profile.get("university_name") or "UniOMR", creator="UniOMR")
         story = getattr(self, f"_pdf_{kind}")(exam, lang, rtl, doc.width, paper_ids)
         doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
-        return self._deliver(buf.getvalue(), exam, kind, "pdf", out_path, return_data)
+        return buf.getvalue()
 
     # helpers ---------------------------------------------------------
     @staticmethod
@@ -321,6 +404,8 @@ class ReportsMixin:
             rows = [r for r in rows if r["paper_id"] in wanted]
         if not rows:
             raise ServiceError("empty", "No graded papers to report")
+        summary = self.results_summary(exam["id"])  # type: ignore[attr-defined]
+        all_pcts = [x["percentage"] for x in self.results_list(exam["id"])]  # type: ignore[attr-defined]
         story: list[Any] = []
         sym = {"correct": "✓", "incorrect": "×", "multiple": "×", "blank": "–", None: ""}
         for n, r in enumerate(rows):
@@ -334,7 +419,12 @@ class ReportsMixin:
             head = [tr(k, lang) for k in ("score", "pct", "grade", "rank", "correct", "incorrect", "blank")]
             story.append(self._table(head, [[f"{r['score']:g} / {r['max_score']:g}", f"{r['percentage']:g}%", grade_label(r["grade"], lang), f"{r['rank']} / {total}",
                                              r["correct"], r["incorrect"], r["unanswered"]]], [width / 7] * 7, rtl, 9))
-            story.append(Spacer(1, 5 * mm))
+            story.append(Spacer(1, 4 * mm))
+            below = sum(1 for x in all_pcts if x < r["percentage"])
+            better = round(100 * below / len(all_pcts)) if all_pcts else 0
+            story.append(_Bidi(f"{tr('position', lang)} · {tr('percentile', lang)} {better}% {tr('of_class', lang)}", 9.5, FONT_BOLD, rtl))
+            story.append(_Position(r["percentage"], summary["mean"], summary["pass_percentage"], all_pcts, lang, rtl))
+            story.append(Spacer(1, 4 * mm))
             items = d["answers"]
             groups = 4
             per = -(-len(items) // groups)
@@ -441,6 +531,54 @@ class ReportsMixin:
                  p["expected"], p["z"], p["harpp_hogan"],
                  "\n".join(", ".join(str(q) for q in p["questions"][i:i + 10]) for i in range(0, len(p["questions"]), 10))] for p in r["pairs"]]
         return story + [self._table(head, rows, [width * 0.08, width * 0.32, width * 0.09, width * 0.08, width * 0.06, width * 0.09, width * 0.28], rtl, font_size=8)]
+
+    def _pdf_presentation(self, exam, lang, rtl, width, _paper_ids):
+        """For a screen or a handout in class: statistics only, no names."""
+        s = self.results_summary(exam["id"])  # type: ignore[attr-defined]
+        if not s["graded"]:
+            raise ServiceError("empty", "No graded papers to report")
+
+        def f(v, suf="%"):
+            return "—" if v is None else f"{v:g}{suf}"
+        big = [("students_n", str(s["graded"])), ("mean", f(s["mean"])), ("median", f(s["median"])), ("pass_rate", f(s["pass_rate"])),
+               ("highest", f(s["highest"])), ("lowest", f(s["lowest"]))]
+        if rtl:
+            big = big[::-1]
+        t = Table([[visual(tr(k, lang)) for k, _ in big], [v for _, v in big]], colWidths=[width / len(big)] * len(big))
+        t.setStyle(TableStyle([("FONT", (0, 0), (-1, 0), FONT_REGULAR, 11), ("FONT", (0, 1), (-1, 1), FONT_BOLD, 26),
+                               ("TEXTCOLOR", (0, 0), (-1, 0), MUTED), ("TEXTCOLOR", (0, 1), (-1, 1), BLUE),
+                               ("ALIGN", (0, 0), (-1, -1), "CENTER"), ("TOPPADDING", (0, 1), (-1, 1), 8), ("BOTTOMPADDING", (0, 1), (-1, 1), 10),
+                               ("BOX", (0, 0), (-1, -1), 1.2, INK), ("INNERGRID", (0, 0), (-1, -1), 0.3, GRAY)]))
+        story: list[Any] = [t, Spacer(1, 6 * mm)]
+        if s.get("curve"):
+            story.append(_Bidi(tr("curved", lang), 9, FONT_REGULAR, rtl, MUTED))
+        half = (width - 8 * mm) / 2
+        hist = self._bar_chart([f"{h['from']}–{h['to']}" for h in s["histogram"]], [h["count"] for h in s["histogram"]], half)
+        gd = s["grade_distribution"][::-1] if rtl else s["grade_distribution"]
+        grades = self._bar_chart([visual(grade_label(g["grade"], lang)) for g in gd], [g["count"] for g in gd], half)
+        heads = [visual(tr("histogram", lang)), visual(tr("grades", lang))]
+        two = Table([heads, [hist, grades]] if not rtl else [heads[::-1], [grades, hist]], colWidths=[half + 4 * mm] * 2)
+        two.setStyle(TableStyle([("FONT", (0, 0), (-1, 0), FONT_BOLD, 11), ("ALIGN", (0, 0), (-1, -1), "CENTER")]))
+        story += [two, PageBreak(), _Section(tr("hardest", lang), rtl), Spacer(1, 2 * mm)]
+        qs = [q for q in self.results_question_stats(exam["id"]) if q["p"] is not None]  # type: ignore[attr-defined]
+        hard = sorted(qs, key=lambda q: q["p"])[:8]
+        if hard:
+            letters = "ABCDE"[: max(len(q["options"]) for q in hard)]
+            head = [tr("question", lang), tr("key", lang), tr("p", lang)] + list(letters) + [tr("blank_pct", lang)]
+            rows, bgs = [], {}
+            for i, q in enumerate(hard):
+                opts = {o["letter"]: o for o in q["options"]}
+                rows.append([q["question"], q["key"], _Bar(100 * q["p"], BAR_GREEN, rtl, 10)]
+                            + [f"{opts[x]['pct']:g}%" if x in opts else "" for x in letters] + [f"{q['blank_pct']:g}%"])
+                for j, x in enumerate(letters):
+                    if x in opts and opts[x]["is_key"]:
+                        bgs[(i, 3 + j)] = OK_BG
+                    elif x in opts and q.get("most_common_wrong") and q["most_common_wrong"]["letter"] == x:
+                        bgs[(i, 3 + j)] = BAD_BG
+            n = len(head)
+            unit = width / (n + 3)
+            story.append(self._table(head, rows, [unit, unit, unit * 4] + [unit] * (n - 3), rtl, 13, backgrounds=bgs))
+        return story
 
     @staticmethod
     def _bar_chart(labels: list[str], values: list[int], width: float) -> Drawing:

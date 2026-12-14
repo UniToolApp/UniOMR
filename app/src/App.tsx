@@ -8,6 +8,7 @@ import { call } from "./lib/engine";
 import { TooltipLayer } from "./components/ui/tooltip";
 import { CommandPalette } from "./components/shell/Palette";
 import { JobBar } from "./components/shell/JobBar";
+import { Tour } from "./components/shell/Tour";
 import { useRoute } from "./lib/router";
 import { cn } from "./lib/utils";
 import { DashboardPage } from "./pages/Dashboard";
@@ -75,6 +76,7 @@ function Shell({ route }: { route: string[] }) {
       <TooltipLayer />
       <CommandPalette />
       <JobBar />
+      <Tour />
       <Sidebar active={page} />
       <FocusExit />
       <SwipeNavigation />

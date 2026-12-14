@@ -1,4 +1,4 @@
-import { DatabaseBackup, FolderOpen, History, Minus, Plus, RotateCcw } from "lucide-react";
+import { DatabaseBackup, FolderOpen, Sparkles, History, Minus, Plus, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardHeader, Field, PageHeader, Segmented, Spinner } from "@/components/ui/misc";
@@ -10,6 +10,7 @@ import { ACCENTS, useTheme, ZOOM, type Backdrop, type Density, type NavTone, typ
 import { useAsync } from "@/lib/useAsync";
 import { RecognitionSettings } from "./Recognition";
 import { NavSettings } from "./NavSettings";
+import { startTour } from "@/components/shell/Tour";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 export function SettingsPage() {
@@ -106,6 +107,11 @@ export function SettingsPage() {
               <Segmented value={motion} onChange={setMotion} options={[{ value: "system", label: t("ux.motion.system") }, { value: "reduce", label: t("ux.motion.reduce") }]} />
             </Field>
           </div>
+        </Card>
+
+        <Card>
+          <CardHeader title={t("set.tour")} description={t("set.tourHint")}
+            actions={<Button onClick={() => { location.hash = "#/dashboard"; startTour(); }}><Sparkles />{t("set.tourStart")}</Button>} />
         </Card>
 
         <Card>

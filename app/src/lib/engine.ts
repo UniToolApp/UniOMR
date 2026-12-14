@@ -6,7 +6,7 @@
 import type {
   AnswerGridData, GridRow, KeyRead,
   Calibration, Exam, FileOut, ImportSummary, KeyData, KeyPolicy, OmrParams, PaperDetail, PaperRow, QuestionStat,
-  ResultRow, ResultSummary, Student, StudentFacets, StudentResult,
+  ResultRow, ResultSummary, Curve, CurvePreview, KeySuspect, Student, StudentFacets, StudentResult,
   BackupFile, DashboardStats, Design, ExportResult, Issue, Layout, LogEntry, Profile,
   SelfTestResult, SystemInfo, Template, TemplateSummary, SimilarityResult, GroupsResult, ExamFolder, RemarkComparison,
 } from "./types";
@@ -168,11 +168,16 @@ export const api = {
     student: (paper_id: number) => call<StudentResult>("results.student", { paper_id }),
     similarity: (exam_id: number) => call<SimilarityResult>("results.similarity", { exam_id }),
     groups: (exam_id: number, by: string) => call<GroupsResult>("results.groups", { exam_id, by }),
+    curvePreview: (exam_id: number, curve: Curve | null) => call<CurvePreview>("results.curve_preview", { exam_id, curve }),
+    curveSet: (exam_id: number, curve: Curve | null) => call<ResultSummary>("results.curve_set", { exam_id, curve }),
+    keySuspects: (exam_id: number) => call<KeySuspect[]>("results.key_suspects", { exam_id }),
   },
   reports: {
     excel: (p: { exam_id: number; lang: string; out_path?: string; return_data?: boolean }) => call<FileOut>("reports.excel", p),
     pdf: (p: { exam_id: number; kind: string; lang: string; paper_ids?: number[]; out_path?: string; return_data?: boolean }) =>
       call<FileOut>("reports.pdf", p),
+    studentsZip: (p: { exam_id: number; lang: string; paper_ids?: number[]; out_path?: string; return_data?: boolean }) =>
+      call<FileOut>("reports.students_zip", p),
     exportColumns: () => call<{ columns: { key: string; en: string; ar: string }[]; default: string[] }>("reports.export_columns"),
     export: (p: { exam_id: number; columns: string[]; fmt: "xlsx" | "csv"; lang: string; include_absent: boolean; header: boolean; out_path?: string; return_data?: boolean }) =>
       call<FileOut>("reports.export", p),

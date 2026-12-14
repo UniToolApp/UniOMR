@@ -276,7 +276,7 @@ function VerticalBar({ active }: { active: string }) {
   const item = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false, group = "", i = 0) => (
     <li key={key} className="relative" {...(group ? { "data-flip": key } : {})}>
       {group && arr.ctrl(key)}
-      <a href={href} aria-current={isActive ? "page" : undefined} title={mini ? label : undefined}
+      <a href={href} data-tour={key} aria-current={isActive ? "page" : undefined} title={mini ? label : undefined}
         {...(group ? arr.bind(group, key) : {})}
         className={cn("group relative flex items-center gap-3 rounded-md py-2 text-[13.5px] transition-colors focus-visible:outline-2 focus-visible:outline-accent-on-dark",
           group && arr.look(key, i),
@@ -441,7 +441,7 @@ function TopBar({ active }: { active: string }) {
     return (
     <span key={key} className="relative" {...(group ? { "data-flip": key } : {})}>
     {group && arr.ctrl(key)}
-    <a href={href} aria-current={isActive ? "page" : undefined} title={small ? label : undefined}
+    <a href={href} data-tour={key} aria-current={isActive ? "page" : undefined} title={small ? label : undefined}
       {...(group ? arr.bind(group, key) : {})}
       className={cn("group relative flex shrink-0 items-center rounded-md py-1.5 transition-colors", group && arr.look(key, i),
         level >= 1 ? "gap-1 px-2 text-[12px]" : "gap-1.5 px-2.5 text-[12.5px]",
@@ -572,7 +572,7 @@ function Dock({ active }: { active: string }) {
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const icon = (key: string, href: string, label: string, Icon: ComponentType<{ className?: string }>, isActive: boolean, badge = 0, pin = false, group = "", i = 0) => {
     return (
-      <a key={key} href={href} title={label} aria-current={isActive ? "page" : undefined} data-row
+      <a key={key} href={href} data-tour={key} title={label} aria-current={isActive ? "page" : undefined} data-row
         data-flip={group ? key : undefined}
         {...(group ? arr.bind(group, key) : {})}
         className={cn("relative flex flex-col items-center rounded-2xl px-1 pb-3 pt-1", labels ? "gap-2.5" : "gap-1", group && arr.look(key, i))}>

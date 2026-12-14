@@ -1,4 +1,4 @@
-import { CheckCircle2, CheckSquare, ClipboardCopy, Copy, Eye, FileSpreadsheet, FileText, Hash, Printer, ScanLine, TableProperties, UserPen } from "lucide-react";
+import { CheckCircle2, CheckSquare, FileArchive, Presentation, SlidersHorizontal, X, ClipboardCopy, Copy, Eye, FileSpreadsheet, FileText, Hash, Printer, ScanLine, TableProperties, UserPen } from "lucide-react";
 import { useContextMenu } from "@/components/ui/contextmenu";
 import { useColumns } from "@/components/ui/columns";
 import { SelectionBar } from "@/components/ui/selectionbar";
@@ -22,6 +22,7 @@ import type { GroupsResult, QuestionStat, ResultRow, ResultSummary, StudentResul
 import { useAsync } from "@/lib/useAsync";
 import { cn } from "@/lib/utils";
 import { ExamPicker, NoExams } from "./Scan";
+import { BoxPlotCard, CurveDialog, KeySuspectBanner, PresentButton } from "./ResultsExtras";
 
 export function ResultsPage({ examId }: { examId?: number }) {
   const { t } = useI18n();
@@ -44,12 +45,27 @@ function ResultsView({ examId }: { examId: number }) {
   const summary = useAsync(() => api.results.summary(examId), [examId]);
   const exam = useAsync(() => api.exams.get(examId), [examId]);
   const [tab, setTab] = useState<"students" | "questions" | "groups" | "similarity" | "remark">("students");
+  const [range, setRange] = useState<[number, number] | null>(null);
+  const [curveOpen, setCurveOpen] = useState(false);
+  const [rev, setRev] = useState(0);
+  const refresh = () => { summary.reload(); setRev((r) => r + 1); };
+  const tableRef = useRef<HTMLDivElement>(null);
   if (summary.error) return <ErrorPanel error={summary.error} onRetry={summary.reload} />;
   const s = summary.data;
   if (!s) return <PageSkeleton header={false} stats={8} rows={6} />;
   const pct = (v: number | null) => (v == null ? "—" : `${v}%`);
   return (
     <>
+      {s.graded > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Button onClick={() => setCurveOpen(true)} className={cn(s.curve && "border-accent/60 text-accent-strong")}>
+            <SlidersHorizontal />{t("cv.button")}{s.curve && <Badge tone="accent">{t("cv.active")}</Badge>}
+          </Button>
+          <PresentButton examId={examId} examName={exam.data?.name ?? ""} />
+        </div>
+      )}
+      {curveOpen && <CurveDialog examId={examId} current={s.curve} onClose={() => setCurveOpen(false)} onApplied={refresh} />}
+      {s.graded > 0 && <KeySuspectBanner key={rev} examId={examId} versions={exam.data?.version_letters?.length ?? 1} onChanged={refresh} />}
       <div className="u-stagger mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
         <Stat label={t("rs.graded")} value={`${s.graded}${s.enrolled ? ` / ${s.enrolled}` : ""}`} />
         <Stat label={t("rs.mean")} value={pct(s.mean)} />
@@ -68,8 +84,9 @@ function ResultsView({ examId }: { examId: number }) {
       )}
       {!s.graded ? <Card><EmptyState icon={<FileText />} title={t("rs.empty")} action={<Button variant="primary" onClick={() => navigate(`/scan/${examId}`)}>{t("ex.scanNow")}</Button>} /></Card> : (
         <>
-          <div className="mb-4 grid gap-4 lg:grid-cols-2">
-            <Distribution s={s} />
+          <div className="mb-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+            <Distribution s={s} active={range} onPick={(r) => { setRange(r); setTab("students"); window.setTimeout(() => tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }} />
+            <BoxPlotCard s={s} />
             <Card>
               <CardHeader title={t("rs.grades")} />
               <ul className="space-y-1.5 p-4">
@@ -87,8 +104,9 @@ function ResultsView({ examId }: { examId: number }) {
             { value: "students", label: t("rs.tab.students") }, { value: "questions", label: t("rs.tab.questions") },
             { value: "groups", label: t("rs.tab.groups") }, { value: "similarity", label: t("rs.tab.similarity") }, { value: "remark", label: t("rs.tab.remark") },
           ]} />
-          {tab === "students" && <StudentTable examId={examId} />}
-          {tab === "questions" && <QuestionTable examId={examId} versions={exam.data?.version_letters ?? ["A"]} keyBy={exam.data?.key_by} />}
+          <div ref={tableRef} />
+          {tab === "students" && <StudentTable key={rev} examId={examId} range={range} onClearRange={() => setRange(null)} />}
+          {tab === "questions" && <QuestionTable key={rev} examId={examId} versions={exam.data?.version_letters ?? ["A"]} keyBy={exam.data?.key_by} />}
           {tab === "groups" && <GroupsView examId={examId} />}
           {tab === "similarity" && <SimilarityView examId={examId} />}
           {tab === "remark" && <RemarkCompare examId={examId} />}
@@ -98,19 +116,20 @@ function ResultsView({ examId }: { examId: number }) {
   );
 }
 
-function Distribution({ s }: { s: ResultSummary }) {
+function Distribution({ s, active, onPick }: { s: ResultSummary; active: [number, number] | null; onPick: (r: [number, number] | null) => void }) {
   const { t } = useI18n();
   const max = Math.max(1, ...s.histogram.map((h) => h.count));
   return (
     <Card>
-      <CardHeader title={t("rs.distribution")} />
+      <CardHeader title={t("rs.distribution")} description={t("rs.histTip")} />
       <div dir="ltr" className="flex h-40 items-end gap-1.5 px-5 pb-2 pt-4">
         {s.histogram.map((h, i) => (
-          <div key={h.from} className="group flex flex-1 flex-col items-center gap-1">
+          <button type="button" key={h.from} disabled={!h.count} onClick={() => onPick(active?.[0] === h.from ? null : [h.from, h.to])}
+            className={cn("group flex flex-1 flex-col items-center gap-1 rounded-t transition-opacity", h.count && "cursor-pointer", active && active[0] !== h.from && "opacity-40")}>
             <span className="tabular u-fade text-[11px] text-muted" style={{ animationDelay: `${300 + i * 45}ms` }}>{h.count || ""}</span>
             <div className={cn("u-grow-y w-full rounded-t transition-[filter] group-hover:brightness-110", h.from >= s.pass_percentage ? "bg-accent" : "bg-danger/60")}
               style={{ height: `${(100 * h.count) / max}px`, animationDelay: `${i * 45}ms` }} />
-          </div>
+          </button>
         ))}
       </div>
       <div dir="ltr" className="flex gap-1.5 px-5 pb-3 text-[10.5px] text-muted">{s.histogram.map((h) => <span key={h.from} className="flex-1 text-center">{h.from}</span>)}</div>
@@ -118,7 +137,7 @@ function Distribution({ s }: { s: ResultSummary }) {
   );
 }
 
-function StudentTable({ examId }: { examId: number }) {
+function StudentTable({ examId, range, onClearRange }: { examId: number; range?: [number, number] | null; onClearRange?: () => void }) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const menu = useContextMenu();
@@ -139,7 +158,7 @@ function StudentTable({ examId }: { examId: number }) {
   const [sel, setSel] = useState<Set<number>>(new Set());
   const anchor = useRef<number | null>(null);
   useEffect(() => { setSel(new Set()); }, [examId]);
-  const list = rows.data ?? [];
+  const list = useMemo(() => (rows.data ?? []).filter((r) => !range || (r.percentage >= range[0] && (r.percentage < range[1] || (range[1] === 100 && r.percentage <= 100)))), [rows.data, range]);
   const toggle = (id: number, shift: boolean) => {
     setSel((cur) => {
       const n = new Set(cur);
@@ -164,6 +183,11 @@ function StudentTable({ examId }: { examId: number }) {
     try {
       await saveGenerated((o) => api.reports.pdf({ exam_id: examId, kind: "students", lang, paper_ids: rs.map((r) => r.paper_id), ...o }),
         rs.length === 1 ? `${rs[0].full_name ?? rs[0].paper_id}.pdf` : `${t("sel.sheets")}-${rs.length}.pdf`, "pdf", "application/pdf");
+    } catch (e) { toast("error", (e as Error).message); }
+  };
+  const zip = async (rs: ResultRow[]) => {
+    try {
+      await saveGenerated((o) => api.reports.studentsZip({ exam_id: examId, lang, paper_ids: rs.map((r) => r.paper_id), ...o }), `${t("sel.sheets")}-${rs.length}.zip`, "zip", "application/zip");
     } catch (e) { toast("error", (e as Error).message); }
   };
   const rowMenu = (e: React.MouseEvent, r: ResultRow) => menu(e, [
@@ -197,6 +221,12 @@ function StudentTable({ examId }: { examId: number }) {
         <Select className="w-48" value={dept} onChange={(e) => setDept(e.target.value)}>
           <option value="">{t("st.allDepartments")}</option>{depts.map((d) => <option key={d}>{d}</option>)}
         </Select>
+        {range && (
+          <span className="u-pop flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-3 py-1 text-[12.5px] text-accent-strong">
+            {t("rs.filterRange", { from: range[0], to: range[1] })}
+            <button type="button" aria-label={t("rs.clearFilter")} onClick={onClearRange} className="rounded-full hover:bg-accent/15"><X className="size-3.5" /></button>
+          </span>
+        )}
         <span className="ms-auto text-[12px] text-muted">{t("col.tip")}</span>
       </div>
       <div ref={scrollRef} className="max-h-[60vh] overflow-auto">
@@ -226,6 +256,7 @@ function StudentTable({ examId }: { examId: number }) {
       {chosen.length > 0 && (
         <SelectionBar count={chosen.length} lift={prefs.position === "bottom"} onClear={() => setSel(new Set())} actions={[
           { label: t("sel.print"), icon: Printer, onClick: () => void printSheets(chosen) },
+          { label: t("sel.zip"), icon: FileArchive, onClick: () => void zip(chosen) },
           { label: t("sel.copy"), icon: ClipboardCopy, onClick: () => void copy(tsv(chosen)) },
           { label: t("sel.review"), icon: ScanLine, onClick: () => navigate(`/scan/${chosen[0].exam_id}/review/${chosen[0].paper_id}`) },
         ]} />
@@ -294,7 +325,8 @@ function QuestionTable({ examId, versions, keyBy }: { examId: number; versions: 
               {data.map((q) => (
                 <tr key={q.question}>
                   <td className="tabular px-3 py-1.5 font-semibold">{q.question}</td>
-                  <td className="px-3 py-1.5 font-semibold text-accent-strong">{q.policy && q.policy !== "normal" ? <Badge tone="accent">{t(`ex.policy.${q.policy}` as TKey)}</Badge> : q.key || "—"}</td>
+                  <td className="px-3 py-1.5 font-semibold text-accent-strong">{q.policy && q.policy !== "normal" ? <Badge tone="accent">{t(`ex.policy.${q.policy}` as TKey)}</Badge> : q.key || "—"}
+                    {q.key_suspect && <span className="ms-1.5" title={t("ks.badgeTip", { letter: q.key_suspect.letter })}><Badge tone="warning">{t("ks.badge")} {q.key_suspect.letter}</Badge></span>}</td>
                   <td className="px-3 py-1.5">{q.p == null ? "—" : <><span className="tabular">{Math.round(q.p * 100)}%</span> {q.difficulty && <Badge tone={q.difficulty === "very_hard" ? "danger" : q.difficulty === "hard" ? "warning" : q.difficulty === "easy" ? "success" : "neutral"}>{t(`diff.${q.difficulty}` as TKey)}</Badge>}</>}</td>
                   <td className={cn("tabular px-3 py-1.5", q.discrimination != null && q.discrimination < 0.2 && "text-warning")}><span dir="ltr">{q.discrimination ?? "—"}</span></td>
                   <td className="px-3 py-1.5">
@@ -374,7 +406,7 @@ export function ReportsPage({ examId }: { examId?: number }) {
   const [done, setDone] = useState<{ kind: string; file: string } | null>(null);
   const exam = exams.data?.find((e) => e.id === examId);
   if (exams.error) return <ErrorPanel error={exams.error} onRetry={exams.reload} />;
-  const items: { kind: string; title: TKey; hint: TKey; ext: "xlsx" | "pdf"; icon: typeof FileText }[] = [
+  const items: { kind: string; title: TKey; hint: TKey; ext: "xlsx" | "pdf" | "zip"; icon: typeof FileText }[] = [
     { kind: "excel", title: "rp.excel", hint: "rp.excelHint", ext: "xlsx", icon: FileSpreadsheet },
     { kind: "results", title: "rp.results", hint: "rp.resultsHint", ext: "pdf", icon: FileText },
     { kind: "students", title: "rp.students", hint: "rp.studentsHint", ext: "pdf", icon: FileText },
@@ -382,6 +414,8 @@ export function ReportsPage({ examId }: { examId?: number }) {
     { kind: "statistics", title: "rp.statistics", hint: "rp.statisticsHint", ext: "pdf", icon: FileText },
     { kind: "groups", title: "rp.groups", hint: "rp.groupsHint", ext: "pdf", icon: FileText },
     { kind: "similarity", title: "rp.similarity", hint: "rp.similarityHint", ext: "pdf", icon: FileText },
+    { kind: "presentation", title: "rp.presentation", hint: "rp.presentationHint", ext: "pdf", icon: Presentation },
+    { kind: "zip", title: "rp.zip", hint: "rp.zipHint", ext: "zip", icon: FileArchive },
   ];
   const [exportOpen, setExportOpen] = useState(false);
   const run = async (kind: string, ext: string) => {
@@ -390,8 +424,10 @@ export function ReportsPage({ examId }: { examId?: number }) {
     try {
       const name = `${exam.name}-${kind}.${ext}`;
       const r = await saveGenerated(
-        (o) => (kind === "excel" ? api.reports.excel({ exam_id: exam.id, lang: rlang, ...o }) : api.reports.pdf({ exam_id: exam.id, kind, lang: rlang, ...o })),
-        name, ext, ext === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        (o) => (kind === "excel" ? api.reports.excel({ exam_id: exam.id, lang: rlang, ...o })
+          : kind === "zip" ? api.reports.studentsZip({ exam_id: exam.id, lang: rlang, ...o })
+          : api.reports.pdf({ exam_id: exam.id, kind, lang: rlang, ...o })),
+        name, ext, ext === "pdf" ? "application/pdf" : ext === "zip" ? "application/zip" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       );
       if (r) {
         toast("success", t("rp.done", { file: r.file_name }));

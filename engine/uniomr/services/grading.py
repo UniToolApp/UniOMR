@@ -22,6 +22,7 @@ from ..db.database import utcnow
 from .base import ServiceError
 from .groups import default_group, group_ids
 from .exams import grade_for
+from .curve import curve_pct
 
 LETTERS = "ABCDE"
 
@@ -113,16 +114,22 @@ class GradingMixin:
             score = min(score + bonus, max_score) if max_score else score
         if not exam["allow_negative_total"]:
             score = max(0.0, score)
-        pct = round(100.0 * score / max_score, 2) if max_score else 0.0
+        raw_pct = round(100.0 * score / max_score, 2) if max_score else 0.0
+        pct = raw_pct
+        curve = self._curve_of(exam)  # type: ignore[attr-defined]
+        if curve and max_score:
+            # The curve works on the percentage; the score follows it.
+            pct = curve_pct(raw_pct, curve, self._raw_highest(exam["id"], raw_pct), float(exam["pass_percentage"]))  # type: ignore[attr-defined]
+            score = max_score * pct / 100.0
         grade = grade_for(pct, json.loads(exam["grading_scale_json"] or "[]"))
         self.db.execute(
-            """INSERT INTO results(paper_id, exam_id, student_id, correct, incorrect, unanswered, score, max_score, percentage, grade, computed_at, exam_version)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            """INSERT INTO results(paper_id, exam_id, student_id, correct, incorrect, unanswered, score, max_score, percentage, grade, computed_at, exam_version, raw_percentage)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(paper_id) DO UPDATE SET student_id=excluded.student_id, correct=excluded.correct,
                  incorrect=excluded.incorrect, unanswered=excluded.unanswered, score=excluded.score,
                  max_score=excluded.max_score, percentage=excluded.percentage, grade=excluded.grade, computed_at=excluded.computed_at,
-                 exam_version=excluded.exam_version""",
-            (paper["id"], exam["id"], paper["student_id"], correct, incorrect, unanswered, round(score, 3), max_score, pct, grade, utcnow(), version),
+                 exam_version=excluded.exam_version, raw_percentage=excluded.raw_percentage""",
+            (paper["id"], exam["id"], paper["student_id"], correct, incorrect, unanswered, round(score, 3), max_score, pct, grade, utcnow(), version, raw_pct),
         )
         return {"correct": correct, "incorrect": incorrect, "unanswered": unanswered, "score": round(score, 3),
                 "max_score": max_score, "percentage": pct, "grade": grade}
@@ -140,6 +147,9 @@ class GradingMixin:
         self.db.execute("UPDATE exams SET graded_at = ?, grade_review = ? WHERE id = ?", (utcnow(), 1 if include_review else 0, exam["id"]))
         ids = [r["id"] for r in self.db.all("SELECT id FROM scanned_papers WHERE exam_id = ?", (exam["id"],))]
         graded = sum(1 for i in ids if self.grade_paper(i) is not None)
+        if exam["curve_json"] and '"top"' in exam["curve_json"]:
+            for i in ids:
+                self.grade_paper(i)
         s = self.results_summary(exam["id"])
         return {"graded": graded, "papers": len(ids), "review_left": s["papers"]["review"], "failed": s["papers"]["failed"],
                 "mean": s["mean"], "pass_rate": s["pass_rate"], "highest": s["highest"], "seconds": round(time.time() - t0, 2)}
@@ -148,6 +158,10 @@ class GradingMixin:
         ids = [r["id"] for r in self.db.all("SELECT id FROM scanned_papers WHERE exam_id = ?", (int(exam_id),))]
         for i in ids:
             self.grade_paper(i)
+        exam = self.db.one("SELECT curve_json FROM exams WHERE id = ?", (int(exam_id),))
+        if exam and exam["curve_json"] and '"top"' in exam["curve_json"]:
+            for i in ids:  # the highest raw score is final only after the first pass
+                self.grade_paper(i)
         return {"recomputed": len(ids)}
 
     # ---------------------------------------------------------------- queries
@@ -175,8 +189,14 @@ class GradingMixin:
         exam = self.db.one("SELECT * FROM exams WHERE id = ?", (int(exam_id),))
         if not exam:
             raise ServiceError("not_found", "Examination not found")
-        rows = self.db.all("SELECT percentage, score, max_score, grade FROM results WHERE exam_id = ?", (exam["id"],))
+        rows = self.db.all("SELECT percentage, score, max_score, grade, raw_percentage FROM results WHERE exam_id = ?", (exam["id"],))
         pcts = [r["percentage"] for r in rows]
+        sp = sorted(pcts)
+
+        def quant(f: float) -> float:
+            k = (len(sp) - 1) * f
+            lo, hi = math.floor(k), math.ceil(k)
+            return round(sp[lo] + (sp[hi] - sp[lo]) * (k - lo), 2)
         scale = json.loads(exam["grading_scale_json"] or "[]")
         dist = {s["grade"]: 0 for s in scale}
         for r in rows:
@@ -202,6 +222,9 @@ class GradingMixin:
             "pass_percentage": exam["pass_percentage"],
             "grade_distribution": [{"grade": g, "count": c} for g, c in dist.items()],
             "histogram": [{"from": i * 10, "to": i * 10 + 10, "count": c} for i, c in enumerate(hist)],
+            "box": {"min": sp[0], "q1": quant(0.25), "median": quant(0.5), "q3": quant(0.75), "max": sp[-1]} if sp else None,
+            "curve": self._curve_of(exam),  # type: ignore[attr-defined]
+            "raw_mean": round(statistics.fmean([r["raw_percentage"] if r["raw_percentage"] is not None else r["percentage"] for r in rows]), 2) if rows else None,
         }
 
     def results_question_stats(self, exam_id: int, version: str | None = None) -> list[dict]:
@@ -241,7 +264,10 @@ class GradingMixin:
             counts = {L: 0 for L in LETTERS[: n_opts.get(q, 5)]}
             blank = multi = correct = 0
             cu = cl = 0
+            upper_counts: dict[str, int] = {}
             for pid, a in lst:
+                if a and len(a) == 1 and pid in upper:
+                    upper_counts[a] = upper_counts.get(a, 0) + 1
                 if not a:
                     blank += 1
                 elif len(a) > 1:
@@ -255,8 +281,18 @@ class GradingMixin:
             p = correct / total if total and key and policy == "normal" else None
             wrong = {L: c for L, c in counts.items() if L not in key}
             top_wrong = max(wrong.items(), key=lambda kv: kv[1]) if wrong and max(wrong.values()) > 0 else None
+            # "The key may be wrong": the strongest students mostly chose one
+            # other letter, more often than the key.
+            suspect = None
+            n_upper = len(upper)
+            if key and policy == "normal" and n_upper >= 3:
+                key_up = sum(c for L, c in upper_counts.items() if L in key)
+                alt = max(((L, c) for L, c in upper_counts.items() if L not in key), key=lambda kv: kv[1], default=None)
+                if alt and alt[1] > key_up and alt[1] >= 0.4 * n_upper:
+                    suspect = {"letter": alt[0], "upper_pct": round(100 * alt[1] / n_upper, 1),
+                               "key_upper_pct": round(100 * key_up / n_upper, 1), "upper_n": n_upper}
             out.append({
-                "question": q, "key": key, "responses": total, "policy": policy,
+                "question": q, "key": key, "responses": total, "policy": policy, "key_suspect": suspect,
                 "p": round(p, 3) if p is not None else None,
                 "discrimination": round((cu - cl) / k, 3) if k and key and policy == "normal" else None,
                 "difficulty": None if p is None else ("very_hard" if p < 0.25 else "hard" if p < 0.5 else "moderate" if p < 0.8 else "easy"),
@@ -292,3 +328,16 @@ class GradingMixin:
             items.append({"question": r["question_no"], "answer": ans, "key": key, "outcome": outcome, "points": pts,
                           "corrected": bool(r["corrected"]), "policy": policy})
         return {"paper": paper, "result": res, "exam": {"id": exam["id"], "name": exam["name"]}, "answers": items, "version": version}
+
+    def results_key_suspects(self, exam_id: int) -> list[dict]:
+        """Questions whose key may be wrong, over every key group of the exam."""
+        exam = self.db.one("SELECT * FROM exams WHERE id = ?", (int(exam_id),))
+        if not exam:
+            raise ServiceError("not_found", "Examination not found")
+        out = []
+        for v in group_ids(exam):
+            for q in self.results_question_stats(exam["id"], v):
+                if q.get("key_suspect"):
+                    out.append({"question": q["question"], "version": v, "key": q["key"], "p": q["p"],
+                                "discrimination": q["discrimination"], **q["key_suspect"]})
+        return out
