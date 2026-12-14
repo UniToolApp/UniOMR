@@ -1,4 +1,4 @@
-import { CheckCircle2, CheckSquare, FileArchive, Presentation, SlidersHorizontal, X, ClipboardCopy, Copy, Eye, FileSpreadsheet, FileText, Hash, Printer, ScanLine, TableProperties, UserPen } from "lucide-react";
+import { ChevronLeft, ChevronRight, Filter, CheckCircle2, CheckSquare, FileArchive, Presentation, SlidersHorizontal, X, ClipboardCopy, Copy, Eye, FileSpreadsheet, FileText, Hash, Printer, ScanLine, TableProperties, UserPen } from "lucide-react";
 import { useContextMenu } from "@/components/ui/contextmenu";
 import { useColumns } from "@/components/ui/columns";
 import { SelectionBar } from "@/components/ui/selectionbar";
@@ -24,6 +24,10 @@ import { cn } from "@/lib/utils";
 import { ExamPicker, NoExams } from "./Scan";
 import { QuestionHover, StudentHover, forgetCards } from "./StudentCard";
 import { BoxPlotCard, CurveDialog, KeySuspectBanner, PresentButton } from "./ResultsExtras";
+import { Hint } from "@/components/ui/hint";
+import { useViewState } from "@/lib/viewstate";
+import { dropToken, matches, parseSearch, type Filter as SearchFilter } from "@/lib/smartsearch";
+import { useOnUndone } from "@/lib/undo";
 
 export function ResultsPage({ examId }: { examId?: number }) {
   const { t } = useI18n();
@@ -58,12 +62,14 @@ function ResultsView({ examId }: { examId: number }) {
   const { t } = useI18n();
   const summary = useAsync(() => api.results.summary(examId), [examId]);
   const exam = useAsync(() => api.exams.get(examId), [examId]);
-  const [tab, setTab] = useState<"students" | "questions" | "groups" | "similarity" | "remark">("students");
-  const [range, setRange] = useState<[number, number] | null>(null);
+  // Each exam remembers its tab and score-range filter between visits.
+  const [tab, setTab] = useViewState<"students" | "questions" | "groups" | "similarity" | "remark">(`results.${examId}.tab`, "students");
+  const [range, setRange] = useViewState<[number, number] | null>(`results.${examId}.range`, null);
   const [curveOpen, setCurveOpen] = useState(false);
   const [rev, setRev] = useState(0);
   const refresh = () => { forgetCards(); summary.reload(); setRev((r) => r + 1); };
   const tableRef = useRef<HTMLDivElement>(null);
+  useOnUndone(refresh);
   if (summary.error) return <ErrorPanel error={summary.error} onRetry={summary.reload} />;
   const s = summary.data;
   if (!s) return <PageSkeleton header={false} stats={8} rows={6} />;
@@ -72,10 +78,12 @@ function ResultsView({ examId }: { examId: number }) {
     <>
       {s.graded > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <Button data-shortcut="results.curve" onClick={() => setCurveOpen(true)} className={cn(s.curve && "border-accent/60 text-accent-strong")}>
+          <Button data-shortcut="results.curve" data-hint="curve" onClick={() => setCurveOpen(true)} className={cn(s.curve && "border-accent/60 text-accent-strong")}>
             <SlidersHorizontal />{t("cv.button")}{s.curve && <Badge tone="accent">{t("cv.active")}</Badge>}
           </Button>
-          <PresentButton examId={examId} examName={exam.data?.name ?? ""} />
+          <span data-hint="present" className="contents"><PresentButton examId={examId} examName={exam.data?.name ?? ""} /></span>
+          <Hint id="curve" title="hint.curve.t" text="hint.curve.b" />
+          <Hint id="present" title="hint.present.t" text="hint.present.b" delay={1600} />
         </div>
       )}
       {curveOpen && <CurveDialog examId={examId} current={s.curve} onClose={() => setCurveOpen(false)} onApplied={refresh} />}
@@ -96,7 +104,7 @@ function ResultsView({ examId }: { examId: number }) {
           <Button size="sm" className="ms-auto" onClick={() => navigate(`/scan/${examId}`)}>{t("sc.review")}</Button>
         </div>
       )}
-      {!s.graded ? <Card><EmptyState icon={<FileText />} title={t("rs.empty")} action={<Button variant="primary" onClick={() => navigate(`/scan/${examId}`)}>{t("ex.scanNow")}</Button>} /></Card> : (
+      {!s.graded ? <Card><EmptyState icon={<FileText />} title={t("rs.empty")} steps={[t("es.rs.1"), t("es.rs.2"), t("es.rs.3")]} tip={t("es.rs.tip")} action={<Button variant="primary" onClick={() => navigate(`/scan/${examId}`)}>{t("ex.scanNow")}</Button>} /></Card> : (
         <>
           <div className="mb-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
             <Distribution s={s} active={range} onPick={(r) => { setRange(r); setTab("students"); window.setTimeout(() => tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }} />
@@ -119,7 +127,7 @@ function ResultsView({ examId }: { examId: number }) {
             { value: "groups", label: t("rs.tab.groups") }, { value: "similarity", label: t("rs.tab.similarity") }, { value: "remark", label: t("rs.tab.remark") },
           ]} />
           <div ref={tableRef} />
-          {tab === "students" && <StudentTable key={rev} examId={examId} range={range} onClearRange={() => setRange(null)} />}
+          {tab === "students" && <StudentTable key={rev} examId={examId} passPct={s.pass_percentage} range={range} onClearRange={() => setRange(null)} />}
           {tab === "questions" && <QuestionTable key={rev} examId={examId} versions={exam.data?.version_letters ?? ["A"]} keyBy={exam.data?.key_by} />}
           {tab === "groups" && <GroupsView examId={examId} />}
           {tab === "similarity" && <SimilarityView examId={examId} />}
@@ -151,29 +159,58 @@ function Distribution({ s, active, onPick }: { s: ResultSummary; active: [number
   );
 }
 
-function StudentTable({ examId, range, onClearRange }: { examId: number; range?: [number, number] | null; onClearRange?: () => void }) {
+/** Last scores seen per exam, so a regrade (curve, key fix) can show what moved. */
+const lastSeen = new Map<number, Map<number, number>>();
+
+function StudentTable({ examId, passPct, range, onClearRange }: { examId: number; passPct: number; range?: [number, number] | null; onClearRange?: () => void }) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const menu = useContextMenu();
   const { prefs } = useNavPrefs();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useViewState(`results.${examId}.search`, "");
   const [dept, setDept] = useState("");
-  const [q, setQ] = useState({ search: "", dept: "" });
+  const [q, setQ] = useState({ search, dept });
+  const parsed = useMemo(() => parseSearch(q.search), [q.search]);
   useEffect(() => {
     const h = setTimeout(() => setQ({ search, dept }), 250);
     return () => clearTimeout(h);
   }, [search, dept]);
-  const rows = useAsync(() => api.results.list(examId, q.search, q.dept), [examId, q.search, q.dept]);
+  const rows = useAsync(() => api.results.list(examId, parsed.text, q.dept), [examId, parsed.text, q.dept]);
   const all = useAsync(() => api.results.list(examId), [examId]);
   const total = all.data?.length;
   const depts = useMemo(() => [...new Set((all.data ?? []).map((r) => r.department).filter(Boolean))] as string[], [all.data]);
+  // Scores that changed since this exam's table was last shown: those rows
+  // flash and carry a small +/- for a few seconds.
+  const [deltas, setDeltas] = useState<Map<number, number>>(new Map());
+  useEffect(() => {
+    if (!all.data) return;
+    const before = lastSeen.get(examId);
+    const now = new Map(all.data.map((r) => [r.paper_id, r.percentage]));
+    lastSeen.set(examId, now);
+    if (!before) return;
+    const d = new Map<number, number>();
+    for (const [id, p] of now) { const b = before.get(id); if (b != null && Math.abs(p - b) >= 0.01) d.set(id, Math.round((p - b) * 100) / 100); }
+    if (!d.size) return;
+    setDeltas(d);
+    const h = window.setTimeout(() => setDeltas(new Map()), 6000);
+    return () => window.clearTimeout(h);
+  }, [all.data, examId]);
   const [detail, setDetail] = useState<ResultRow>();
   const scrollRef = useRef<HTMLDivElement>(null);
   // Selection: click the box, Shift-click for a range.
   const [sel, setSel] = useState<Set<number>>(new Set());
   const anchor = useRef<number | null>(null);
   useEffect(() => { setSel(new Set()); }, [examId]);
-  const list = useMemo(() => (rows.data ?? []).filter((r) => !range || (r.percentage >= range[0] && (r.percentage < range[1] || (range[1] === 100 && r.percentage <= 100)))), [rows.data, range]);
+  const list = useMemo(() => (rows.data ?? []).filter((r) => (!range || (r.percentage >= range[0] && (r.percentage < range[1] || (range[1] === 100 && r.percentage <= 100))))
+    && parsed.filters.every((f) => matches(r, f, passPct))), [rows.data, range, parsed, passPct]);
+  // Drag over the checkboxes to select (or unselect) many rows in one go.
+  const drag = useRef<boolean | null>(null);
+  useEffect(() => { const up = () => { drag.current = null; }; window.addEventListener("pointerup", up); return () => window.removeEventListener("pointerup", up); }, []);
+  const dragOver = (id: number) => {
+    if (drag.current == null) return;
+    const on = drag.current;
+    setSel((cur) => { if (cur.has(id) === on) return cur; const n = new Set(cur); if (on) n.add(id); else n.delete(id); return n; });
+  };
   const toggle = (id: number, shift: boolean) => {
     setSel((cur) => {
       const n = new Set(cur);
@@ -226,13 +263,20 @@ function StudentTable({ examId, range, onClearRange }: { examId: number; range?:
     { key: "correct", label: t("rs.correct"), width: 72, render: (r: ResultRow) => <span className="tabular text-success">{r.correct}</span> },
     { key: "wrong", label: t("rs.wrong"), width: 72, render: (r: ResultRow) => <span className="tabular text-danger">{r.incorrect}</span> },
     { key: "blank", label: t("rs.blank"), width: 72, render: (r: ResultRow) => <span className="tabular text-muted">{r.unanswered}</span> },
-    { key: "score", label: t("sc.score"), width: 150, render: (r: ResultRow) => <span className="tabular"><span dir="ltr">{r.score} / {r.max_score}</span> <span className="text-muted">(<span dir="ltr">{r.percentage}%</span>)</span></span> },
+    { key: "score", label: t("sc.score"), width: 210, render: (r: ResultRow) => <ScoreCell r={r} pass={passPct} delta={deltas.get(r.paper_id)} /> },
     { key: "grade", label: t("rs.grade"), width: 160, render: (r: ResultRow) => <span dir="auto">{r.grade}</span> },
-  ], [t, total]));
+  ], [t, total, passPct, deltas]));
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-        <Input data-shortcut="results.search" className="max-w-xs" dir="auto" placeholder={t("st.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input data-shortcut="results.search" data-hint="search" className="max-w-xs" dir="auto" placeholder={t("rs.smartSearch")} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Hint id="search" title="hint.search.t" text="hint.search.b" delay={2400} />
+        {parsed.filters.map((f) => (
+          <span key={f.token} className="u-pop flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2.5 py-1 text-[12px] text-accent-strong">
+            <Filter className="size-3" />{filterLabel(f, t, passPct)}
+            <button type="button" aria-label={t("rs.clearFilter")} onClick={() => { const v = dropToken(search, f.token); setSearch(v); setQ((x) => ({ ...x, search: v })); }} className="rounded-full hover:bg-accent/15"><X className="size-3" /></button>
+          </span>
+        ))}
         <Select className="w-48" value={dept} onChange={(e) => setDept(e.target.value)}>
           <option value="">{t("st.allDepartments")}</option>{depts.map((d) => <option key={d}>{d}</option>)}
         </Select>
@@ -257,9 +301,12 @@ function StudentTable({ examId, range, onClearRange }: { examId: number; range?:
           </thead>
           <tbody className="divide-y divide-border">
             <VirtualRows items={list} scrollRef={scrollRef} colSpan={columns.cols.length + 1}>{(r) => (
-              <tr key={r.paper_id} className={cn("cursor-pointer transition-colors", sel.has(r.paper_id) ? "bg-accent-soft/70" : "hover:bg-surface-2/60")}
-                onClick={() => setDetail(r)} onContextMenu={(e) => rowMenu(e, r)}>
-                <td className="px-3 py-2" onClick={(e) => { e.stopPropagation(); toggle(r.paper_id, e.shiftKey); }}>
+              <tr key={r.paper_id} className={cn("cursor-pointer transition-colors", sel.has(r.paper_id) ? "bg-accent-soft/70" : "hover:bg-surface-2/60",
+                deltas.has(r.paper_id) && (deltas.get(r.paper_id)! > 0 ? "u-flash-up" : "u-flash-down"))}
+                onClick={() => setDetail(r)} onContextMenu={(e) => rowMenu(e, r)} onPointerEnter={() => dragOver(r.paper_id)}>
+                <td className="select-none px-3 py-2" onClick={(e) => { e.stopPropagation(); if (e.shiftKey) toggle(r.paper_id, true); }}
+                  onPointerDown={(e) => { if (e.shiftKey || e.button !== 0) return; e.preventDefault(); const on = !sel.has(r.paper_id); drag.current = on; anchor.current = r.paper_id;
+                    setSel((cur) => { const n = new Set(cur); if (on) n.add(r.paper_id); else n.delete(r.paper_id); return n; }); }}>
                   <input type="checkbox" aria-label={t("cm.select")} checked={sel.has(r.paper_id)} readOnly className="pointer-events-none size-4 accent-[var(--accent)]" />
                 </td>
                 {columns.cells(r)}
@@ -276,40 +323,101 @@ function StudentTable({ examId, range, onClearRange }: { examId: number; range?:
           { label: t("sel.review"), icon: ScanLine, onClick: () => navigate(`/scan/${chosen[0].exam_id}/review/${chosen[0].paper_id}`) },
         ]} />
       )}
-      {detail && <StudentDialog row={detail} onClose={() => setDetail(undefined)} />}
+      {detail && <StudentDialog row={detail} list={list} onPick={setDetail} onClose={() => setDetail(undefined)} />}
     </Card>
   );
 }
 
-function StudentDialog({ row, onClose }: { row: ResultRow; onClose: () => void }) {
+/** Score with a small bar; the tick marks the pass mark. After a regrade the
+ *  change shows for a few seconds. */
+function ScoreCell({ r, pass, delta }: { r: ResultRow; pass: number; delta?: number }) {
+  const p = Math.max(0, Math.min(100, r.percentage));
+  const ok = r.percentage >= pass;
+  return (
+    <span className="flex items-center gap-2">
+      <span className="tabular shrink-0" dir="ltr">{Math.round(r.score * 100) / 100}<span className="text-muted">/{r.max_score}</span></span>
+      <span className="relative h-1.5 min-w-10 flex-1 rounded-full bg-surface-2" aria-hidden>
+        <span className={cn("absolute inset-y-0 start-0 rounded-full transition-[width] duration-700", ok ? "bg-success/80" : "bg-danger/75")} style={{ width: `${p}%` }} />
+        <span className="absolute -inset-y-0.5 w-px bg-fg/45" style={{ insetInlineStart: `${pass}%` }} />
+      </span>
+      <span className={cn("tabular w-11 shrink-0 text-end text-[12px] font-semibold", ok ? "text-success" : "text-danger")} dir="ltr">{r.percentage}%</span>
+      {delta != null && (
+        <span className={cn("u-pop tabular shrink-0 rounded px-1 text-[11px] font-semibold", delta > 0 ? "bg-success-soft text-success" : "bg-danger-soft text-danger")} dir="ltr">
+          {delta > 0 ? "▲ +" : "▼ "}{delta}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function filterLabel(f: SearchFilter, t: ReturnType<typeof useI18n>["t"], pass: number): React.ReactNode {
+  const n = (x: string) => <bdi dir="ltr">{x}</bdi>;
+  switch (f.kind) {
+    case "gt": return n(`> ${f.n}%`);
+    case "ge": return n(`≥ ${f.n}%`);
+    case "lt": return n(`< ${f.n}%`);
+    case "le": return n(`≤ ${f.n}%`);
+    case "pass": return <>{t("rs.f.pass")} {n(`≥ ${pass}%`)}</>;
+    case "fail": return <>{t("rs.f.fail")} {n(`< ${pass}%`)}</>;
+    case "dept": return `${t("st.department")}: ${f.text}`;
+    case "grade": return `${t("rs.grade")}: ${f.text}`;
+  }
+}
+
+/** One student's answers. ← / → (or the buttons) step through the list as
+ *  it is filtered and sorted on screen. */
+function StudentDialog({ row, list, onPick, onClose }: { row: ResultRow; list: ResultRow[]; onPick: (r: ResultRow) => void; onClose: () => void }) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const { data } = useAsync<StudentResult>(() => api.results.student(row.paper_id), [row.paper_id]);
+  const i = list.findIndex((r) => r.paper_id === row.paper_id);
+  const prev = i > 0 ? list[i - 1] : undefined, next = i >= 0 && i < list.length - 1 ? list[i + 1] : undefined;
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || (e.target as HTMLElement).closest("input, textarea, select")) return;
+      const rtl = document.documentElement.dir === "rtl";
+      // In Arabic the next student is to the left.
+      if (e.key === (rtl ? "ArrowLeft" : "ArrowRight") && next) { e.preventDefault(); onPick(next); }
+      else if (e.key === (rtl ? "ArrowRight" : "ArrowLeft") && prev) { e.preventDefault(); onPick(prev); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [prev, next, onPick]);
   return (
     <Dialog open onClose={onClose} title={<span dir="auto">{row.full_name ?? t("rs.unknownStudent")}</span>} className="w-[min(94vw,760px)]"
       footer={<>
+        {list.length > 1 && i >= 0 && (
+          <span className="me-auto flex items-center gap-1.5">
+            <Button size="icon" variant="ghost" disabled={!prev} aria-label={t("rs.prevStudent")} title={t("rs.prevStudent")} onClick={() => prev && onPick(prev)}><ChevronLeft className="rtl:rotate-180" /></Button>
+            <span className="tabular text-[12px] text-muted" dir="ltr">{i + 1} / {list.length}</span>
+            <Button size="icon" variant="ghost" disabled={!next} aria-label={t("rs.nextStudent")} title={t("rs.nextStudent")} onClick={() => next && onPick(next)}><ChevronRight className="rtl:rotate-180" /></Button>
+            <span className="ms-1 hidden text-[11.5px] text-muted sm:inline">{t("rs.arrowsHint")}</span>
+          </span>
+        )}
         <Button onClick={() => navigate(`/scan/${row.exam_id}/review/${row.paper_id}`)}>{t("sc.review")}</Button>
         <Button variant="primary" onClick={async () => {
           try { await saveGenerated((o) => api.reports.pdf({ exam_id: row.exam_id, kind: "students", lang, paper_ids: [row.paper_id], ...o }), `${row.full_name ?? row.paper_id}.pdf`, "pdf", "application/pdf"); }
           catch (e) { toast("error", (e as Error).message); }
         }}><FileText />PDF</Button>
       </>}>
-      <div className="mb-3 flex flex-wrap gap-4 text-[13px]">
-        <span>{t("sc.score")}: <b className="tabular">{row.score} / {row.max_score}</b> ({row.percentage}%)</span>
-        <span dir="auto">{row.grade}</span><span>{t("rs.rank")} {row.rank}</span>
-      </div>
-      {!data ? <TableSkeleton rows={8} cols={5} /> : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-1.5 text-[12.5px]">
-          {data.answers.map((a) => (
-            <div key={a.question} className={cn("flex items-center gap-2 rounded border px-2 py-1",
-              a.outcome === "correct" ? "border-success/30 bg-success-soft" : a.outcome === "blank" ? "border-border" : a.outcome ? "border-danger/30 bg-danger-soft" : "border-border")}>
-              <span className="tabular w-6 font-semibold text-muted">{a.question}</span>
-              <span className="font-semibold">{a.answer || "–"}</span>
-              <span className="ms-auto text-muted">{a.key}</span>
-            </div>
-          ))}
+      <div key={row.paper_id} className="u-fade">
+        <div className="mb-3 flex flex-wrap gap-4 text-[13px]">
+          <span>{t("sc.score")}: <b className="tabular">{row.score} / {row.max_score}</b> ({row.percentage}%)</span>
+          <span dir="auto">{row.grade}</span><span>{t("rs.rank")} {row.rank}</span>
         </div>
-      )}
+        {!data ? <TableSkeleton rows={8} cols={5} /> : (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-1.5 text-[12.5px]">
+            {data.answers.map((a) => (
+              <div key={a.question} className={cn("flex items-center gap-2 rounded border px-2 py-1",
+                a.outcome === "correct" ? "border-success/30 bg-success-soft" : a.outcome === "blank" ? "border-border" : a.outcome ? "border-danger/30 bg-danger-soft" : "border-border")}>
+                <span className="tabular w-6 font-semibold text-muted">{a.question}</span>
+                <span className="font-semibold">{a.answer || "–"}</span>
+                <span className="ms-auto text-muted">{a.key}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </Dialog>
   );
 }

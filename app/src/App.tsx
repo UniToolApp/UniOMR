@@ -10,6 +10,8 @@ import { TooltipLayer } from "./components/ui/tooltip";
 import { CommandPalette } from "./components/shell/Palette";
 import { JobBar } from "./components/shell/JobBar";
 import { Tour } from "./components/shell/Tour";
+import { GlobalDrop } from "./components/shell/GlobalDrop";
+import { useUndoKey } from "./lib/undo";
 import { useRoute } from "./lib/router";
 import { cn } from "./lib/utils";
 import { DashboardPage } from "./pages/Dashboard";
@@ -31,6 +33,7 @@ export function App() {
 function Shell({ route }: { route: string[] }) {
   const { prefs, focus } = useNavPrefs();
   useShortcutRuntime(route);
+  useUndoKey();
   // Daily automatic backup of the database (kept: last 7 days).
   useEffect(() => {
     const h = setTimeout(() => call("backup.auto").catch(() => {}), 3000);
@@ -79,6 +82,7 @@ function Shell({ route }: { route: string[] }) {
       <CommandPalette />
       <JobBar />
       <Tour />
+      <GlobalDrop />
       <Sidebar active={page} />
       <FocusExit />
       <SwipeNavigation />

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { api } from "./engine";
 import { useI18n } from "./i18n";
 import { useToast } from "@/components/ui/toast";
+import { notifyDone, primeNotifications } from "./notify";
 
 export interface JobStatus {
   running: boolean; id?: number; exam_id?: number; exam_name?: string; total: number;
@@ -30,6 +31,7 @@ export function JobProvider({ children }: { children: ReactNode }) {
     // Reading done: no celebration yet (that comes with the Grade button),
     // just a note on what to do next.
     toast("info", t("job.readDone", { n: job.done }), { duration: 7000 });
+    notifyDone(t("job.notifyTitle", { name: job.exam_name ?? "" }), t("job.readDone", { n: job.done }));
   }, [job?.running, job?.id]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const poll = useCallback(async () => {
@@ -44,6 +46,7 @@ export function JobProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => { void poll(); return () => clearTimeout(timer.current); }, [poll]);
   const start = useCallback(async (examId: number, ids?: number[]) => {
+    primeNotifications();
     setJob(await api.scan.jobStart(examId, ids));
     setDismissed(null);
     timer.current = setTimeout(poll, 400);

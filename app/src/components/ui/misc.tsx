@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode, Ref } from "react";
+import { Lightbulb } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SheetIllustration } from "./motion";
 
@@ -90,13 +91,36 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
   );
 }
 
-export function EmptyState({ icon, title, body, action }: { icon: ReactNode; title: ReactNode; body?: ReactNode; action?: ReactNode }) {
+/** An empty page: an illustration, what to do, and optionally the steps to
+ *  get there and a tip (a shortcut, drag and drop…). */
+export function EmptyState({ icon, title, body, action, steps, tip }: {
+  icon: ReactNode; title: ReactNode; body?: ReactNode; action?: ReactNode; steps?: ReactNode[]; tip?: ReactNode;
+}) {
   return (
-    <div className="u-fade flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-      <SheetIllustration icon={icon} />
-      <div className="mt-1 text-[15px] font-semibold text-fg">{title}</div>
-      {body && <p className="max-w-md text-[13px] text-muted">{body}</p>}
-      {action}
+    <div className="u-fade relative flex flex-col items-center justify-center gap-3 overflow-hidden px-6 py-12 text-center">
+      <div aria-hidden className="pointer-events-none absolute left-1/2 top-6 size-64 -translate-x-1/2 rounded-full bg-[radial-gradient(circle,color-mix(in_srgb,var(--accent)_13%,transparent),transparent_68%)]" />
+      <div aria-hidden className="pointer-events-none absolute left-1/2 top-10 h-28 w-56 -translate-x-1/2">
+        {[[6, 20, 5], [92, 8, 4], [80, 70, 6], [14, 78, 3], [50, 0, 3]].map(([x, y, r], i) => (
+          <span key={i} className="u-float absolute rounded-full bg-accent/25" style={{ left: `${x}%`, top: `${y}%`, width: r * 2, height: r * 2, animationDelay: `${i * 0.6}s` }} />
+        ))}
+      </div>
+      <SheetIllustration icon={icon} className="relative" />
+      <div className="relative mt-1 text-[15px] font-semibold text-fg">{title}</div>
+      {body && <p className="relative max-w-md text-[13px] text-muted">{body}</p>}
+      {steps && steps.length > 0 && (
+        <ol className="relative my-1 flex flex-wrap items-center justify-center gap-2 text-[12.5px]">
+          {steps.map((st, i) => (
+            <li key={i} className="u-fade-up flex items-center gap-2" style={{ animationDelay: `${120 + i * 90}ms` }}>
+              {i > 0 && <span aria-hidden className="h-px w-5 bg-border-strong" />}
+              <span className="flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1">
+                <span className="tabular flex size-4.5 items-center justify-center rounded-full bg-accent text-[10.5px] font-bold text-accent-fg">{i + 1}</span>{st}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="relative">{action}</div>
+      {tip && <p className="relative flex max-w-md items-center gap-1.5 text-[12px] text-muted"><Lightbulb className="size-3.5 shrink-0 text-accent" />{tip}</p>}
     </div>
   );
 }

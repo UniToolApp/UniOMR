@@ -178,7 +178,7 @@ export function TemplatesPage() {
       {loading && !data ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="rounded-lg border border-border bg-surface p-4"><Skeleton className="h-5 w-40" /><div className="mt-5 grid grid-cols-3 gap-3"><Skeleton className="h-8" /><Skeleton className="h-8" /><Skeleton className="h-8" /></div><Skeleton className="mt-5 h-3 w-full" /></div>)}</div>
       ) : !data?.length ? (
-        <Card><EmptyState icon={<LayoutTemplate />} title={t("tpl.empty")} body={t("tpl.emptyHint")} action={<div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("tpl.new")}</Button><Button onClick={() => setImporting(true)}><FileImage />{t("imp.button")}</Button></div>} /></Card>
+        <Card><EmptyState icon={<LayoutTemplate />} title={t("tpl.empty")} body={t("tpl.emptyHint")} steps={[t("es.tpl.1"), t("es.tpl.2"), t("es.tpl.3")]} action={<div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("tpl.new")}</Button><Button onClick={() => setImporting(true)}><FileImage />{t("imp.button")}</Button></div>} /></Card>
       ) : (
         <div className="u-stagger grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.map((tp) => (

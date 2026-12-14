@@ -1,8 +1,11 @@
-import { ClipboardList, CornerDownLeft, LayoutTemplate, Search, User } from "lucide-react";
+import { BarChart3, ClipboardList, Compass, CornerDownLeft, Keyboard, LayoutTemplate, Lightbulb, MoonStar, Presentation, Calculator, ScanLine, Search, SlidersHorizontal, User } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/engine";
 import { useI18n } from "@/lib/i18n";
-import { navigate } from "@/lib/router";
+import { navigate, useRoute } from "@/lib/router";
+import { useToast } from "@/components/ui/toast";
+import { resetHints } from "@/components/ui/hint";
+import { startTour } from "./Tour";
 import type { Exam, Student, TemplateSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { NAV } from "./Sidebar";
@@ -22,6 +25,11 @@ export function CommandPalette() {
   const [students, setStudents] = useState<Student[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const route = useRoute();
+  const toast = useToast();
+  // The exam the user is looking at, if any: commands act on it.
+  const here = ["results", "scan", "exams", "reports"].includes(route[0]) && route[1] ? Number(route[1]) : null;
+  const hereExam = exams.find((e) => e.id === here);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -53,6 +61,33 @@ export function CommandPalette() {
     const hit = (s: string) => !n || norm(s).includes(n);
     const close = (fn: () => void) => () => { setOpen(false); fn(); };
     const out: Item[] = [];
+    // Commands: things to do, not places to go.
+    const cmd = (id: string, label: string, icon: ReactNode, go: () => void, hint?: string) => {
+      if (hit(label)) out.push({ id: `c${id}`, group: t("pal.commands"), label, icon, hint, go: close(go) });
+    };
+    // Open a page, then press one of its buttons (by its shortcut id).
+    const press = (path: string, action: string) => () => {
+      navigate(path);
+      let n = 0;
+      const h = window.setInterval(() => {
+        const el = document.querySelector<HTMLElement>(`[data-shortcut="${action}"]`);
+        if (el || ++n > 40) { window.clearInterval(h); el?.click(); }
+      }, 75);
+    };
+    if (hereExam) {
+      const id = hereExam.id;
+      cmd("grade", t("pal.c.grade", { name: hereExam.name }), <Calculator />, () => {
+        api.exams.grade(id).then((r) => toast("success", t("cm.graded", { n: r.graded }))).catch((e) => toast("error", (e as Error).message));
+      });
+      cmd("curve", t("pal.c.curve"), <SlidersHorizontal />, press(`/results/${id}`, "results.curve"));
+      cmd("present", t("pal.c.present"), <Presentation />, press(`/results/${id}`, "results.present"));
+      cmd("import", t("pal.c.import"), <ScanLine />, press(`/scan/${id}`, "scan.import"));
+      cmd("results", t("pal.c.results"), <BarChart3 />, () => navigate(`/results/${id}`));
+    }
+    cmd("theme", t("pal.c.theme"), <MoonStar />, () => window.dispatchEvent(new Event("uniomr:toggle-theme")), "Shift D");
+    cmd("keys", t("pal.c.keys"), <Keyboard />, () => window.dispatchEvent(new Event("uniomr:shortcuts")), "?");
+    cmd("tour", t("pal.c.tour"), <Compass />, () => startTour());
+    cmd("hints", t("pal.c.hints"), <Lightbulb />, () => { resetHints(); toast("info", t("pal.c.hintsDone")); });
     for (const g of NAV) for (const it of g.items) {
       const label = t(it.label);
       if (hit(label) || hit(it.key)) out.push({ id: `p${it.key}`, group: t("pal.pages"), label, icon: <it.icon />, go: close(() => navigate(`/${it.key}`)) });
@@ -64,7 +99,7 @@ export function CommandPalette() {
     for (const s of students)
       out.push({ id: `s${s.id}`, group: t("nav.students"), label: s.full_name, hint: s.student_number, icon: <User />, go: close(() => navigate(`/students?q=${encodeURIComponent(s.student_number)}`)) });
     return out;
-  }, [q, exams, templates, students, t]);
+  }, [q, exams, templates, students, t, hereExam, toast]);
 
   useEffect(() => { setSel((s) => Math.min(s, Math.max(0, items.length - 1))); }, [items.length]);
   useEffect(() => { listRef.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" }); }, [sel]);

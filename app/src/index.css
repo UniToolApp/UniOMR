@@ -230,6 +230,13 @@ button, [role="tab"], [role="radio"], [role="option"], nav, th, label, .select-n
 .u-stagger > *:nth-child(9) { animation-delay: 240ms; } .u-stagger > *:nth-child(10) { animation-delay: 270ms; }
 .u-stagger > *:nth-child(n + 11) { animation-delay: 300ms; }
 .u-pop { animation: u-pop 380ms var(--ease-spring) both; }
+/* A row whose score just changed (regrade): a soft wash that fades out. */
+@keyframes u-flash-up { 0%, 30% { background-color: color-mix(in srgb, var(--success) 22%, transparent); } 100% { background-color: transparent; } }
+@keyframes u-flash-down { 0%, 30% { background-color: color-mix(in srgb, var(--danger) 18%, transparent); } 100% { background-color: transparent; } }
+.u-flash-up { animation: u-flash-up 4.5s ease-out both; }
+.u-flash-down { animation: u-flash-down 4.5s ease-out both; }
+/* Files dragged over the window. */
+@keyframes u-drop-dash { to { background-position: 40px 0, -40px 100%, 0 -40px, 100% 40px; } }
 .u-fade { animation: u-fade 220ms ease-out both; }
 .u-scale-in { animation: u-scale-in 220ms var(--ease-out) both; }
 .u-grow-y { transform-origin: bottom; animation: u-grow-y 650ms var(--ease-out) both; }

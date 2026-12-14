@@ -6,6 +6,9 @@ type Zone = { el: HTMLElement; accept: string[]; onFiles: (f: DroppedFile[]) => 
 const zones = new Map<number, Zone>();
 let nextId = 1;
 let tauriListening = false;
+/** Files are being dragged somewhere over the window (for the global drop overlay). */
+const dragWatchers = new Set<(on: boolean) => void>();
+const emitDrag = (on: boolean) => dragWatchers.forEach((f) => f(on));
 const ext = (n: string) => n.slice(n.lastIndexOf(".") + 1).toLowerCase();
 
 /** In the desktop app the window receives dropped files with their paths
@@ -24,6 +27,7 @@ function listenTauri() {
     };
     void getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
+      emitDrag(p.type === "enter" || p.type === "over");
       if (p.type === "leave") { hovered?.setOver(false); hovered = undefined; return; }
       const z = zoneAt(p.position.x, p.position.y);
       if (z !== hovered) { hovered?.setOver(false); z?.setOver(true); hovered = z; }
@@ -75,6 +79,33 @@ export function useDropZone<T extends HTMLElement>(accept: string[], onFiles: (f
     };
   }, [el, accept.join(",")]);
   return { ref, over };
+}
+
+/** True while files are dragged over the window (desktop app or browser). */
+export function useWindowFileDrag() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    dragWatchers.add(setOn);
+    listenTauri();
+    let depth = 0;
+    const files = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    const enter = (e: DragEvent) => { if (files(e)) { depth++; setOn(true); } };
+    const leave = (e: DragEvent) => { if (files(e) && --depth <= 0) { depth = 0; setOn(false); } };
+    const over = (e: DragEvent) => { if (files(e)) e.preventDefault(); }; // no "open the file in the window"
+    const drop = (e: DragEvent) => { if (files(e)) e.preventDefault(); depth = 0; setOn(false); };
+    window.addEventListener("dragenter", enter);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      dragWatchers.delete(setOn);
+      window.removeEventListener("dragenter", enter);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
+  }, []);
+  return on;
 }
 
 /** Overlay shown on a card while files are dragged over it. */

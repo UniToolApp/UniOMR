@@ -13,8 +13,19 @@ export function useRoute(): string[] {
   return route;
 }
 
+/** A page with unsaved edits can hold navigation until the user agrees. */
+type Blocker = (go: () => void) => void;
+let blocker: Blocker | null = null;
+export const getLeaveBlocker = () => blocker;
+export const setLeaveBlocker = (b: Blocker | null) => { blocker = b; };
+/** Run `go` (a navigation, a tab switch…) now, or once unsaved edits may be dropped. */
+export function requestLeave(go: () => void) {
+  if (blocker) blocker(go);
+  else go();
+}
+
 export function navigate(path: string) {
-  window.location.hash = path.startsWith("/") ? path : `/${path}`;
+  requestLeave(() => { window.location.hash = path.startsWith("/") ? path : `/${path}`; });
 }
 
 export function hashQuery(): URLSearchParams {

@@ -77,7 +77,7 @@ export function StudentsPage() {
           )}
         </div>
         {list.loading && !list.data ? <TableSkeleton rows={8} cols={5} /> : rows.length === 0 ? (
-          <EmptyState icon={<Users />} title={t("st.empty")} body={t("st.emptyHint")} action={<Button variant="primary" onClick={() => setImporting(true)}><Upload />{t("st.import")}</Button>} />
+          <EmptyState icon={<Users />} title={t("st.empty")} body={t("st.emptyHint")} tip={t("es.st.tip")} action={<Button variant="primary" onClick={() => setImporting(true)}><Upload />{t("st.import")}</Button>} />
         ) : (
           <div className="max-h-[calc(100vh-260px)] overflow-auto">
             <table className="w-full text-[13px]">

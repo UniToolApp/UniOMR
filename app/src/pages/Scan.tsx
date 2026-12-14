@@ -28,6 +28,9 @@ import { navigate } from "@/lib/router";
 import type { Exam, PaperDetail, PaperRow } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
 import { cn } from "@/lib/utils";
+import { useCelebrate } from "@/components/ui/celebrate";
+import { useUnsavedGuard } from "@/lib/guard";
+import { Hint } from "@/components/ui/hint";
 
 const LETTERS = "ABCDE";
 const STATUS_TONE = { pending: "neutral", processed: "success", needs_review: "warning", failed: "danger", approved: "accent" } as const;
@@ -84,6 +87,10 @@ function ScanBoard({ examId }: { examId: number }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [view, setView] = useState<"grid" | "list">("grid");
   const [gridTick, setGridTick] = useState(0);
+  // Drag down the checkboxes to (un)select many sheets at once.
+  const drag = useRef<boolean | null>(null);
+  useEffect(() => { const up = () => { drag.current = null; }; window.addEventListener("pointerup", up); return () => window.removeEventListener("pointerup", up); }, []);
+  const setOne = (id: number, v: boolean) => setSelected((cur) => { if (cur.has(id) === v) return cur; const n = new Set(cur); if (v) n.add(id); else n.delete(id); return n; });
 
   const undo = useUndoDelete();
   const menu = useContextMenu();
@@ -183,7 +190,8 @@ function ScanBoard({ examId }: { examId: number }) {
               <Segmented value={shift} onChange={setShift} options={exam.data!.version_letters.map((v) => ({ value: v, label: xd?.key_by === "shift" ? groupLabel("shift", v, t) : t("grid.form", { v }) }))} />
             </div>
           )}
-          <Button data-shortcut="scan.import" variant="primary" size="lg" onClick={pick} disabled={!!progress}><FileUp />{t("sc.import")}</Button>
+          <Button data-shortcut="scan.import" data-hint="alt" variant="primary" size="lg" onClick={pick} disabled={!!progress}><FileUp />{t("sc.import")}</Button>
+          <Hint id="alt" title="hint.alt.t" text="hint.alt.b" delay={1500} />
           <Button data-shortcut="scan.processAll" onClick={() => process(pending)} disabled={!!progress || !pending.length}><Play />{t("sc.processAll", { n: pending.length })}</Button>
           <Button data-shortcut="scan.retry" onClick={() => process(failed)} disabled={!!progress || !failed.length}><RotateCcw />{t("sc.retryFailed", { n: failed.length })}</Button>
           <span className="flex-1" />
@@ -212,7 +220,7 @@ function ScanBoard({ examId }: { examId: number }) {
           ))}
         </div>
         {papers.loading && !papers.data ? <TableSkeleton rows={6} cols={5} /> : !shown.length ? (
-          <EmptyState icon={<ScanLine />} title={t("sc.empty")} />
+          <EmptyState icon={<ScanLine />} title={t("sc.empty")} tip={t("es.rs.tip")} />
         ) : (
           <div ref={listRef} className="max-h-[calc(100vh-330px)] overflow-auto">
             <table className="w-full text-[13px]">
@@ -225,7 +233,8 @@ function ScanBoard({ examId }: { examId: number }) {
               </thead>
               <tbody className="divide-y divide-border">
                 <VirtualRows items={shown} scrollRef={listRef} colSpan={7} estimate={58}>
-                  {(p) => <PaperLine key={p.id} p={p} examId={examId} checked={selected.has(p.id)} onCheck={(v) => { const n = new Set(selected); if (v) n.add(p.id); else n.delete(p.id); setSelected(n); }}
+                  {(p) => <PaperLine key={p.id} p={p} examId={examId} checked={selected.has(p.id)} onCheck={(v) => setOne(p.id, v)}
+                    onDragStart={() => { const v = !selected.has(p.id); drag.current = v; setOne(p.id, v); }} onDragOver={() => { if (drag.current != null) setOne(p.id, drag.current); }}
                     onMenu={(e) => menu(e, [
                       { heading: p.full_name ?? p.file_name },
                       { label: t("sc.review"), icon: ScanLine, disabled: p.status === "pending" || p.status === "failed", onClick: () => navigate(`/scan/${examId}/review/${p.id}`) },
@@ -251,12 +260,14 @@ function ScanBoard({ examId }: { examId: number }) {
   );
 }
 
-function PaperLine({ p, examId, checked, onCheck, onMenu }: { p: PaperRow; examId: number; checked: boolean; onCheck: (v: boolean) => void; onMenu: (e: React.MouseEvent) => void }) {
+function PaperLine({ p, examId, checked, onCheck, onDragStart, onDragOver, onMenu }: { p: PaperRow; examId: number; checked: boolean; onCheck: (v: boolean) => void;
+  onDragStart: () => void; onDragOver: () => void; onMenu: (e: React.MouseEvent) => void }) {
   const { t } = useI18n();
   const canReview = p.status !== "pending" && p.status !== "failed";
   return (
-    <tr className={cn("transition-colors", checked ? "bg-accent-soft/70" : "hover:bg-surface-2/60")} onContextMenu={onMenu}>
-      <td className="px-3 py-2"><Checkbox aria-label={p.file_name} checked={checked} onChange={onCheck} /></td>
+    <tr className={cn("transition-colors", checked ? "bg-accent-soft/70" : "hover:bg-surface-2/60")} onContextMenu={onMenu} onPointerEnter={onDragOver}>
+      <td className="cursor-pointer select-none px-3 py-2" onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); onDragStart(); }}>
+        <Checkbox aria-label={p.file_name} checked={checked} onChange={onCheck} className="pointer-events-none" /></td>
       <td className="px-3 py-2"><div className="max-w-56 truncate" dir="ltr">{p.file_name}{p.page_index ? ` · p${p.page_index + 1}` : ""}</div>
         <Badge tone={STATUS_TONE[p.status]}>{t(`sc.status.${p.status}` as TKey)}</Badge></td>
       <td className="tabular px-3 py-2 text-muted">{p.sheet_serial ?? "—"}</td>
@@ -288,6 +299,8 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
   const [ver, setVer] = useState("");
   const [busy, setBusy] = useState(false);
   const [debug, setDebug] = useState<{ image: string; rotation: number; alignment_error_mm: number } | null>(null);
+  const celebrate = useCelebrate();
+  useUnsavedGuard(Object.keys(edits).length > 0, t("guard.review"));
   const [zoom, setZoom] = useState(false);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -327,8 +340,13 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
       setEdits({});
       if (approve) {
         toast("success", t("rv.approved"));
-        const next = (await api.scan.list(examId, "needs_review")).find((p) => p.id !== paperId);
+        const left = (await api.scan.list(examId, "needs_review")).filter((p) => p.id !== paperId);
+        const next = left[0];
         navigate(next ? `/scan/${examId}/review/${next.id}` : `/scan/${examId}`);
+        // The last sheet that needed a look: a small moment, and the next step.
+        if (!next) celebrate({ title: t("rv.allDone"), subtitle: t("rv.allDoneSub"), actions: [
+          { label: t("rv.gradeNow"), to: `/scan/${examId}`, primary: true }, { label: t("ex.results"), to: `/results/${examId}` },
+        ] });
       }
     } catch (e) {
       toast("error", (e as Error).message);

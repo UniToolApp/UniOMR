@@ -1,6 +1,6 @@
-import { Archive, ArchiveRestore, BarChart3, Calculator, ClipboardList, Folder, FolderOpen, FolderPlus, Folders, Inbox, Pencil, Copy, FileDown, Plus, ScanLine, Trash2, UserPlus, Wrench, X } from "lucide-react";
+import { CheckCircle2, Archive, ArchiveRestore, BarChart3, Calculator, ClipboardList, Folder, FolderOpen, FolderPlus, Folders, Inbox, Pencil, Copy, FileDown, Plus, ScanLine, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { groupLabel, groupTitle } from "@/lib/groups";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -12,7 +12,9 @@ import { useConfirm } from "@/components/ui/confirm";
 import { useContextMenu } from "@/components/ui/contextmenu";
 import { api, EngineError, saveGenerated } from "@/lib/engine";
 import { useI18n, type TKey } from "@/lib/i18n";
-import { navigate } from "@/lib/router";
+import { navigate, requestLeave } from "@/lib/router";
+import { useUnsavedGuard } from "@/lib/guard";
+import { useOnUndone, useUndo } from "@/lib/undo";
 import type { Exam, ExamFolder, GradeBand, KeyPolicy, KeyQuestion } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
 import { cn, formatDate } from "@/lib/utils";
@@ -108,7 +110,7 @@ function ExamList() {
         </div>
       )}
       {loading && !all ? <TableSkeleton rows={6} cols={6} /> : !all?.length ? (
-        <Card><EmptyState icon={<ClipboardList />} title={t("ex.empty")} body={t("ex.emptyHint")} action={<Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("ex.new")}</Button>} /></Card>
+        <Card><EmptyState icon={<ClipboardList />} title={t("ex.empty")} body={t("ex.emptyHint")} steps={[t("es.ex.1"), t("es.ex.2"), t("es.ex.3")]} tip={t("es.ex.tip")} action={<Button variant="primary" onClick={() => setCreating(true)}><Plus />{t("ex.new")}</Button>} /></Card>
       ) : (
         <Card className="overflow-hidden">
           <table className="w-full text-[13px]">
@@ -311,7 +313,7 @@ function ExamDetail({ id }: { id: number }) {
           <Card key={k} className="px-4 py-3"><div className="text-[12px] text-muted">{t(k)}</div><div className="tabular text-xl font-semibold">{v}</div></Card>
         ))}
       </div>
-      <Segmented<Tab> className="mb-4" value={tab} onChange={setTab} options={(["key", "marking", "students", "print"] as Tab[]).map((v) => ({ value: v, label: t(`ex.tab.${v}` as TKey) }))} />
+      <Segmented<Tab> className="mb-4" value={tab} onChange={(v) => requestLeave(() => setTab(v))} options={(["key", "marking", "students", "print"] as Tab[]).map((v) => ({ value: v, label: t(`ex.tab.${v}` as TKey) }))} />
       {tab === "key" && <KeyEditor exam={exam} onSaved={reload} />}
       {tab === "marking" && <MarkingForm exam={exam} onSaved={(e) => setData(e)} />}
       {tab === "students" && <Enrolment exam={exam} onChanged={reload} />}
@@ -328,11 +330,16 @@ function KeyEditor({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
   const toast = useToast();
   const versions = exam.version_letters?.length ? exam.version_letters : ["A"];
   const [version, setVersion] = useState(versions[0]);
-  const { data } = useAsync(() => api.exams.getKey(exam.id, version), [exam.id, version]);
+  const { data, reload: reloadKey } = useAsync(() => api.exams.getKey(exam.id, version), [exam.id, version]);
   const [key, setKey] = useState<Record<number, KeyRow>>({});
   const [paste, setPaste] = useState("");
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const record = useUndo();
+  useUnsavedGuard(dirty);
+  const saveRef = useCtrlS();
+  useOnUndone(() => { setSavedAt(null); void reloadKey(); });
   useEffect(() => {
     if (data) {
       setKey(Object.fromEntries(data.questions.map((q) => [q.question, { correct: q.correct, marks: q.marks, policy: q.policy ?? "normal" }])));
@@ -364,10 +371,14 @@ function KeyEditor({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
   };
   const save = async () => {
     setBusy(true);
+    // What the key was before, so the save can be undone.
+    const before = Object.fromEntries(data.questions.map((q) => [String(q.question), { correct: q.correct, marks: q.marks, policy: q.policy ?? "normal" }]));
+    const v = version;
     try {
       await api.exams.setKey(exam.id, Object.fromEntries(Object.entries(key)), version);
-      toast("success", t("ex.keySaved"));
       setDirty(false);
+      setSavedAt(Date.now());
+      record(t("ex.keySaved"), async () => { await api.exams.setKey(exam.id, before, v); onSaved(); });
       onSaved();
     } catch (e) {
       toast("error", e instanceof EngineError && e.data ? Object.entries(e.data as Record<string, string>).map(([q, m]) => `${q}: ${m}`).join("; ") : (e as Error).message);
@@ -375,8 +386,10 @@ function KeyEditor({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
       setBusy(false);
     }
   };
+  saveRef.current = dirty && !busy ? save : null;
   const switchVersion = async (v: string) => {
     if (dirty && !(await confirm({ message: t("ex.unsavedKey") }))) return;
+    setDirty(false);
     setVersion(v);
   };
   const corrected = Object.values(key).filter((k) => k.policy !== "normal").length;
@@ -385,7 +398,8 @@ function KeyEditor({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
   return (
     <Card>
       <CardHeader title={versions.length > 1 ? `${t("ex.tab.key")} — ${groupLabel(exam.key_by, version, t)}` : t("ex.tab.key")} description={t("ex.keyHint")}
-        actions={<Button variant="primary" disabled={!dirty || busy} onClick={save}>{busy && <Spinner />}{t("ex.saveKey")}</Button>} />
+        actions={<span className="flex items-center gap-3"><SaveState dirty={dirty} busy={busy} savedAt={savedAt} />
+          <Button variant="primary" disabled={!dirty || busy} onClick={save} title="Ctrl+S">{busy && <Spinner />}{t("ex.saveKey")}</Button></span>} />
       {versions.length > 1 && (
         <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
           <span className="text-[13px] text-muted">{groupTitle(exam.key_by, t)}</span>
@@ -453,28 +467,39 @@ function MarkingForm({ exam, onSaved }: { exam: Exam; onSaved: (e: Exam) => void
   const toast = useToast();
   const [f, setF] = useState({ ...exam });
   const [busy, setBusy] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const record = useUndo();
+  const fields = (x: Exam) => ({
+    name: x.name, exam_date: x.exam_date ?? "", exam_code: x.exam_code, description: x.description,
+    marks_per_question: x.marks_per_question, negative_marking: x.negative_marking, unanswered_policy: x.unanswered_policy,
+    multi_mark_policy: x.multi_mark_policy, allow_negative_total: !!x.allow_negative_total, pass_percentage: x.pass_percentage,
+    grading_scale: x.grading_scale, bonus_marks: x.bonus_marks, versions: x.versions, key_by: x.key_by, academic_year: x.academic_year, term: x.term,
+  });
+  const dirty = JSON.stringify(fields(f)) !== JSON.stringify(fields(exam));
+  useUnsavedGuard(dirty);
+  const saveRef = useCtrlS();
   const save = async () => {
     setBusy(true);
+    const before = fields(exam);
     try {
-      const e = await api.exams.update(exam.id, {
-        name: f.name, exam_date: f.exam_date ?? "", exam_code: f.exam_code, description: f.description,
-        marks_per_question: f.marks_per_question, negative_marking: f.negative_marking, unanswered_policy: f.unanswered_policy,
-        multi_mark_policy: f.multi_mark_policy, allow_negative_total: !!f.allow_negative_total, pass_percentage: f.pass_percentage,
-        grading_scale: f.grading_scale, bonus_marks: f.bonus_marks, versions: f.versions, key_by: f.key_by, academic_year: f.academic_year, term: f.term,
-      });
+      const e = await api.exams.update(exam.id, fields(f));
       onSaved(e);
-      toast("success", t("ex.saved"));
+      setF({ ...e });
+      setSavedAt(Date.now());
+      record(t("ex.saved"), async () => { const back = await api.exams.update(exam.id, before); onSaved(back); setF({ ...back }); });
     } catch (e) {
       toast("error", e instanceof EngineError && e.data ? Object.values(e.data as Record<string, string>).join("; ") : (e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+  saveRef.current = dirty && !busy ? save : null;
   const setBand = (i: number, b: Partial<GradeBand>) => setF({ ...f, grading_scale: f.grading_scale.map((x, j) => (i === j ? { ...x, ...b } : x)) });
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <Card>
-        <CardHeader title={t("ex.tab.marking")} actions={<Button variant="primary" disabled={busy} onClick={save}>{t("common.save")}</Button>} />
+        <CardHeader title={t("ex.tab.marking")} actions={<span className="flex items-center gap-3"><SaveState dirty={dirty} busy={busy} savedAt={savedAt} />
+          <Button variant="primary" disabled={busy || !dirty} onClick={save} title="Ctrl+S">{t("common.save")}</Button></span>} />
         <div className="grid gap-4 p-5 sm:grid-cols-2">
           <Field label={t("ex.name")} className="sm:col-span-2"><Input dir="auto" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label={t("ex.date")}><DateInput value={f.exam_date ?? ""} onChange={(v) => setF({ ...f, exam_date: v })} /></Field>
@@ -643,4 +668,33 @@ function FolderMover({ exam, onMoved }: { exam: Exam; onMoved: (e: Exam) => void
       {folders.data.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
     </Select>
   );
+}
+
+/** "Unsaved changes" / "Saving…" / "Saved ✓" next to a Save button. */
+function SaveState({ dirty, busy, savedAt }: { dirty: boolean; busy: boolean; savedAt: number | null }) {
+  const { t } = useI18n();
+  const [, tick] = useState(0);
+  useEffect(() => { if (!savedAt) return; const h = window.setInterval(() => tick((x) => x + 1), 15000); return () => window.clearInterval(h); }, [savedAt]);
+  if (busy) return <span className="flex items-center gap-1.5 text-[12px] text-muted"><Spinner className="size-3" />{t("save.saving")}</span>;
+  if (dirty) return <span className="u-fade flex items-center gap-1.5 text-[12px] font-medium text-warning"><span className="size-2 animate-pulse rounded-full bg-warning" />{t("save.unsaved")}</span>;
+  if (savedAt) {
+    const s = Math.round((Date.now() - savedAt) / 1000);
+    return <span key={savedAt} className="u-pop flex items-center gap-1 text-[12px] text-success"><CheckCircle2 className="size-3.5" />{s < 20 ? t("save.savedNow") : t("save.savedAgo", { m: Math.max(1, Math.round(s / 60)) })}</span>;
+  }
+  return null;
+}
+
+/** Ctrl+S runs whatever save the form puts in the returned ref. */
+function useCtrlS() {
+  const ref = useRef<(() => unknown) | null>(null);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyS") return;
+      e.preventDefault();
+      void ref.current?.();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
+  return ref;
 }

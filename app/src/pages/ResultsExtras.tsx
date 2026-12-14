@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Badge, Card, CardHeader, Spinner, Switch } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { api, saveGenerated } from "@/lib/engine";
+import { useUndo } from "@/lib/undo";
 import { useI18n, type TKey } from "@/lib/i18n";
 import type { Curve, CurvePreview, KeySuspect, QuestionStat, ResultSummary } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
@@ -36,6 +37,7 @@ export function CurveDialog({ examId, current, onClose, onApplied }: { examId: n
   const [debounced, setDebounced] = useState({ kind, v });
   const [only, setOnly] = useState(true);
   const [busy, setBusy] = useState(false);
+  const record = useUndo();
   useEffect(() => { const h = setTimeout(() => setDebounced({ kind, v }), 180); return () => clearTimeout(h); }, [kind, v]);
   const curve = makeCurve(debounced.kind, debounced.v);
   const pv = useAsync<CurvePreview>(() => api.results.curvePreview(examId, curve), [examId, debounced.kind, debounced.v]);
@@ -44,7 +46,8 @@ export function CurveDialog({ examId, current, onClose, onApplied }: { examId: n
     setBusy(true);
     try {
       await api.results.curveSet(examId, c);
-      toast("success", t(c ? "cv.applied" : "cv.removed"));
+      const was = current ?? null;
+      record(t(c ? "cv.applied" : "cv.removed"), async () => { await api.results.curveSet(examId, was); });
       onApplied();
       onClose();
     } catch (e) { toast("error", (e as Error).message); } finally { setBusy(false); }
@@ -154,14 +157,19 @@ export function KeySuspectBanner({ examId, versions, onChanged }: { examId: numb
   const sus = useAsync<KeySuspect[]>(() => api.results.keySuspects(examId), [examId]);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string>();
+  const record = useUndo();
   const list = (sus.data ?? []).filter((s) => !hidden.has(`${s.version}:${s.question}`));
   if (!list.length) return null;
   const fix = async (s: KeySuspect, how: "letter" | "everyone") => {
     const id = `${s.version}:${s.question}`;
     setBusy(id);
     try {
+      const before = (await api.exams.getKey(examId, s.version)).questions.find((q) => q.question === s.question);
       await api.exams.setKey(examId, { [String(s.question)]: how === "letter" ? s.letter : { policy: "everyone" } }, s.version);
-      toast("success", t("ks.fixed", { q: s.question }));
+      if (before) record(t("ks.fixed", { q: s.question }), async () => {
+        await api.exams.setKey(examId, { [String(s.question)]: { correct: before.correct, marks: before.marks, policy: before.policy ?? "normal" } }, s.version);
+      });
+      else toast("success", t("ks.fixed", { q: s.question }));
       sus.reload();
       onChanged();
     } catch (e) { toast("error", (e as Error).message); } finally { setBusy(undefined); }
