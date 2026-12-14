@@ -178,7 +178,18 @@ def _find_marker_candidates(gray: np.ndarray, layout: dict) -> tuple[list[Marker
     thr, _ = cv2.threshold(np.concatenate([b.ravel() for b in blurs])[None, :], 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
     for (x0, y0, _), blur in zip(windows, blurs):
         _, binary = cv2.threshold(blur, thr, 255, cv2.THRESH_BINARY_INV)
-        cands.extend(_marker_blobs(binary, x0, y0, exp_side))
+        found = _marker_blobs(binary, x0, y0, exp_side)
+        if not found:
+            # A phone photo (perspective, blur, a shadow over one corner) can
+            # thin a marker's edge until the threshold breaks the ring. Look
+            # again with this window's own threshold and the small gaps closed.
+            _, own = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+            k = max(3, int(exp_side * 0.12)) | 1
+            for b in (binary, own):
+                found = _marker_blobs(cv2.morphologyEx(b, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k))), x0, y0, exp_side)
+                if found:
+                    break
+        cands.extend(found)
     return cands, ppm
 
 
@@ -252,6 +263,7 @@ SCREEN_OK = 0.45
 # ECC refinement is off: the per-region (and per-strip) template matching
 # below is both more accurate on old sheets and ~3x faster. Kept for tests.
 ECC_LEVELS: tuple = ()  # e.g. ((0.15, 50), (0.3, 30)): (scale, iterations)
+RETRY_MATCH = 0.30  # below this an imported sheet is aligned again, more finely
 TILE_MM = 40.0  # tall regions are aligned in strips of about this height
 ECC_MOTION = cv2.MOTION_HOMOGRAPHY  # low-resolution match score that accepts a candidate
 
@@ -316,12 +328,32 @@ def _near(Ha: np.ndarray, Hb: np.ndarray, shape: tuple) -> bool:
     return float(np.abs(a - b).max()) < 0.02 * max(h, w)
 
 
-def _ecc_refine(gray: np.ndarray, ref: dict, Hm: np.ndarray, size: tuple, ppm: float) -> tuple[np.ndarray, np.ndarray]:
+def _plausible(Hh: np.ndarray, A3: np.ndarray, shape: tuple) -> bool:
+    """Is a homography a believable view of the same page as the similarity
+    ``A3`` (a camera at an angle), rather than a degenerate fit? The page
+    corners may move (perspective) but the page keeps its size and stays
+    convex."""
+    if _near(Hh, A3, shape):
+        return True
+    h, w = shape[:2]
+    pts = np.float32([[0, 0], [w, 0], [w, h], [0, h]]).reshape(-1, 1, 2)
+    a = cv2.perspectiveTransform(pts, A3.astype(np.float64)).reshape(-1, 2)
+    b = cv2.perspectiveTransform(pts, Hh.astype(np.float64)).reshape(-1, 2)
+    if float(np.abs(a - b).max()) > 0.2 * max(h, w):
+        return False
+    area = lambda q: 0.5 * abs(float(np.dot(q[:, 0], np.roll(q[:, 1], 1)) - np.dot(q[:, 1], np.roll(q[:, 0], 1))))  # noqa: E731
+    if not 0.7 < area(b) / max(area(a), 1e-6) < 1.4:
+        return False
+    return bool(cv2.isContourConvex(b.astype(np.float32).reshape(-1, 1, 2)))
+
+
+def _ecc_refine(gray: np.ndarray, ref: dict, Hm: np.ndarray, size: tuple, ppm: float, levels: tuple | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Refine ``Hm`` by ECC on small, lighting-normalised images (coarse to
     fine), then warp the full-resolution scan once."""
     warp = np.eye(3, dtype=np.float64)
     try:
-        for f, iters in ECC_LEVELS:
+        levels = ECC_LEVELS if levels is None else levels
+        for f, iters in levels:
             key = f"ecc_tmpl_{f}"
             if key not in ref:
                 ref[key] = cv2.resize(ref["canon_norm"], None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
@@ -338,7 +370,7 @@ def _ecc_refine(gray: np.ndarray, ref: dict, Hm: np.ndarray, size: tuple, ppm: f
                                             (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, iters, 1e-5), None, 3)
                 w = np.vstack([w, [0, 0, 1]])
             warp = np.linalg.inv(S) @ w.astype(np.float64) @ S
-        if ECC_LEVELS and np.abs(warp[:2, 2]).max() < 4 * ppm:  # ignore implausible refinements
+        if levels and np.abs(warp[:2, 2]).max() < 4 * ppm:  # ignore implausible refinements
             Hm = np.linalg.inv(warp) @ Hm
     except cv2.error:
         pass
@@ -395,7 +427,10 @@ def align_reference(gray: np.ndarray, layout: dict, ppm: float = PX_PER_MM) -> A
             A3 = np.vstack([A, [0, 0, 1]])
             keep = amask.ravel().astype(bool)
             Hh, _ = cv2.findHomography(src[keep], dst[keep], cv2.RANSAC, 3.0, maxIters=2000, confidence=0.999)
-            for cand in ([Hh] if Hh is not None and _near(Hh, A3, small.shape) else []) + [A3]:
+            # A phone photo is a true perspective view: then the homography
+            # is far from the similarity and must still be tried. Both are
+            # screened against the blank, so a skewed lock-on loses anyway.
+            for cand in ([Hh] if Hh is not None and _plausible(Hh, A3, small.shape) else []) + [A3]:
                 sc = screen(cand)
                 if best is None or sc[0] > best[0]:
                     best = sc
@@ -668,6 +703,35 @@ def fill_ratios(norm: np.ndarray, cx_mm: np.ndarray, cy_mm: np.ndarray, r_mm: np
     return out
 
 
+def mean_levels(norm: np.ndarray, cx_mm: np.ndarray, cy_mm: np.ndarray, r_mm: np.ndarray, inner: float,
+                ppm: float = PX_PER_MM) -> np.ndarray:
+    """Mean grey level inside each bubble (0 black .. 255 paper)."""
+    out = np.zeros(len(cx_mm), np.float64)
+    H, W = norm.shape
+    for idx, oy, ox in _disk_groups(r_mm, inner, ppm):
+        ys = np.clip(np.round(cy_mm[idx] * ppm).astype(int)[:, None] + oy[None, :], 0, H - 1)
+        xs = np.clip(np.round(cx_mm[idx] * ppm).astype(int)[:, None] + ox[None, :], 0, W - 1)
+        out[idx] = norm[ys, xs].mean(axis=1, dtype=np.float32)
+    return out
+
+
+def faint_marks(levels: np.ndarray, fills: np.ndarray, p: "ReadParams") -> np.ndarray:
+    """Bubbles too light to count as filled at the fixed darkness level, yet
+    clearly darker than this sheet's own empty bubbles: a faint pencil mark
+    (or an erasure) a person should look at. Compared with the empty bubbles
+    of the same sheet, so paper, printing and lighting cancel out."""
+    empty = levels[fills < 0.02]
+    if empty.size < 8:
+        return np.zeros(levels.shape, bool)
+    med = float(np.median(empty))
+    mad = float(np.median(np.abs(empty - med))) * 1.4826
+    return (fills < p.empty_threshold) & (med - levels > max(FAINT_MIN_LEVELS, 6.0 * mad))
+
+
+FAINT_MIN_LEVELS = 16.0
+LIGHTER_SHARE = 0.62  # a mark below this share of the student's usual darkness is checked  # grey levels darker than the empty bubbles
+
+
 def mean_darknesses(norm: np.ndarray, base: np.ndarray, cx_mm: np.ndarray, cy_mm: np.ndarray, r_mm: np.ndarray, inner: float,
                     dx: np.ndarray, dy: np.ndarray, ppm: float = PX_PER_MM) -> np.ndarray:
     """``mean_darkness`` for many bubbles at once."""
@@ -878,7 +942,23 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
     # outline search assumes UniOMR's own circle geometry, so skip it there.
     match = None
     if reference:
-        offsets, match, tiles = reference_offsets(norm, _reference(layout, PX_PER_MM)["canon_norm"], layout)
+        ref = _reference(layout, PX_PER_MM)
+        offsets, match, tiles = reference_offsets(norm, ref["canon_norm"], layout)
+        if match < RETRY_MATCH:
+            # A weak fit (typically a phone photo: perspective, a bent page,
+            # lens curvature): refine the whole-page transform by ECC against
+            # the blank and keep it if the regions then match better.
+            try:
+                w2, H2 = _ecc_refine(gray, ref, al.homography, (al.warped.shape[1], al.warped.shape[0]), PX_PER_MM,
+                                     levels=((0.15, 60), (0.3, 40), (0.6, 25)))
+                n2 = normalise_illumination(w2)
+                o2, m2, t2 = reference_offsets(n2, ref["canon_norm"], layout)
+                if m2 > match + 0.02:
+                    al = AlignResult(w2, H2, al.rotation, al.residual_mm, al.markers)
+                    norm, offsets, match, tiles = n2, o2, m2, t2
+                    al.markers["refined"] = True
+            except (cv2.error, np.linalg.LinAlgError):
+                pass
         al.markers["match"] = match
     else:
         offsets, tiles = refine_offsets(norm, layout), {}
@@ -954,6 +1034,11 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
         ratios = values[i : i + len(q["options"])]
         i += len(q["options"])
         c = classify(ratios, p, typical)
+        if not reference and c["flag"] == "ok" and typical and max(ratios) < LIGHTER_SHARE * typical and c.get("note") != "erasure_ignored":
+            # Far lighter than this student's own marks on this sheet: a faint
+            # or half mark, or one rubbed out. Read it, but ask a person.
+            c["confidence"] = min(c["confidence"], 0.45)
+            c.setdefault("note", "lighter_than_usual")
         if reference and c["flag"] == "ok" and max(ratios) < 0.8 and c.get("note") != "erasure_ignored":
             # Much lighter than this student's other marks (scores are relative
             # to the sheet's own marks): possibly an erasure left behind.
@@ -975,6 +1060,18 @@ def read_sheet(source: Any, layout: dict, params: ReadParams | dict | None = Non
                 **({"note": c["note"]} if "note" in c else {}),
             }
         )
+
+    if not reference and n_answers:
+        faint = faint_marks(mean_levels(norm, (cx + dx)[:n_answers], (cy + dy)[:n_answers], rr[:n_answers], inner), fill[:n_answers], p)
+        j = 0
+        for q, a in zip(layout["answers"], answers):
+            k = len(q["options"])
+            hit = [o for o in range(k) if faint[j + o]]
+            j += k
+            if hit and a["flag"] == "blank":
+                # Looks blank at the usual darkness, but a light mark is there.
+                a.update(flag="ambiguous", candidate="".join(CANONICAL[o] for o in hit), needs_review=True,
+                         confidence=min(a["confidence"], 0.3), note="faint_mark")
 
     ids = {}
     for f in layout["id_fields"]:
@@ -1119,3 +1216,37 @@ def debug_overlay(result: dict, layout: dict) -> bytes:
             cv2.circle(img, (int(o["cx"] * PX_PER_MM), int(o["cy"] * PX_PER_MM)), int(o["r"] * PX_PER_MM) + 2, col, 2)
     ok, buf = cv2.imencode(".png", img)
     return buf.tobytes()
+
+
+# ----------------------------------------------------------------- photo check
+def _sharpness(norm: np.ndarray) -> float:
+    """Edge contrast of the printed lines: the 95th percentile of the gradient
+    magnitude on the aligned, lighting-flattened page (high = sharp)."""
+    g = cv2.GaussianBlur(norm, (3, 3), 0).astype(np.float32)
+    mag = cv2.magnitude(cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3))
+    return float(np.percentile(mag, 99.5))
+
+
+def photo_check(source: Any, layout: dict, ppm: float = PX_PER_MM) -> dict:
+    """Quick check of one photo as it arrives from a phone: is the whole sheet
+    in it, lined up, sharp and lit well enough to read? Runs the real reader,
+    so what passes here reads the same way later. Returns ``{"ok", "issue"}``
+    with issue one of ``no_sheet``, ``misaligned``, ``blurry``, ``dark``."""
+    try:
+        r = read_sheet(source, layout, debug=True)
+    except SheetReadError as exc:
+        return {"ok": False, "issue": "no_sheet", "code": exc.code}
+    page, norm = r["_warped"], r["_norm"]
+    out: dict = {"ok": True, "issue": None, "sharpness": round(_sharpness(norm), 1),
+                 "brightness": round(float(np.percentile(page, 90)), 1), "match": r["markers"].get("match")}
+    if any(w["code"] == "alignment_poor" for w in r["warnings"]):
+        return {**out, "ok": False, "issue": "misaligned"}
+    if out["brightness"] < PHOTO_MIN_BRIGHTNESS:
+        return {**out, "ok": False, "issue": "dark"}
+    if out["sharpness"] < PHOTO_MIN_SHARPNESS:
+        return {**out, "ok": False, "issue": "blurry"}
+    return out
+
+
+PHOTO_MIN_BRIGHTNESS = 70.0
+PHOTO_MIN_SHARPNESS = 80.0

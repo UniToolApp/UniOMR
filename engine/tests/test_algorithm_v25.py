@@ -174,6 +174,11 @@ def test_phone_upload_arrives_as_scan(env):
         body = cv2.imencode(".jpg", img)[1].tobytes()
         r = json.loads(urllib.request.urlopen(urllib.request.Request(base + "/up?name=p1.jpg", data=body, method="POST")).read())
         assert r["ok"] and r["added"] == 1 and r["count"] == 1
+        # A photo without the sheet is turned back at once (retake), unless sent anyway.
+        blank = cv2.imencode(".jpg", np.full((1600, 1200), 235, np.uint8))[1].tobytes()
+        r = json.loads(urllib.request.urlopen(urllib.request.Request(base + "/up?name=x.jpg", data=blank, method="POST")).read())
+        assert not r["ok"] and r["issue"] == "no_sheet" and r["count"] == 1
+        assert "IBM" not in page and urllib.request.urlopen(base + "/font/r").read()[:4] in (b"\x00\x01\x00\x00", b"true", b"OTTO")
         with pytest.raises(urllib.error.HTTPError):
             urllib.request.urlopen(f"http://127.0.0.1:{st['port']}/m/wrong-token")
         s2 = call(svc, "mobile.status")

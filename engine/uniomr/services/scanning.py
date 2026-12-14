@@ -283,6 +283,10 @@ class ScanningMixin:
             exam_version = (vread if vread in ids else None) or kept
         if len(ids) > 1 and not exam_version:
             flags.append("version_missing")
+        if any(w.get("code") == "alignment_poor" for w in result.get("warnings") or []):
+            # The page did not line up well with the sheet: every answer may be
+            # off by a bubble, so a person has to look at this sheet itself.
+            flags.append("check_alignment")
         if sid_read:  # the layout has a student-ID grid
             if not number:
                 flags.append("student_id_unreadable")
@@ -831,8 +835,11 @@ class GridMixin:
         approved, skipped = [], []
         for r in rows:
             unresolved = self.db.scalar("SELECT COUNT(*) FROM recognized_answers WHERE paper_id = ? AND flag = 'ambiguous' AND final_answer IS NULL", (r["id"],))
+            pflags = json.loads(self.db.scalar("SELECT flags_json FROM scanned_papers WHERE id = ?", (r["id"],)) or "[]")
             if unresolved:
                 skipped.append({"id": r["id"], "reason": "unresolved"})
+            elif "check_alignment" in pflags:
+                skipped.append({"id": r["id"], "reason": "check_alignment"})
             elif not r["student_id"]:
                 skipped.append({"id": r["id"], "reason": "no_student"})
             elif len(group_ids(exam)) > 1 and not r["exam_version"]:

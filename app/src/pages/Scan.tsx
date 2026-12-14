@@ -436,7 +436,7 @@ function Review({ examId, paperId }: { examId: number; paperId: number }) {
               <Input className="tabular" dir="ltr" inputMode="numeric" value={sid} onChange={(e) => setSid(e.target.value)} />
             </div>
             <div className="text-[12px] text-muted">{t("rv.read")}: <span className="tabular">{data.paper.student_number_read ?? "—"}</span>{data.paper.full_name && <> · <span dir="auto" className="font-medium text-fg">{data.paper.full_name}</span></>}</div>
-            <ReadNotes diag={data.paper.diagnostics} hasStudent={!!data.paper.student_id} onPick={(num) => setSid(num)} current={sid} />
+            <ReadNotes diag={data.paper.diagnostics} misaligned={data.paper.flags.includes("check_alignment")} hasStudent={!!data.paper.student_id} onPick={(num) => setSid(num)} current={sid} />
             {(data.paper.version_letters?.length ?? 1) > 1 && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="text-[13px] font-medium">{groupTitle(data.paper.key_by, t)}</span>
@@ -492,15 +492,21 @@ export type { PaperDetail };
 /** What the reader noticed on this sheet: a student number one digit away
  *  from a real student, a light pencil it compensated for, erasures it
  *  ignored, the same sheet scanned before. */
-function ReadNotes({ diag, hasStudent, current, onPick }: { diag: Record<string, unknown> | null; hasStudent: boolean; current: string; onPick: (n: string) => void }) {
+function ReadNotes({ diag, misaligned, hasStudent, current, onPick }: { diag: Record<string, unknown> | null; misaligned: boolean; hasStudent: boolean; current: string; onPick: (n: string) => void }) {
   const { t } = useI18n();
   if (!diag) return null;
+  const alignNote = misaligned && (
+    <div className="flex gap-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[12.5px] text-danger">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0" /><span>{t("rv.checkAlignment")}</span>
+    </div>
+  );
   const sug = diag.id_suggestion as IdSuggestion | null | undefined;
   const cal = diag.calibration as { lenient?: boolean; scale?: number } | null | undefined;
   const erasures = Number(diag.erasures ?? 0);
   const dup = diag.duplicate_of as number | undefined;
   return (
     <div className="space-y-1.5">
+      {alignNote}
       {sug && !hasStudent && current !== sug.student_number && (
         <button type="button" onClick={() => onPick(sug.student_number)}
           className="u-pop flex w-full items-center gap-2 rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-start text-[12.5px] text-accent-strong hover:bg-accent/15">

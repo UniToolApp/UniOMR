@@ -1,5 +1,7 @@
 // Strings for phases 4-8 (students, examinations, scanning, results, reports).
 export const enMore = {
+  "flag.check_alignment": "Check the alignment",
+  "rv.checkAlignment": "This sheet did not line up well with the layout, so every answer could be off by a bubble. Compare the circles with the photo before approving; bulk approval skips this sheet.",
   "live.reading": "Reading",
   "mob.button": "Phone",
   "mob.title": "Use your phone as a scanner",
@@ -998,6 +1000,8 @@ export const enMore = {
 };
 
 export const arMore: typeof enMore = {
+  "flag.check_alignment": "تحقق من المحاذاة",
+  "rv.checkAlignment": "الورقة ما تطابقت زين ويا التصميم، فممكن كل الإجابات تكون مزاحة بدائرة. قارن الدوائر ويا الصورة قبل الاعتماد. «اعتماد الكل» ما يعتمد هالورقة.",
   "live.reading": "تتقرأ الآن",
   "mob.button": "الموبايل",
   "mob.title": "استخدم موبايلك كسكانر",
