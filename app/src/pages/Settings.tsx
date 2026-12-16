@@ -11,6 +11,7 @@ import { useAsync } from "@/lib/useAsync";
 import { RecognitionSettings } from "./Recognition";
 import { NavSettings } from "./NavSettings";
 import { startTour } from "@/components/shell/Tour";
+import { LicenseCard } from "@/components/shell/LicenseGate";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 export function SettingsPage() {
@@ -121,6 +122,8 @@ export function SettingsPage() {
           <CardHeader title={t("set.keys")} description={t("set.keysHint")}
             actions={<Button onClick={() => window.dispatchEvent(new Event("uniomr:shortcuts"))}><Keyboard />{t("set.keysOpen")}</Button>} />
         </Card>
+
+        <LicenseCard />
 
         <Card>
           <CardHeader title={t("set.data")} />

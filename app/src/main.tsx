@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import { App } from "./App";
+import { LicenseGate, LicenseReminder } from "./components/shell/LicenseGate";
 import { CrashGuard } from "./components/shell/CrashGuard";
 import { I18nProvider } from "./lib/i18n";
 import { ThemeProvider } from "./lib/theme";
@@ -45,7 +46,10 @@ createRoot(document.getElementById("root")!).render(
             <CelebrateProvider>
               <JobProvider>
                 <ContextMenuProvider>
-                  <App />
+                  <LicenseGate>
+                    <App />
+                    <LicenseReminder />
+                  </LicenseGate>
                 </ContextMenuProvider>
               </JobProvider>
             </CelebrateProvider>
