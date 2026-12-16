@@ -631,20 +631,27 @@ function PrintPanel({ exam }: { exam: Exam }) {
   const [copies, setCopies] = useState(Math.max(1, exam.enrolled || 1));
   const [numbered, setNumbered] = useState(true);
   const [version, setVersion] = useState("");
+  const [personal, setPersonal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string>();
   return (
     <Card className="max-w-2xl">
       <CardHeader title={t("ex.tab.print")} description={t("ex.printHint")} />
       <div className="space-y-4 p-5 text-[13px]">
-        <Field label={t("exp.copies")}><NumberInput className="h-9 w-32" value={copies} min={1} max={5000} step={1} onChange={(v) => setCopies(Math.max(1, Math.min(5000, Math.round(v))))} /></Field>
+        <div className="rounded-lg border border-border p-3">
+          <Switch label={t("exp.personal")} checked={personal} onChange={setPersonal} />
+          <p className="mt-1.5 text-[12px] text-muted">{personal
+            ? (exam.enrolled ? t("exp.personalOn", { n: exam.enrolled }) : t("exp.personalNone"))
+            : t("exp.personalHint")}</p>
+        </div>
+        {!personal && <Field label={t("exp.copies")}><NumberInput className="h-9 w-32" value={copies} min={1} max={5000} step={1} onChange={(v) => setCopies(Math.max(1, Math.min(5000, Math.round(v))))} /></Field>}
         <Switch label={t("exp.numbered")} checked={numbered} onChange={setNumbered} />
         <PrintVersionPicker letters={exam.sheet_versions ?? []} value={version} onChange={setVersion} />
         <p className="text-muted">{t("exp.printHint")}</p>
-        <Button variant="primary" disabled={busy} onClick={async () => {
+        <Button variant="primary" disabled={busy || (personal && !exam.enrolled)} onClick={async () => {
           setBusy(true);
           try {
-            const r = await saveGenerated((o) => api.exams.exportSheets({ id: exam.id, copies, numbered, version, ...o }), `${exam.name}.pdf`, "pdf", "application/pdf");
+            const r = await saveGenerated((o) => api.exams.exportSheets({ id: exam.id, copies, numbered, version, personal, ...o }), `${exam.name}.pdf`, "pdf", "application/pdf");
             if (r) setDone(r.path);
           } catch (e) { toast("error", e instanceof EngineError && e.code === "imported_sheet" ? t("imp.cannotPrint") : (e as Error).message); } finally { setBusy(false); }
         }}>{busy ? <Spinner /> : <FileDown />}{t("exp.go")}</Button>

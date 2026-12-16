@@ -402,9 +402,14 @@ class ExamsMixin:
 
     # ---------------------------------------------------------------- printing
     def exams_export_sheets(self, id: int, copies: int = 1, numbered: bool = True, out_path: str | None = None,
-                            return_data: bool = False, version: str = "") -> dict:
+                            return_data: bool = False, version: str = "", personal: bool = False,
+                            student_ids: list[int] | None = None) -> dict:
         """Print sheets with the exam's *locked* layout (immune to later
-        template edits). The header shows the exam name and date."""
+        template edits). The header shows the exam name and date.
+
+        ``personal``: one sheet per student of the exam (or ``student_ids``),
+        with the name printed and the student number already shaded, sorted
+        by name; ``copies`` is then ignored."""
         row = self._exam_row(id)
         lay = self.db.one("SELECT * FROM sheet_layouts WHERE id = ?", (row["layout_ref"],))
         if is_imported(json.loads(lay["design_json"])):
@@ -413,6 +418,17 @@ class ExamsMixin:
         design["header"]["exam_title"] = design["header"]["exam_title"] or row["name"]
         if row["exam_date"]:
             design["header"]["exam_date"] = row["exam_date"]
+        students = None
+        if personal:
+            if student_ids:
+                ids = [int(s) for s in student_ids]
+                students = self.db.all(f"SELECT * FROM students WHERE id IN ({','.join('?' * len(ids))}) ORDER BY full_name", tuple(ids))
+            else:
+                students = self.db.all("""SELECT s.* FROM exam_students es JOIN students s ON s.id = es.student_id
+                                          WHERE es.exam_id = ? ORDER BY s.full_name""", (row["id"],))
+            if not students:
+                raise ServiceError("no_students", "Add this exam's students first (import them from Excel)")
+            copies = len(students)
         copies = int(copies)
         if not 1 <= copies <= 5000:
             raise ServiceError("validation", "Copies must be between 1 and 5000")
@@ -422,7 +438,7 @@ class ExamsMixin:
             serial_start = (last or 0) + 1
         try:
             pdf, layout = render_pdf(design, self.profile_get(include_logo=False), self._logo_path(), copies, serial_start,  # type: ignore[attr-defined]
-                                     version=str(version or ""))
+                                     version=str(version or ""), students=students)
         except SheetRenderError as exc:
             raise ServiceError("render", str(exc)) from exc
         if layout["layout_id"] != lay["layout_id"]:  # pragma: no cover - guarded by design

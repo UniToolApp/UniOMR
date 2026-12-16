@@ -17,6 +17,7 @@ Ink rules that protect recognition accuracy:
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 from typing import Any
 
@@ -281,7 +282,11 @@ def _frame(p: _Page, design: dict, x: float, y: float, w: float, h: float, radiu
         p.rect(x, y, w, h, radius=rad)
 
 
-def _info_field(p: _Page, block: dict, design: dict) -> None:
+# Info fields filled in on a personal sheet, and the student's key for each.
+PERSONAL_FIELDS = {"student_name": "full_name", "department": "department", "stage": "stage", "section": "section"}
+
+
+def _info_field(p: _Page, block: dict, design: dict, student: dict | None = None) -> None:
     rtl = design["header"]["direction"] == "rtl"
     c = p.c
     # The writing box is always drawn (students need it), only styled.
@@ -293,6 +298,27 @@ def _info_field(p: _Page, block: dict, design: dict) -> None:
         p.text(label, block["x"] + block["w"] - 1.5, block["y"] + 1.2 + size * 0.352778, FONT_SEMIBOLD, size, "right")
     else:
         p.text(label, block["x"] + 1.5, block["y"] + 1.2 + size * 0.352778, FONT_SEMIBOLD, size, "left")
+    value = str((student or {}).get(PERSONAL_FIELDS.get(block.get("key", ""), ""), "") or "").strip()
+    if value:
+        # Printed where the student would write, under the label.
+        top = block["y"] + 1.2 + size * 0.352778 + 0.6
+        room = block["y"] + block["h"] - top
+        vs = min(10.0, max(5.0, room / 0.352778 * 0.72))
+        while vs > 5.0 and width(value, FONT_BOLD, vs) > (block["w"] - 4) * mm:
+            vs -= 0.25
+        c.setFillColor(INK)
+        p.text_mid(value, block["x"] + block["w"] / 2, top + room / 2, FONT_BOLD, vs, "center")
+
+
+def personal_id(student: dict, digits: int) -> str:
+    """The student's number as the ID grid's digits (leading zeros added;
+    the reader matches numbers with or without them)."""
+    num = re.sub(r"\s+", "", str(student.get("student_number", "")))
+    if not num.isdigit():
+        raise SheetRenderError(f"Student number '{num}' is not only digits")
+    if len(num) > digits:
+        raise SheetRenderError(f"Student number '{num}' is longer than the sheet's {digits}-digit ID grid")
+    return num.zfill(digits)
 
 
 def _bubble(p: _Page, cx: float, cy: float, r: float, label: str) -> None:
@@ -335,7 +361,7 @@ def _answers(p: _Page, layout: dict, block: dict, design: dict) -> None:
             p.text_mid(hl["label"], hl["x"], hl["y"], FONT_BOLD, 7.5, "center")
 
 
-def _id_grid(p: _Page, layout: dict, block: dict, design: dict) -> None:
+def _id_grid(p: _Page, layout: dict, block: dict, design: dict, student: dict | None = None) -> None:
     c = p.c
     field = next(f for f in layout["id_fields"] if f["block"] == block["id"])
     rect = next(r for r in layout["blocks"] if r["id"] == block["id"])
@@ -347,14 +373,22 @@ def _id_grid(p: _Page, layout: dict, block: dict, design: dict) -> None:
     c.setFillColor(_title_ink(design))
     tx, ty = field["title_anchor"]
     p.text_mid(title, tx, ty, FONT_SEMIBOLD, tsize, "center")
-    for col in field["columns"]:
+    filled = personal_id(student, len(field["columns"])) if student and field["kind"] == "student_id" else ""
+    for j, col in enumerate(field["columns"]):
         if "write_box" in col:
             bx, by, bw, bh = col["write_box"]
             c.setStrokeColor(FRAME)
             c.setLineWidth(0.5)
             p.rect(bx, by, bw, bh, radius=0.8 if design["style"]["rounded"] else 0.0)
+            if filled:
+                c.setFillColor(INK)
+                p.text_mid(filled[j], bx + bw / 2, by + bh / 2, FONT_BOLD, min(9.0, bh / 0.352778 * 0.7), "center")
         for o in col["options"]:
             _bubble(p, o["cx"], o["cy"], o["r"], o["value"])
+            if filled and o["value"] == filled[j]:
+                # Shaded like a student's mark, so the reader identifies the sheet.
+                c.setFillColor(INK)
+                c.circle(p.X(o["cx"]), p.Y(o["cy"]), o["r"] * mm, stroke=0, fill=1)
 
 
 def _qr(p: _Page, layout: dict, block: dict, payload: str, serial: int) -> None:
@@ -549,7 +583,7 @@ def _footer(p: _Page, design: dict, layout: dict, profile: dict) -> None:
 
 # --------------------------------------------------------------------- entry
 def draw_sheet(c: rl_canvas.Canvas, design: dict, layout: dict, profile: dict, logo_path: Path | None, serial: int = 0,
-               version: str = "") -> None:
+               version: str = "", student: dict | None = None) -> None:
     W, H = layout["page"]["width"], layout["page"]["height"]
     c.setPageSize((W * mm, H * mm))
     p = _Page(c, H)
@@ -558,11 +592,11 @@ def draw_sheet(c: rl_canvas.Canvas, design: dict, layout: dict, profile: dict, l
     for b in design["blocks"]:
         t = b["type"]
         if t == "info_field":
-            _info_field(p, b, design)
+            _info_field(p, b, design, student)
         elif t == "answers":
             _answers(p, layout, b, design)
         elif t == "id_grid":
-            _id_grid(p, layout, b, design)
+            _id_grid(p, layout, b, design, student)
         elif t == "qr":
             _qr(p, layout, b, qr_payload(layout["layout_id"], serial), serial)
         elif t == "text":
@@ -583,6 +617,7 @@ def render_pdf(
     template: dict | None = None,
     allow_errors: bool = False,
     version: str = "",
+    students: list[dict] | None = None,
 ) -> tuple[bytes, dict]:
     """Render ``copies`` pages and return ``(pdf_bytes, layout)``.
 
@@ -592,6 +627,10 @@ def render_pdf(
     ``version`` (sheets with an exam-form field): "" leaves the bubbles for the
     student; "A".."D" prints that version already shaded and named; "alternate"
     prints A, B, A, B, ... (for neighbouring seats).
+
+    ``students`` (personal sheets): one page per student instead of
+    ``copies``, with the name and other details printed in the matching
+    fields and the student number already shaded in the ID grid.
     """
     register_fonts()
     design = normalize_design(design)
@@ -599,6 +638,15 @@ def render_pdf(
     if has_errors(issues) and not allow_errors:
         msgs = "; ".join(i["message"] for i in issues if i["level"] == "error")
         raise SheetRenderError(f"Sheet design has errors: {msgs}")
+    if students is not None:
+        if not students:
+            raise SheetRenderError("No students to print personal sheets for")
+        if not any(f["kind"] == "student_id" for f in layout["id_fields"]):
+            raise SheetRenderError("Personal sheets need a student ID grid on the sheet")
+        digits = len(next(f for f in layout["id_fields"] if f["kind"] == "student_id")["columns"])
+        for st in students:  # check every number before drawing anything
+            personal_id(st, digits)
+        copies = len(students)
     if copies < 1 or copies > 5000:
         raise SheetRenderError("Copies must be between 1 and 5000")
     buf = io.BytesIO()
@@ -616,7 +664,7 @@ def render_pdf(
     for i in range(copies):
         serial = serial_start + i if serial_start else 0
         v = letters[i % len(letters)] if version == "alternate" else version
-        draw_sheet(c, design, layout, profile or {}, logo_path, serial, v)
+        draw_sheet(c, design, layout, profile or {}, logo_path, serial, v, students[i] if students else None)
         c.showPage()
     c.save()
     return buf.getvalue(), layout
