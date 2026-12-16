@@ -379,9 +379,11 @@ dialog.u-closing::backdrop { animation: u-fade 150ms ease-in reverse both; }
   content: ""; position: absolute; inset: -3px; border-radius: 12px; padding: 2px; pointer-events: none;
   background: conic-gradient(var(--accent-on-dark, #7fd0a4) var(--u-ring), transparent 0);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-  animation: u-ring 480ms linear forwards;
+  animation: u-press-fill var(--u-press-ms, 750ms) linear forwards;
 }
-@keyframes u-ring { to { --u-ring: 100%; } }
+@keyframes u-press-fill { to { --u-ring: 100%; } }
+/* Holding an item on a touch screen must not open the system callout or select text. */
+.u-press-ring { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 /* Arrange mode: everything jiggles a little (two phases so they don't move in step). */
 .u-jiggle { animation: u-jiggle 260ms ease-in-out infinite alternate; }
 .u-jiggle-b { animation: u-jiggle 260ms ease-in-out -130ms infinite alternate-reverse; }
@@ -451,3 +453,20 @@ dialog.u-closing::backdrop { animation: u-fade 150ms ease-in reverse both; }
 @media (prefers-reduced-motion: reduce) { .key-ink { animation: none } }
 :root[data-motion="reduce"] .key-ink, :root[data-motion="reduce"] .live-bubble, :root[data-motion="reduce"] .live-scanline { animation: none; opacity: 1 }
 :root[data-motion="reduce"] .live-scanline { display: none }
+
+/* ================================================================ lite mode
+   data-perf="lite" on <html> (Settings → Performance, or automatic on weak
+   machines). Turns off what costs the most on an old GPU/CPU: live blur
+   behind glass panels, endless decorative loops, staggered list entrances
+   and repainting backgrounds. Short opacity/transform animations stay. */
+:root[data-perf="lite"] *, :root[data-perf="lite"] *::before, :root[data-perf="lite"] *::after {
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+}
+:root[data-perf="lite"] dialog::backdrop { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+:root[data-perf="lite"] .u-stagger > *,
+:root[data-perf="lite"] .u-float,
+:root[data-perf="lite"] .u-nav-label,
+:root[data-perf="lite"] .u-menu-item,
+:root[data-perf="lite"] .u-skel { animation: none !important; }
+:root[data-perf="lite"] #splash .halo { filter: none; animation: none; opacity: .5; }
+:root[data-perf="lite"] main { background-attachment: scroll !important; }

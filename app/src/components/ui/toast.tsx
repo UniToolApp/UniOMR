@@ -1,5 +1,6 @@
 import { AlertTriangle, Info, X } from "lucide-react";
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+import { play } from "@/lib/sound";
 import { cn } from "@/lib/utils";
 
 type Tone = "success" | "error" | "info";
@@ -23,6 +24,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 200);
   }, []);
   const push = useCallback<Push>((tone, text, opts) => {
+    play(tone === "error" ? "error" : tone === "info" ? "open" : "success");
     const id = Date.now() + Math.random();
     const ms = opts?.duration ?? (opts?.action ? 6000 : tone === "error" ? 7000 : 3500);
     setToasts((t) => [...t.slice(-4), { id, tone, text, action: opts?.action, ms }]);

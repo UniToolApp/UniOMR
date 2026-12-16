@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { calmMotion } from "./perf";
 import { flushSync } from "react-dom";
 
 /** Where the navigation sits and how it looks. Saved on this computer. */
@@ -38,7 +39,7 @@ function load(): NavPrefs {
  *  apply it. Respects "reduce motion". */
 export function withTransition(change: () => void) {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
-  if (!doc.startViewTransition || document.documentElement.dataset.motion === "reduce") {
+  if (!doc.startViewTransition || calmMotion()) {
     change();
     return;
   }

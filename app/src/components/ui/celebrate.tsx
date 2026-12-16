@@ -1,4 +1,5 @@
 import { ArrowLeft } from "lucide-react";
+import { play } from "@/lib/sound";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
@@ -18,7 +19,7 @@ const C = createContext<(c: Celebration) => void>(() => {});
 export function CelebrateProvider({ children }: { children: ReactNode }) {
   const [c, setC] = useState<(Celebration & { key: number }) | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const show = useCallback((x: Celebration) => { setLeaving(false); setC({ ...x, key: Date.now() }); }, []);
+  const show = useCallback((x: Celebration) => { setLeaving(false); setC({ ...x, key: Date.now() }); play("celebrate"); }, []);
   const close = useCallback(() => { setLeaving(true); setTimeout(() => setC(null), 180); }, []);
   useEffect(() => {
     if (!c) return;

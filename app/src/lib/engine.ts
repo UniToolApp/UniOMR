@@ -129,7 +129,7 @@ export const api = {
     keyFromPaper: (id: number, paper_id: number, version?: string) => call<KeyData>("exams.key_from_paper", { id, paper_id, version }),
     enrol: (id: number, p: Record<string, unknown>) => call<Exam & { added: number }>("exams.enrol", { id, ...p }),
     unenrol: (id: number, student_ids: number[]) => call<Exam>("exams.unenrol", { id, student_ids }),
-    exportSheets: (p: { id: number; copies: number; numbered: boolean; out_path?: string; return_data?: boolean; version?: string }) =>
+    exportSheets: (p: { id: number; copies: number; numbered: boolean; out_path?: string; return_data?: boolean; version?: string; personal?: boolean; student_ids?: number[] }) =>
       call<ExportResult>("exams.export_sheets", p),
   },
   scan: {

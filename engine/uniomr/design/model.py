@@ -243,6 +243,10 @@ def normalize_design(d: dict | None) -> dict:
             "font_size": _choice(style.get("font_size"), ("small", "normal", "large"), "normal"),
             # Largest bubble auto-arrange may use ("auto" = as large as fits).
             "bubble_size": _choice(style.get("bubble_size"), ("auto", "small", "medium", "large"), "auto"),
+            # Overall look and its colour (frames, titles, header). Bubbles and
+            # registration marks always stay black, so reading is unaffected.
+            "theme": _choice(style.get("theme"), SHEET_THEMES, "classic"),
+            "color": _choice(style.get("color"), tuple(SHEET_COLORS), "ink"),
         },
         # Last auto-arrange position, reused when elements are switched on/off.
         "preset": _choice(d.get("preset"), ("top", "bottom", "left", "right"), "top"),
@@ -304,4 +308,15 @@ def version_title(language: str) -> str:
 
 
 FRAME_WIDTHS = {"thin": 0.35, "normal": 0.6, "thick": 1.1}
+SHEET_THEMES = ("classic", "modern", "elegant", "minimal", "bold")
+# RGB 0..1. Dark enough to print well in grey on a black-and-white printer.
+SHEET_COLORS = {
+    "ink": (0.12, 0.12, 0.14),
+    "navy": (0.11, 0.23, 0.46),
+    "green": (0.07, 0.38, 0.24),
+    "maroon": (0.50, 0.11, 0.15),
+    "purple": (0.33, 0.18, 0.52),
+    "teal": (0.03, 0.40, 0.42),
+    "gold": (0.55, 0.40, 0.08),
+}
 FONT_SCALES = {"small": 0.88, "normal": 1.0, "large": 1.15}

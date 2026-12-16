@@ -73,3 +73,26 @@ def test_logo_is_embedded(tmp_path):
     pdf, _ = render_pdf(default_design(20, 4), PROFILE, logo)
     img = rasterise(pdf, 100)
     assert (img < 100).sum() > 2000
+
+
+def test_personal_sheets_print_name_and_read_back_the_student_number():
+    from uniomr.design.arrange import default_design
+    from uniomr.omr.reader import read_sheet
+    from uniomr.pdf.raster import render_page
+    from uniomr.pdf.renderer import SheetRenderError, render_pdf
+    import numpy as np
+    import pytest
+
+    d = default_design(20, 4)
+    students = [{"student_number": "20231234", "full_name": "علي أحمد"}, {"student_number": "77", "full_name": "Sara"}]
+    pdf, layout = render_pdf(d, {}, None, students=students)
+    digits = len(layout["id_fields"][0]["columns"])
+    for i, st in enumerate(students):
+        img = np.array(render_page(pdf, i, 200).convert("L"))
+        r = read_sheet(img, layout)
+        assert r["ids"]["student_id"]["value"] == st["student_number"].zfill(digits)
+        assert all(a["detected"] == "" for a in r["answers"])  # answers still blank
+    with pytest.raises(SheetRenderError):
+        render_pdf(d, {}, None, students=[{"student_number": "12ab", "full_name": "x"}])
+    with pytest.raises(SheetRenderError):
+        render_pdf(d, {}, None, students=[{"student_number": "1" * (digits + 1), "full_name": "x"}])

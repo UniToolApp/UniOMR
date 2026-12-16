@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { play } from "@/lib/sound";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -13,10 +14,11 @@ export function Dialog({ open, onClose, title, children, footer, className }: { 
     if (open) {
       d.classList.remove("u-closing");
       setShown(true);
-      if (!d.open) d.showModal();
+      if (!d.open) { d.showModal(); play("open"); }
       return;
     }
     if (!d.open) return setShown(false);
+    play("close");
     if (document.documentElement.dataset.motion === "reduce") {
       d.close();
       return setShown(false);
