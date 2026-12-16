@@ -12,6 +12,7 @@ import { RecognitionSettings } from "./Recognition";
 import { NavSettings } from "./NavSettings";
 import { startTour } from "@/components/shell/Tour";
 import { LicenseCard } from "@/components/shell/LicenseGate";
+import { getSoundLevel, getSoundVolume, play, setSoundLevel, setSoundVolume } from "@/lib/sound";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 export function SettingsPage() {
@@ -110,6 +111,7 @@ export function SettingsPage() {
             <Field label={t("ux.perf")} hint={t(perf === "auto" ? (lite ? "ux.perfHint.autoLite" : "ux.perfHint.autoFull") : "ux.perfHint")}>
               <Segmented value={perf} onChange={setPerf} options={[{ value: "auto", label: t("ux.perf.auto") }, { value: "lite", label: t("ux.perf.lite") }, { value: "full", label: t("ux.perf.full") }]} />
             </Field>
+            <SoundField />
           </div>
         </Card>
 
@@ -196,5 +198,27 @@ export function SettingsPage() {
         <RecognitionSettings />
       </div>
     </>
+  );
+}
+
+/** Interface sounds: off / soft / full, with a volume. Changing any of these
+ *  plays a short sound so the choice can be heard. */
+function SoundField() {
+  const { t } = useI18n();
+  const [level, setLevel] = useState(getSoundLevel());
+  const [vol, setVol] = useState(getSoundVolume());
+  return (
+    <Field label={t("ux.sound")} hint={t("ux.soundHint")}>
+      <Segmented value={level} onChange={(v) => { setSoundLevel(v); setLevel(v); }}
+        options={[{ value: "off", label: t("ux.sound.off") }, { value: "soft", label: t("ux.sound.soft") }, { value: "full", label: t("ux.sound.full") }]} />
+      {level !== "off" && (
+        <div className="mt-2 flex items-center gap-2">
+          <span className="text-[12px] text-muted">{t("ux.sound.vol")}</span>
+          <input type="range" min={0} max={1} step={0.05} value={vol} className="flex-1 max-w-[200px]"
+            onChange={(e) => { const v = Number(e.target.value); setVol(v); setSoundVolume(v); }}
+            onPointerUp={() => play("nav")} />
+        </div>
+      )}
+    </Field>
   );
 }

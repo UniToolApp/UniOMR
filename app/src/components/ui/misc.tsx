@@ -1,6 +1,7 @@
 import type { HTMLAttributes, ReactNode, Ref } from "react";
 import { Lightbulb } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { play } from "@/lib/sound";
 import { SheetIllustration } from "./motion";
 
 export function Card({ className, ref, ...p }: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement> }) {
@@ -49,6 +50,7 @@ export function Field({ label, htmlFor, error, hint, children, className }: { la
 }
 
 export function Switch({ checked, onChange, label, id }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; id?: string }) {
+  const emit = (v: boolean) => { play("toggle"); onChange(v); };
   return (
     <label htmlFor={id} className="flex cursor-pointer items-center justify-between gap-3 py-1 text-[13px] text-fg">
       <span>{label}</span>
@@ -57,7 +59,7 @@ export function Switch({ checked, onChange, label, id }: { checked: boolean; onC
         type="button"
         role="switch"
         aria-checked={checked}
-        onClick={() => onChange(!checked)}
+        onClick={() => emit(!checked)}
         className={cn(
           "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           checked ? "bg-accent" : "bg-border-strong",

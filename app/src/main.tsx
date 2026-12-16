@@ -8,9 +8,12 @@ import { CrashGuard } from "./components/shell/CrashGuard";
 import { I18nProvider } from "./lib/i18n";
 import { ThemeProvider } from "./lib/theme";
 import { applyPerf } from "./lib/perf";
+import { armSound } from "./lib/sound";
 
 // Lite mode on weak machines, before the first paint (splash included).
 applyPerf();
+// Unlock interface sounds on the first click or keypress.
+armSound();
 
 // Apply the saved accent before the first paint (no colour flash).
 try {
