@@ -23,6 +23,7 @@ import { UpdatesPage } from "./pages/Updates";
 import { StudentsPage } from "./pages/Students";
 import { ExamsPage } from "./pages/Exams";
 import { ScanPage } from "./pages/Scan";
+import { DualScanPage } from "./pages/DualScan";
 import { ReportsPage, ResultsPage } from "./pages/Results";
 
 export function App() {
@@ -69,6 +70,7 @@ function Shell({ route }: { route: string[] }) {
   else if (page === "updates") content = <UpdatesPage />;
   else if (page === "students") content = <StudentsPage />;
   else if (page === "exams") content = <ExamsPage examId={num(1)} />;
+  else if (page === "scan" && route[1] === "dual") content = <DualScanPage a={num(2)} b={num(3)} />;
   else if (page === "scan") content = <ScanPage examId={num(1)} reviewId={route[2] === "review" ? num(3) : undefined} />;
   else if (page === "results") content = <ResultsPage examId={num(1)} />;
   else if (page === "reports") content = <ReportsPage examId={num(1)} />;

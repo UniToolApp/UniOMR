@@ -1,4 +1,4 @@
-import { Copy, Eraser, Pencil, Smartphone, Sparkles, Brain, Users, AlertTriangle, ArrowLeft, Bug, Check, ChevronRight, FileUp, KeyRound, Play, RotateCcw, ScanLine, Trash2, ZoomIn, ZoomOut } from "lucide-react";
+import { Columns2, Copy, Eraser, Pencil, Smartphone, Sparkles, Brain, Users, AlertTriangle, ArrowLeft, Bug, Check, ChevronRight, FileUp, KeyRound, Play, RotateCcw, ScanLine, Trash2, ZoomIn, ZoomOut } from "lucide-react";
 import { groupLabel, groupTitle } from "@/lib/groups";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorPanel } from "@/components/shell/EngineError";
@@ -63,7 +63,10 @@ export function ScanPage({ examId, reviewId }: { examId?: number; reviewId?: num
   if (examId && reviewId) return <Review key={reviewId} examId={examId} paperId={reviewId} />;
   return (
     <>
-      <PageHeader title={t("sc.title")} subtitle={t("sc.subtitle")} actions={<ExamPicker value={examId} base="scan" />} />
+      <PageHeader title={t("sc.title")} subtitle={t("sc.subtitle")} actions={<>
+        {(exams.data?.length ?? 0) > 1 && <Button onClick={() => navigate(`/scan/dual${examId ? `/${examId}` : ""}`)}><Columns2 />{t("dual.button")}</Button>}
+        <ExamPicker value={examId} base="scan" />
+      </>} />
       {examId ? <ScanBoard key={examId} examId={examId} /> : <Spinner />}
     </>
   );
