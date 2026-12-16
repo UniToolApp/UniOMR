@@ -153,6 +153,17 @@ export function useShortcutRuntime(route: string[]) {
     const down = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat) return;
       const t = e.target as HTMLElement;
+      // Escape in a search box: first clears it, then leaves it.
+      if (e.key === "Escape" && t instanceof HTMLInputElement && !t.closest("dialog, [role=dialog], [role=listbox]")
+        && (t.type === "search" || t.dataset.hint === "search" || /\.search$/.test(t.dataset.shortcut ?? ""))) {
+        e.preventDefault();
+        if (t.value) {
+          // Through the native setter so React's onChange sees it.
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(t, "");
+          t.dispatchEvent(new Event("input", { bubbles: true }));
+        } else t.blur();
+        return;
+      }
       const typing = !!t.closest?.("input, textarea, select, [contenteditable=true]");
       if (document.querySelector("dialog[open], [data-block-shortcuts]")) return;
       const combo = comboOf(e);

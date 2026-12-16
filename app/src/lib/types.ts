@@ -36,7 +36,8 @@ export interface Design {
     exam_title: string; academic_year: string; exam_date: string; direction: "rtl" | "ltr";
     text_align: "center" | "start" | "end";
   };
-  style: { frames: boolean; frame_width: "thin" | "normal" | "thick"; rounded: boolean; font_size: "small" | "normal" | "large"; bubble_size: "auto" | "small" | "medium" | "large" };
+  style: { frames: boolean; frame_width: "thin" | "normal" | "thick"; rounded: boolean; font_size: "small" | "normal" | "large"; bubble_size: "auto" | "small" | "medium" | "large";
+    theme?: SheetTheme; color?: SheetColor };
   preset: "top" | "bottom" | "left" | "right";
   footer: { enabled: boolean; text: string; show_contact: boolean; show_layout_id: boolean };
   fiducials: { size: number; inset: number };
@@ -243,3 +244,10 @@ export interface MobileStatus {
   received?: { at: number; name: string; paper_ids: number[]; duplicate: boolean; thumb: string | null }[]; count?: number; phone_online?: boolean;
 }
 export interface Reliability { kr20: number; items: number; students: number; level: "excellent" | "good" | "fair" | "poor" }
+
+export type SheetTheme = "classic" | "modern" | "elegant" | "minimal" | "bold";
+export type SheetColor = "ink" | "navy" | "green" | "maroon" | "purple" | "teal" | "gold";
+/** Same colours as the engine's SHEET_COLORS (for the swatches). */
+export const SHEET_COLORS: Record<SheetColor, string> = {
+  ink: "#1f1f24", navy: "#1c3a75", green: "#12613d", maroon: "#801c26", purple: "#542e85", teal: "#08666b", gold: "#8c6614",
+};

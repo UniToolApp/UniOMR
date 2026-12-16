@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Input, NumberInput, Select } from "@/components/ui/input";
 import { Segmented, Switch } from "@/components/ui/misc";
 import { useI18n, type TKey } from "@/lib/i18n";
-import type { AnswersBlock, Design } from "@/lib/types";
+import { SHEET_COLORS, type AnswersBlock, type Design, type SheetColor, type SheetTheme } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { Section } from "./Panels";
 
 /** Which one-click elements are present (mirrors engine design/arrange.py). */
@@ -125,6 +126,31 @@ export function LookPanel({ design, onChange, onArrange, onChangeArrange }: { de
         </Row>
       </Section>
       <Section title={t("sd.group.look")}>
+        <Row label={t("sd.theme")}>
+          <div role="radiogroup" className="grid grid-cols-3 gap-2">
+            {(["classic", "modern", "elegant", "minimal", "bold"] as SheetTheme[]).map((th) => (
+              <button key={th} type="button" role="radio" aria-checked={(style.theme ?? "classic") === th}
+                onClick={() => setStyle({ theme: th, ...(th !== "classic" && (style.color ?? "ink") === "ink" ? { color: "navy" as SheetColor } : {}) })}
+                className={cn("flex flex-col items-center gap-1 rounded-lg border p-1.5 text-[11.5px] transition-colors",
+                  (style.theme ?? "classic") === th ? "border-accent ring-2 ring-accent/30" : "border-border hover:bg-surface-2")}>
+                <ThemeThumb theme={th} color={th === "classic" ? "#8c9099" : SHEET_COLORS[style.color && style.color !== "ink" ? style.color : "navy"]} />
+                {t(`sd.theme.${th}` as TKey)}
+              </button>
+            ))}
+          </div>
+        </Row>
+        {(style.theme ?? "classic") !== "classic" && (
+          <Row label={t("sd.color")}>
+            <div role="radiogroup" className="flex flex-wrap gap-2">
+              {(Object.keys(SHEET_COLORS) as SheetColor[]).map((c) => (
+                <button key={c} type="button" role="radio" aria-checked={(style.color ?? "ink") === c} title={t(`sd.color.${c}` as TKey)}
+                  onClick={() => setStyle({ color: c })}
+                  className={cn("size-7 rounded-full ring-offset-2 ring-offset-surface transition-shadow", (style.color ?? "ink") === c ? "ring-2 ring-accent" : "hover:ring-2 hover:ring-border-strong")}
+                  style={{ background: SHEET_COLORS[c] }} />
+              ))}
+            </div>
+          </Row>
+        )}
         <Row label={t("sd.bubbleSize")}>
           <Segmented value={bubble} onChange={setBubble}
             options={[{ value: "small", label: t("sd.small") }, { value: "medium", label: t("sd.medium") }, { value: "large", label: t("sd.large") }, { value: "auto", label: t("sd.auto") }]} />
@@ -141,6 +167,25 @@ export function LookPanel({ design, onChange, onArrange, onChangeArrange }: { de
         <Switch label={t("sd.rounded")} checked={style.rounded} onChange={(v) => setStyle({ rounded: v })} />
       </Section>
     </>
+  );
+}
+
+/** A tiny drawing of a sheet in the given look. */
+function ThemeThumb({ theme, color }: { theme: SheetTheme; color: string }) {
+  const band = theme === "modern" || theme === "bold";
+  const box = (x: number, y: number, w: number, h: number) => theme === "minimal"
+    ? <g><line x1={x} y1={y + h} x2={x + w} y2={y + h} stroke={color} strokeWidth="0.8" /><line x1={x} y1={y} x2={x + 6} y2={y} stroke={color} strokeWidth="1.6" /></g>
+    : <g><rect x={x} y={y} width={w} height={h} rx={theme === "modern" ? 2.5 : 1.2} fill="none" stroke={color} strokeWidth={theme === "bold" ? 1.6 : 0.8} />
+      {theme === "elegant" && <rect x={x + 1.2} y={y + 1.2} width={w - 2.4} height={h - 2.4} rx="0.6" fill="none" stroke={color} strokeWidth="0.4" />}</g>;
+  return (
+    <svg viewBox="0 0 48 60" className="h-12 w-auto rounded-sm bg-white shadow-sm" aria-hidden>
+      {band && <rect x="5" y="4" width="38" height="11" rx="2" fill={color} opacity={theme === "bold" ? 0.14 : 0.08} />}
+      <rect x="15" y="6.5" width="18" height="2" rx="1" fill={theme === "classic" ? "#333" : color} />
+      <rect x="18" y="10.5" width="12" height="1.4" rx="0.7" fill="#999" />
+      <line x1="5" y1="17" x2="43" y2="17" stroke={theme === "classic" ? "#bbb" : color} strokeWidth={theme === "bold" ? 1.8 : 0.7} />
+      {box(5, 21, 24, 34)}{box(32, 21, 11, 16)}
+      {[0, 1, 2, 3, 4, 5].map((i) => [0, 1, 2, 3].map((j) => <circle key={`${i}${j}`} cx={10 + j * 4.6} cy={26 + i * 5} r="1.5" fill="none" stroke="#333" strokeWidth="0.5" />))}
+    </svg>
   );
 }
 

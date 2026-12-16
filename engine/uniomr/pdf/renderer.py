@@ -29,7 +29,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas as rl_canvas
 
 from ..design.compiler import FOOTER_H, QR_SERIAL_H, compile_layout, has_errors, zones
-from ..design.model import FONT_SCALES, FRAME_WIDTHS, id_grid_title, info_label, normalize_design, stamp_label, version_title
+from ..design.model import FONT_SCALES, FRAME_WIDTHS, SHEET_COLORS, id_grid_title, info_label, normalize_design, stamp_label, version_title
 from .text import FONT_BOLD, FONT_REGULAR, FONT_SEMIBOLD, draw, has_arabic, register_fonts, width, wrap
 
 INK = Color(0.10, 0.10, 0.12)
@@ -109,6 +109,11 @@ def _header(p: _Page, design: dict, profile: dict, logo_path: Path | None) -> No
     x, y, w, h = zones(design)["header"]
     rtl = hd["direction"] == "rtl"
     c = p.c
+    theme = _theme(design)
+    if theme in ("modern", "bold"):
+        # A very light band behind the header (far lighter than any mark).
+        c.setFillColor(_tint(_accent(design), 0.93 if theme == "modern" else 0.88))
+        p.rect(x, y, w, h, stroke=0, fill=1, radius=2.5 if design["style"]["rounded"] else 0.0)
     logo_w = 0.0
     if hd["show_logo"] and logo_path and Path(logo_path).exists():
         size = h - 2
@@ -180,14 +185,35 @@ def _header(p: _Page, design: dict, profile: dict, logo_path: Path | None) -> No
             ax, anchor = x + w - right_side, "right"
         else:
             ax, anchor = x + left_side, "left"
-        c.setFillColor(INK)
-        for s, f, sz in lines:
+        for i, (s, f, sz) in enumerate(lines):
+            # The first line (the university) takes the look's colour.
+            c.setFillColor(_title_ink(design) if i == 0 else INK)
             sz *= scale
             cy += sz * 1.25 * 0.352778
             p.text(s, ax, cy - sz * 0.3 * 0.352778, f, sz, anchor)
-    c.setStrokeColor(FRAME)
-    c.setLineWidth(0.6)
-    c.line(p.X(x), p.Y(y + h + 1), p.X(x + w), p.Y(y + h + 1))
+    ry = y + h + 1
+    if theme == "classic":
+        c.setStrokeColor(FRAME)
+        c.setLineWidth(0.6)
+        c.line(p.X(x), p.Y(ry), p.X(x + w), p.Y(ry))
+    elif theme == "elegant":
+        c.setStrokeColor(_accent(design))
+        c.setLineWidth(0.8)
+        c.line(p.X(x), p.Y(ry - 0.4), p.X(x + w), p.Y(ry - 0.4))
+        c.setLineWidth(0.3)
+        c.line(p.X(x), p.Y(ry + 0.4), p.X(x + w), p.Y(ry + 0.4))
+    elif theme == "bold":
+        c.setStrokeColor(_accent(design))
+        c.setLineWidth(2.2)
+        c.line(p.X(x), p.Y(ry), p.X(x + w), p.Y(ry))
+    elif theme == "minimal":
+        c.setStrokeColor(_accent(design))
+        c.setLineWidth(1.4)
+        c.line(p.X(x + w / 2 - 12), p.Y(ry), p.X(x + w / 2 + 12), p.Y(ry))
+    else:  # modern
+        c.setStrokeColor(_accent(design))
+        c.setLineWidth(0.9)
+        c.line(p.X(x), p.Y(ry), p.X(x + w), p.Y(ry))
 
 
 def _bi(lang: str, en: str, ar: str) -> str:
@@ -198,14 +224,61 @@ def _fs(design: dict) -> float:
     return FONT_SCALES[design["style"]["font_size"]]
 
 
+def _accent(design: dict) -> Color:
+    """The look's colour; the classic look keeps the original greys."""
+    return Color(*SHEET_COLORS[design["style"]["color"]])
+
+
+def _tint(c: Color, k: float) -> Color:
+    """``c`` mixed with white (k = share of white): light fills stay far below
+    the darkness the reader treats as a mark."""
+    return Color(c.red + (1 - c.red) * k, c.green + (1 - c.green) * k, c.blue + (1 - c.blue) * k)
+
+
+def _theme(design: dict) -> str:
+    return design["style"]["theme"]
+
+
+def _title_ink(design: dict) -> Color:
+    return INK if _theme(design) == "classic" else _accent(design)
+
+
 def _frame(p: _Page, design: dict, x: float, y: float, w: float, h: float, radius: float = 1.5, force: bool = False) -> None:
-    """Block frame honouring the sheet style (on/off, thickness, rounded)."""
+    """Block frame honouring the sheet style (look, colour, on/off, thickness, rounded)."""
     st = design["style"]
     if not st["frames"] and not force:
         return
-    p.c.setStrokeColor(FRAME)
-    p.c.setLineWidth(FRAME_WIDTHS[st["frame_width"]] * (0.8 if force else 1.0))
-    p.rect(x, y, w, h, radius=radius if st["rounded"] else 0.0)
+    theme = st["theme"]
+    lw = FRAME_WIDTHS[st["frame_width"]] * (0.8 if force else 1.0)
+    rad = radius if st["rounded"] else 0.0
+    c = p.c
+    if theme == "classic":
+        c.setStrokeColor(FRAME)
+        c.setLineWidth(lw)
+        p.rect(x, y, w, h, radius=rad)
+    elif theme == "modern":
+        c.setStrokeColor(_tint(_accent(design), 0.35))
+        c.setLineWidth(lw)
+        p.rect(x, y, w, h, radius=rad * 1.6)
+    elif theme == "elegant":
+        c.setStrokeColor(_accent(design))
+        c.setLineWidth(lw)
+        p.rect(x, y, w, h, radius=rad)
+        if w > 4 and h > 4:  # a fine second line just inside
+            c.setLineWidth(max(0.2, lw * 0.45))
+            p.rect(x + 0.7, y + 0.7, w - 1.4, h - 1.4, radius=max(0.0, rad - 0.5))
+    elif theme == "minimal":
+        # No boxes: a rule under each block (writing boxes keep a base line).
+        c.setStrokeColor(_accent(design) if not force else FRAME)
+        c.setLineWidth(lw)
+        c.line(p.X(x), p.Y(y + h), p.X(x + w), p.Y(y + h))
+        if not force:
+            c.setLineWidth(lw * 2.2)
+            c.line(p.X(x), p.Y(y), p.X(x + min(w, 14)), p.Y(y))
+    else:  # bold
+        c.setStrokeColor(_accent(design))
+        c.setLineWidth(lw * 1.8)
+        p.rect(x, y, w, h, radius=rad)
 
 
 def _info_field(p: _Page, block: dict, design: dict) -> None:
@@ -240,7 +313,7 @@ def _answers(p: _Page, layout: dict, block: dict, design: dict) -> None:
     meta = next(a for a in layout["answer_blocks"] if a["id"] == block["id"])
     inside = meta["label_style"] == "inside"
     if meta.get("title"):
-        c.setFillColor(INK)
+        c.setFillColor(_title_ink(design))
         tx, ty = meta["title_anchor"]
         size = 8.5 * _fs(design)
         while size > 5.5 and width(meta["title"], FONT_BOLD, size) > (rect["w"] - 4) * mm:
@@ -271,7 +344,7 @@ def _id_grid(p: _Page, layout: dict, block: dict, design: dict) -> None:
     tsize = 7.0
     while tsize > 4.5 and width(title, FONT_SEMIBOLD, tsize) > (rect["w"] - 2) * mm:
         tsize -= 0.25
-    c.setFillColor(INK)
+    c.setFillColor(_title_ink(design))
     tx, ty = field["title_anchor"]
     p.text_mid(title, tx, ty, FONT_SEMIBOLD, tsize, "center")
     for col in field["columns"]:
@@ -305,7 +378,7 @@ def _version_grid(p: _Page, layout: dict, block: dict, design: dict, version: st
     vf = layout["version_field"]
     rect = next(r for r in layout["blocks"] if r["id"] == block["id"])
     _frame(p, design, rect["x"], rect["y"], rect["w"], rect["h"])
-    p.c.setFillColor(INK)
+    p.c.setFillColor(_title_ink(design))
     tx, ty = vf["title_anchor"]
     title = version_title(design["language"]) + (f": {version}" if version else "")
     p.text_mid(title, tx, ty, FONT_BOLD if version else FONT_SEMIBOLD, 7.5 if version else 7.0, "center")
@@ -463,7 +536,7 @@ def _footer(p: _Page, design: dict, layout: dict, profile: dict) -> None:
         return
     x, y, w, h = zones(design)["footer"]
     c = p.c
-    c.setStrokeColor(FRAME)
+    c.setStrokeColor(FRAME if _theme(design) == "classic" else _tint(_accent(design), 0.3))
     c.setLineWidth(0.4)
     c.line(p.X(x), p.Y(y + 0.5), p.X(x + w), p.Y(y + 0.5))
     c.setFillColor(MUTED)

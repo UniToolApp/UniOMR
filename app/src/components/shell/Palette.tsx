@@ -43,6 +43,14 @@ export function CommandPalette() {
     window.addEventListener("uniomr:palette", ext);
     return () => { window.removeEventListener("keydown", key); window.removeEventListener("uniomr:palette", ext); };
   }, []);
+  // Escape closes the palette wherever the focus is (the input, the list,
+  // its scrollbar), not only while the text field has focus.
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); } };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     setQ(""); setSel(0);

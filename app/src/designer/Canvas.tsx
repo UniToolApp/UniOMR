@@ -162,7 +162,7 @@ export function Canvas({ design, layout, png, issues, zoom, selection, rendering
   };
 
   return (
-    <div dir="ltr" className="relative mx-auto my-8 shrink-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,.12),0_8px_30px_rgba(0,0,0,.10)]" style={{ width: W * scale, height: H * scale }} onPointerDown={() => onSelect(undefined)}>
+    <div dir="ltr" data-pan-area="1" className="relative mx-auto my-8 shrink-0 cursor-grab bg-white shadow-[0_1px_3px_rgba(0,0,0,.12),0_8px_30px_rgba(0,0,0,.10)]" style={{ width: W * scale, height: H * scale }} onPointerDown={() => onSelect(undefined)}>
       {png && <img src={`data:image/png;base64,${png}`} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full select-none" />}
       {rendering && <div className="absolute end-2 top-2 rounded bg-black/60 px-2 py-0.5 text-[11px] text-white">…</div>}
       {/* Margin guide */}

@@ -109,3 +109,32 @@ def test_frames_off_removes_block_frames():
     d["style"] = {"frames": False}
     off = rasterise(render_pdf(d, {})[0], 100)
     assert (off < 200).sum() < (on < 200).sum() * 0.97
+
+
+@pytest.mark.parametrize("theme,color", [("modern", "navy"), ("elegant", "maroon"), ("minimal", "teal"), ("bold", "green")])
+def test_sheet_looks_keep_geometry_and_read_correctly(theme, color):
+    from uniomr.design.model import normalize_design
+    from uniomr.omr.reader import read_sheet
+    from uniomr.testing.synth import random_spec
+
+    d = default_design(40, 4)
+    _, plain = render_pdf(json.loads(json.dumps(d)))
+    d["style"].update({"theme": theme, "color": color})
+    assert normalize_design(d)["style"]["theme"] == theme
+    _, styled = render_pdf(d)
+    assert styled["layout_id"] == plain["layout_id"]
+    spec = random_spec(styled, seed=3, blank_rate=0.0, student_id="20231234")
+    img, layout = make_scan(d, spec, dpi=200, profile={"university_name": "University"}, serial=7, seed=3)
+    r = read_sheet(img, layout)
+    got = {a["question"]: a["detected"] for a in r["answers"]}
+    assert got == spec.answers
+    assert r["ids"]["student_id"]["value"] == "20231234"
+
+
+def test_unknown_look_falls_back_to_classic():
+    from uniomr.design.model import normalize_design
+
+    d = default_design(20, 4)
+    d["style"].update({"theme": "neon", "color": "pink"})
+    st = normalize_design(d)["style"]
+    assert (st["theme"], st["color"]) == ("classic", "ink")
