@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
+/** How long an item must be held before arranging starts. Long enough that
+ *  an ordinary (slow) click never starts it by accident. Keep in step with
+ *  --u-press-ms in index.css (the ring that fills while holding). */
+export const LONG_PRESS_MS = 750;
+/** How far the pointer may drift while holding (a finger is never still). */
+const HOLD_SLOP = 14;
+
 /** Long-press: a ring fills around the element (data-pressing) and after
  *  `ms` the callback runs. A short press stays an ordinary click. Returns
  *  handlers for the element and `consumed()` to swallow the click that
  *  follows a long press. */
-export function useLongPress(onLong: (el: HTMLElement, e: PointerEvent) => void, ms = 480) {
+export function useLongPress(onLong: (el: HTMLElement, e: PointerEvent) => void, ms = LONG_PRESS_MS) {
   const timer = useRef<number>(0);
   const fired = useRef(false);
   const cancel = useCallback((el?: HTMLElement | null) => {
@@ -16,16 +23,21 @@ export function useLongPress(onLong: (el: HTMLElement, e: PointerEvent) => void,
     const el = e.currentTarget;
     const native = e.nativeEvent;
     fired.current = false;
+    el.style.setProperty("--u-press-ms", `${ms}ms`);
     el.setAttribute("data-pressing", "");
     const x0 = e.clientX, y0 = e.clientY;
-    const move = (ev: PointerEvent) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) stop(); };
+    const move = (ev: PointerEvent) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > HOLD_SLOP) stop(); };
     const stop = () => {
       cancel(el);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      window.removeEventListener("blur", stop);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+    window.addEventListener("blur", stop);
     timer.current = window.setTimeout(() => {
       fired.current = true;
       stop();
@@ -88,19 +100,27 @@ export function useArrangeDrag(onMove: (group: string, from: string, to: string)
   const [dragKey, setDragKey] = useState<string | null>(null);
   const start = useCallback((group: string, key: string) => {
     setDragKey(key);
-    const move = (ev: PointerEvent) => {
-      const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-arrange]");
+    // Hit-test at most once per frame: pointermove can fire far more often
+    // than the screen refreshes, and each test forces a layout.
+    let raf = 0, x = 0, y = 0;
+    const test = () => {
+      raf = 0;
+      const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>("[data-arrange]");
       if (!el) return;
       const [g, k] = el.dataset.arrange!.split(":");
       if (g === group && k !== key) onMove(group, key, k);
     };
+    const move = (ev: PointerEvent) => { x = ev.clientX; y = ev.clientY; if (!raf) raf = requestAnimationFrame(test); };
     const up = () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
       setDragKey(null);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   }, [onMove]);
   return { dragKey, start };
 }

@@ -16,7 +16,7 @@ import { cn, formatBytes, formatDate } from "@/lib/utils";
 export function SettingsPage() {
   const { t, lang, setLang } = useI18n();
   const confirm = useConfirm();
-  const { mode, setMode, accent, setAccent, motion, setMotion, density, setDensity, zoom, setZoom, navTone, setNavTone, backdrop, setBackdrop } = useTheme();
+  const { mode, setMode, accent, setAccent, motion, setMotion, density, setDensity, zoom, setZoom, navTone, setNavTone, backdrop, setBackdrop, perf, setPerf, lite } = useTheme();
   const toast = useToast();
   const info = useAsync(() => api.systemInfo(), []);
   const backups = useAsync(() => api.backup.list(), []);
@@ -105,6 +105,9 @@ export function SettingsPage() {
             </Field>
             <Field label={t("ux.motion")} hint={t("ux.motionHint")}>
               <Segmented value={motion} onChange={setMotion} options={[{ value: "system", label: t("ux.motion.system") }, { value: "reduce", label: t("ux.motion.reduce") }]} />
+            </Field>
+            <Field label={t("ux.perf")} hint={t(perf === "auto" ? (lite ? "ux.perfHint.autoLite" : "ux.perfHint.autoFull") : "ux.perfHint")}>
+              <Segmented value={perf} onChange={setPerf} options={[{ value: "auto", label: t("ux.perf.auto") }, { value: "lite", label: t("ux.perf.lite") }, { value: "full", label: t("ux.perf.full") }]} />
             </Field>
           </div>
         </Card>

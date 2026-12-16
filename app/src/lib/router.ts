@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { calmMotion } from "./perf";
 
 // Minimal hash router: "#/designer/3" -> ["designer", "3"]. Hash routing works
 // identically from the Tauri asset protocol and the Vite dev server.
@@ -35,8 +36,7 @@ export function navigate(path: string) {
 export function navigateMorph(path: string, from: HTMLElement | null) {
   const doc = document as Document & { startViewTransition?: (cb: () => Promise<void>) => unknown };
   const parts = from ? [...from.querySelectorAll<HTMLElement>("[data-vt]")] : [];
-  if (!doc.startViewTransition || !parts.length || document.documentElement.dataset.motion === "reduce"
-    || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return navigate(path);
+  if (!doc.startViewTransition || !parts.length || calmMotion()) return navigate(path);
   requestLeave(() => {
     parts.forEach((el) => { el.style.viewTransitionName = el.dataset.vt!; });
     doc.startViewTransition!(() => new Promise<void>((done) => {

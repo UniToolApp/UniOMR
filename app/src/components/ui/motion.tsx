@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { calmMotion } from "@/lib/perf";
 
-/** True when the user asked the system (or the app) for less motion. */
+/** True when the user asked the system (or the app) for less motion, or the
+ *  app runs in lite mode on a weak machine. */
 export function reducedMotion(): boolean {
-  if (typeof window === "undefined") return true;
-  return document.documentElement.dataset.motion === "reduce" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  return calmMotion();
 }
 
 /** A number that counts up to its value (ease-out, ~0.9 s). Non-numeric

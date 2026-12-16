@@ -1,6 +1,7 @@
 import { flushSync } from "react-dom";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { storageGet, storageSet } from "./utils";
+import { applyPerf, calmMotion, readPerfPref, type PerfPref } from "./perf";
 
 export type ThemeMode = "light" | "dark" | "system";
 export type Accent = "green" | "blue" | "orange" | "graphite";
@@ -20,12 +21,13 @@ type Ctx = {
   mode: ThemeMode; setMode: (m: ThemeMode) => void; accent: Accent; setAccent: (a: Accent) => void; motion: MotionPref; setMotion: (m: MotionPref) => void;
   density: Density; setDensity: (d: Density) => void; zoom: number; setZoom: (z: number) => void;
   navTone: NavTone; setNavTone: (t: NavTone) => void; backdrop: Backdrop; setBackdrop: (b: Backdrop) => void;
+  perf: PerfPref; setPerf: (p: PerfPref) => void; lite: boolean;
 };
 
 /** Cross-fade colours for a moment while the theme or accent changes. */
 function animateThemeChange() {
   const root = document.documentElement;
-  if (root.dataset.motion === "reduce") return;
+  if (calmMotion()) return;
   root.classList.add("u-theme-anim");
   window.setTimeout(() => root.classList.remove("u-theme-anim"), 380);
 }
@@ -42,7 +44,7 @@ if (typeof window !== "undefined") {
 function revealTheme(apply: () => void) {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
   const root = document.documentElement;
-  if (!doc.startViewTransition || root.dataset.motion === "reduce") { animateThemeChange(); apply(); return; }
+  if (!doc.startViewTransition || calmMotion()) { animateThemeChange(); apply(); return; }
   const rtl = root.dir === "rtl";
   const p = lastPointer && Date.now() - lastPointer.at < 1500 ? lastPointer : { x: rtl ? 40 : window.innerWidth - 40, y: 30 };
   const r = Math.hypot(Math.max(p.x, window.innerWidth - p.x), Math.max(p.y, window.innerHeight - p.y));
@@ -64,6 +66,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const v = storageGet("uniomr.accent");
     return ACCENTS.some((a) => a.id === v) ? (v as Accent) : "green";
   });
+  const [perf, setPerfState] = useState<PerfPref>(readPerfPref);
+  const [lite, setLite] = useState(() => applyPerf(readPerfPref()));
+  const setPerf = (p: PerfPref) => { setPerfState(p); storageSet("uniomr.perf", p); setLite(applyPerf(p)); };
   const [motion, setMotionState] = useState<MotionPref>(() => (storageGet("uniomr.motion") === "reduce" ? "reduce" : "system"));
   const pick = <T extends string>(k: string, ok: readonly T[], d: T): T => { const v = storageGet(k); return ok.includes(v as T) ? (v as T) : d; };
   const [density, setDensityState] = useState<Density>(() => pick("uniomr.density", ["comfortable", "medium", "compact"] as const, "comfortable"));
@@ -147,7 +152,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setNavTone = (t: NavTone) => { animateThemeChange(); setNavToneState(t); storageSet("uniomr.navTone", t); };
   const setBackdrop = (b: Backdrop) => { animateThemeChange(); setBackdropState(b); storageSet("uniomr.backdrop", b); };
   const setZoom = (z: number) => { setZoomState(z); storageSet("uniomr.zoom", String(z)); };
-  return <Ctx.Provider value={{ mode, setMode, accent, setAccent, motion, setMotion, density, setDensity, zoom, setZoom, navTone, setNavTone, backdrop, setBackdrop }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ mode, setMode, accent, setAccent, motion, setMotion, density, setDensity, zoom, setZoom, navTone, setNavTone, backdrop, setBackdrop, perf, setPerf, lite }}>{children}</Ctx.Provider>;
 }
 
 export function useTheme() {

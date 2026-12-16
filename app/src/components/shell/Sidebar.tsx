@@ -2,6 +2,7 @@ import {
   BarChart3, Building2, ClipboardList, FileText, LayoutDashboard, LayoutTemplate, ArrowDownCircle, Moon, PenTool,
   RefreshCw, ScanLine, Search, Settings, Sun, Pin, ChevronsLeft, Minimize2, Check, Hand, Minus, Plus,
 } from "lucide-react";
+import { calmMotion, liteMode } from "@/lib/perf";
 import { offsetWithin, useArrangeDrag, useExitArrange, useFlip, useLongPress } from "@/lib/arrange";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent } from "react";
 import { api } from "@/lib/engine";
@@ -151,7 +152,7 @@ function useNavArrange(ref: React.RefObject<HTMLElement | null>) {
 /** The active-page highlight stretches toward where it is heading while it
  *  glides there, then settles back like a drop of ink. */
 function jelly(el: HTMLElement | null, dir: "up" | "down" | "left" | "right") {
-  if (!el || document.documentElement.dataset.motion === "reduce" || !el.animate) return;
+  if (!el || calmMotion() || !el.animate) return;
   const v = dir === "up" || dir === "down";
   const origin = { up: "50% 100%", down: "50% 0%", left: "100% 50%", right: "0% 50%" }[dir];
   const s = (k: number) => (v ? `scaleY(${k})` : `scaleX(${k})`);
@@ -579,7 +580,7 @@ function Dock({ active }: { active: string }) {
     }
     // Spread the items apart around the middle of the extra width.
     const total = grow.reduce((a, b) => a + b, 0);
-    const dir = getComputedStyle(rowRef.current!).direction === "rtl" ? -1 : 1;
+    const dir = document.documentElement.dir === "rtl" ? -1 : 1;
     let before = 0;
     items.current.forEach((c, i) => {
       const shift = (before + grow[i] / 2 - total / 2) * dir;
@@ -610,8 +611,8 @@ function Dock({ active }: { active: string }) {
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-3 z-40 flex justify-center">
       <nav ref={dockRef} style={{ viewTransitionName: "nav-bottom" } as React.CSSProperties}
-        onPointerEnter={(e) => { if (!frame.current) measure(); pointer.current = e.clientX; schedule(); }}
-        onPointerMove={(e) => { pointer.current = e.clientX; schedule(); }}
+        onPointerEnter={(e) => { if (liteMode() || e.pointerType === "touch") return; if (!frame.current) measure(); pointer.current = e.clientX; schedule(); }}
+        onPointerMove={(e) => { if (liteMode() || e.pointerType === "touch") return; pointer.current = e.clientX; schedule(); }}
         onPointerLeave={() => { pointer.current = null; schedule(); }}
         className="pointer-events-auto flex items-end gap-0.5 rounded-[22px] border border-white/10 bg-sidebar px-3 pt-2 shadow-2xl">
         <div className="mb-2 me-2 flex flex-col justify-end self-stretch leading-none" title={`UniOMR v${__APP_VERSION__} — Designed by Eng. Ali Ahmed Ali`}>

@@ -6,6 +6,10 @@ import { App } from "./App";
 import { CrashGuard } from "./components/shell/CrashGuard";
 import { I18nProvider } from "./lib/i18n";
 import { ThemeProvider } from "./lib/theme";
+import { applyPerf } from "./lib/perf";
+
+// Lite mode on weak machines, before the first paint (splash included).
+applyPerf();
 
 // Apply the saved accent before the first paint (no colour flash).
 try {
